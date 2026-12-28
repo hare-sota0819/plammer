@@ -11,7 +11,7 @@ export type Kept = {
   set(key: string, value: unknown): Promise<void>;
 };
 export async function openKept(): Promise<Kept> {
-  const request = indexedDB.open('archive', 1);
+  const request = indexedDB.open('plammer', 1);
   request.onupgradeneeded = () => request.result.createObjectStore('kept');
   const db = await wait(request);
   return {

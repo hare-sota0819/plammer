@@ -1,9 +1,11 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import type { Plugin } from 'postcss';
+import type { Plugin as VitePlugin } from 'vite';
 
 // The app's names are kept in one place, electron/brand.cjs; the interface gets them from here.
 const brand: { name: string; file: string } = createRequire(import.meta.url)(
@@ -42,6 +44,27 @@ const hoverNeedsPointer: Plugin = {
     else rule.remove();
   },
 };
+/** Writes the app's name into the page, and the built files' names into the service worker. */
+const finish: VitePlugin = {
+  name: 'plammer-web-finish',
+  transformIndexHtml: (html) => html.replaceAll('%APP_NAME%', brand.name),
+  closeBundle() {
+    const out = at('./dist-web'),
+      worker = `${out}/sw.js`,
+      files = ['assets', 'icons']
+        .flatMap((folder) => readdirSync(`${out}/${folder}`).map((name) => `${folder}/${name}`))
+        .concat('manifest.webmanifest')
+        .sort(),
+      build = createHash('sha256');
+    for (const file of ['index.html', ...files]) build.update(readFileSync(`${out}/${file}`));
+    const text = readFileSync(worker, 'utf8')
+      .replace('%BUILD%', build.digest('hex').slice(0, 12))
+      .replace('%FILES%', ['./', ...files].join(' '));
+    if (text.includes('%BUILD%') || !text.includes('assets/'))
+      throw new Error('sw.js is not filled in');
+    writeFileSync(worker, text);
+  },
+};
 // The web app: the same interface, with electron/*.cjs running in a worker (web/core/worker.ts).
 // Build it to run it: those files are CommonJS, which Vite bundles but its dev server cannot serve.
 export default defineConfig({
@@ -52,7 +75,7 @@ export default defineConfig({
     __APP_NAME__: JSON.stringify(brand.name),
     __APP_FILE__: JSON.stringify(brand.file),
   },
-  plugins: [react()],
+  plugins: [react(), finish],
   css: { postcss: { plugins: [hoverNeedsPointer] } },
   resolve: {
     alias: Object.fromEntries(

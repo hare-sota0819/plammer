@@ -8,8 +8,8 @@ import { createHost, type Host } from './host.cjs';
 import { openKept, type Kept } from './kept';
 import type { Reply, Request, Storage } from './messages';
 
-const DB_PATH = '/archive.sqlite';
-const LOCKED = '다른 탭에서 archive가 열려 있어요. 그 탭을 닫고 새로고침해 주세요.';
+const DB_PATH = '/plammer.sqlite';
+const LOCKED = `다른 탭에서 ${__APP_NAME__}가 열려 있어요. 그 탭을 닫고 새로고침해 주세요.`;
 const send = (reply: Reply) => postMessage(reply);
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -20,7 +20,7 @@ async function lock() {
   const take = () =>
     new Promise<boolean>((resolve, reject) => {
       navigator.locks
-        .request('archive-database', { ifAvailable: true }, (held) => {
+        .request('plammer-database', { ifAvailable: true }, (held) => {
           resolve(!!held);
           return held ? new Promise(() => {}) : undefined;
         })
@@ -42,7 +42,7 @@ type Opened = {
 };
 async function openOpfs(sqlite3: Sqlite3Static): Promise<Opened> {
   const options = {
-    name: 'archive-pool',
+    name: 'plammer-pool',
     // Without this a second try only repeats the first one's answer.
     forceReinitIfPreviouslyFailed: true,
   };
