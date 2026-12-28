@@ -421,7 +421,11 @@ export default function DayView({
       seconds = spent / 1000,
       timed = live(item),
       running = timed && current?.status === 'running',
-      selected = (item.kind === 'plan' || timed) && task?.id === selectedId,
+      // Of a task that is being timed only what is being timed: two would look like two nows.
+      selected =
+        (item.kind === 'plan' || timed) &&
+        task?.id === selectedId &&
+        (timed || !shownItems.some((other) => live(other) && other.task?.id === selectedId)),
       drawn = moved?.key === item.key;
     const whole =
       item.kind === 'loose'
@@ -683,21 +687,25 @@ export default function DayView({
     row: line.rows.find((place) => place.key === line.now!.row),
   };
   // Inside a capsule the pointer stops at its edge, and never beside one of its round ends' tips.
-  const nowAt = mark
-      ? mark.row
+  // Something that goes on past its planned end has now right under it.
+  const under = !!mark?.row && mark.y >= mark.row.top + mark.row.height - 0.5,
+    nowAt = mark
+      ? mark.row && !under
         ? Math.min(mark.row.top + mark.row.height - 9, Math.max(mark.row.top + 9, mark.y))
         : mark.y
       : 0,
-    inset = mark?.row
-      ? (() => {
-          const end = Math.min(
-            nowAt - mark.row.top,
-            mark.row.top + mark.row.height - nowAt,
-            CAP / 2,
-          );
-          return CAP / 2 - Math.sqrt((CAP / 2) ** 2 - (CAP / 2 - end) ** 2);
-        })()
-      : 0;
+    inset = under
+      ? CAP / 2
+      : mark?.row
+        ? (() => {
+            const end = Math.min(
+              nowAt - mark.row.top,
+              mark.row.top + mark.row.height - nowAt,
+              CAP / 2,
+            );
+            return CAP / 2 - Math.sqrt((CAP / 2) ** 2 - (CAP / 2 - end) ** 2);
+          })()
+        : 0;
 
   return (
     <>

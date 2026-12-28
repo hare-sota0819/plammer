@@ -65,7 +65,7 @@ export default function Fill({
     seen.current = knock;
   }, [knock]);
   return (
-    <span className="water" ref={host} aria-hidden="true">
+    <span className={`water ${dir}`} ref={host} aria-hidden="true">
       <i className="w-back" ref={back} />
       <i className="w-front" ref={front}>
         <i className="w-mid" ref={mid} />

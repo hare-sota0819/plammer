@@ -158,6 +158,7 @@ export class Water {
     this.layers.deep.style.clipPath = deep ? this.shape(deep, W, H) : 'inset(100%)';
     // Figures over the fill change colour with the paler wave too, so none is ever pale on pale.
     this.host.classList.toggle('full', !edged && at > 0.5);
+    this.host.style.setProperty('--at', `${at.toFixed(1)}px`);
     const ink = this.layers.ink?.();
     if (ink) ink.style.clipPath = this.shape((u) => Math.max(front(u), back(u)), W, H);
   }
