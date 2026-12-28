@@ -1,8 +1,13 @@
 import type { MouseEvent } from 'react';
-import type { DialogState, Project, Snapshot, Task, TimerState } from './types';
+import type { DialogState, Project, Session, Snapshot, Task, TimerState } from './types';
 import type { MenuEntry } from './ContextMenu';
 
 type Run = <T = unknown>(name: string, payload?: unknown) => Promise<T | undefined>;
+/**
+ * The session that has just been saved, by 종료 or by reaching its target. `total` is the focus of
+ * the day it ended on, in seconds, and `at` when it was seen to end.
+ */
+export type Finished = { session: Session; total: number; at: number };
 /** What the parts of the workspace outside App need to draw themselves and to act. */
 export type Ctx = {
   data: Snapshot;
@@ -14,6 +19,9 @@ export type Ctx = {
   selectedId: string | null;
   /** The running clock as a short label, e.g. "18:42". */
   chip: string;
+  /** For a few seconds after a session is saved, or until it is cleared; null otherwise. */
+  finished: Finished | null;
+  clearFinished: () => void;
   project: (task?: Task | null) => Project | undefined;
   projectName: (task?: Task | null) => string;
   selectTask: (task: Task) => void;

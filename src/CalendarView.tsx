@@ -47,6 +47,9 @@ export default function CalendarView({
   ctx: Ctx;
   tools: ReactNode;
   openDay: (day: string) => void;
+  /** What is typed into the search box, and whether a task answers to it. */
+  search?: string;
+  matches?: (task: Task) => boolean;
 }) {
   const { data, day, today, now } = ctx;
   const [month, setMonth] = useState(monthOf(day));

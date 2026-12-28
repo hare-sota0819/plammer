@@ -13,7 +13,7 @@ import { arrangeProjects, arrangeTasks } from './order';
 import { OVERLAY, placeInWindow } from './overlay';
 import { isMac } from './platform';
 import { PriorityBadge } from './StudyPanels';
-import { completionDay, dayKey, notStarted, shortDay } from './utils';
+import { completionDay, dayKey, inboxId, notStarted, projectTitle, shortDay } from './utils';
 
 /** What asked for the list, and the project whose tasks it starts on (the projects, if none). */
 export type PickerState = { anchor: HTMLElement | null; projectId?: string };
@@ -26,7 +26,8 @@ type Row =
   | { kind: 'back' }
   | { kind: 'project'; project: Project }
   | { kind: 'task'; task: Task; project: Project }
-  | { kind: 'addTask'; project: Project }
+  // Without a project the new task goes in 미분류.
+  | { kind: 'addTask'; project?: Project }
   | { kind: 'addProject' };
 
 /**
@@ -65,7 +66,7 @@ export default function TaskPicker({
     ),
     settings.projectSort,
   );
-  const nameOf = (project: Project) => (project.isInbox ? '미분류' : project.name);
+  const nameOf = projectTitle;
   const selected = data.tasks.find((task) => task.id === selectedId),
     opened = projects.find((project) => project.id === inside),
     words = query.trim().toLowerCase();
@@ -83,7 +84,12 @@ export default function TaskPicker({
           ...tasksOf(opened).map((task): Row => ({ kind: 'task', task, project: opened })),
           { kind: 'addTask', project: opened },
         ]
-      : [...projects.map((project): Row => ({ kind: 'project', project })), { kind: 'addProject' }];
+      : [
+          ...projects.map((project): Row => ({ kind: 'project', project })),
+          // On the first day a task is all it takes to begin.
+          ...(projects.length ? [] : [{ kind: 'addTask' } as Row]),
+          { kind: 'addProject' },
+        ];
   // Where the keyboard starts: on the task or project already open, so the neighbours are one key away.
   const home = words
     ? 0
@@ -113,7 +119,8 @@ export default function TaskPicker({
     if (row.kind === 'project') return enter(row.project.id);
     close();
     if (row.kind === 'task') ctx.selectTask(row.task);
-    else if (row.kind === 'addTask') ctx.open({ type: 'task', projectId: row.project.id });
+    else if (row.kind === 'addTask')
+      ctx.open({ type: 'task', projectId: row.project?.id || inboxId(data.projects) });
     else ctx.open({ type: 'project' });
   };
 

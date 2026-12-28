@@ -84,15 +84,20 @@ class GoogleCalendar {
    * @param {object} store The app's store, for preferences and plans.
    * @param {object} options userData: the data folder; appPath: where a bundled client sits;
    *   safeStorage: Electron's, to keep the sign-in encrypted; open: opens the system browser;
-   *   onChange: called when the state shown to the user changes; testing: test mode.
+   *   onChange: called when the state shown to the user changes; movePlan: puts a plan at the
+   *   times its event was moved to; testing: test mode.
    */
-  constructor(store, { userData, appPath, safeStorage, open, onChange, testing = false }) {
+  constructor(
+    store,
+    { userData, appPath, safeStorage, open, onChange, movePlan, testing = false },
+  ) {
     this.store = store;
     this.userData = userData;
     this.appPath = appPath;
     this.safeStorage = safeStorage;
     this.open = open;
     this.onChange = onChange || (() => {});
+    this.movePlan = movePlan || ((id, times) => store.movePlan(id, times));
     this.testing = testing;
     this.urls = endpoints(testing);
     this.busy = false;
@@ -475,6 +480,7 @@ class GoogleCalendar {
         }
       }
       this.state.events = events;
+      this.followPlans(events);
       if (errors.length) throw new Error(errors.join('\n'));
       this.state.lastSync = Date.now();
       this.state.error = null;
@@ -486,6 +492,37 @@ class GoogleCalendar {
       this.onChange();
     }
     return this.publicState();
+  }
+
+  /**
+   * A plan whose event was moved in Google Calendar follows it. The times each event was last
+   * seen at are written down, so that only a move made there counts: an event that is behind
+   * because the plan was moved here, with Google out of reach, never pulls the plan back.
+   */
+  followPlans(events) {
+    const seen = this.store.getSetting('googlePlanTimes', {}),
+      next = {};
+    for (const plan of this.store.plans()) {
+      if (!plan.googleEventId) continue;
+      const event = events.find(
+        (item) => item.planId === plan.id && item.id.endsWith(`:${plan.googleEventId}`),
+      );
+      const last = seen[plan.id];
+      if (!event || event.allDay) {
+        if (last) next[plan.id] = last;
+        continue;
+      }
+      const times = [event.start, event.end];
+      next[plan.id] = times;
+      if (!last || (last[0] === times[0] && last[1] === times[1])) continue;
+      try {
+        this.movePlan(plan.id, { startAt: event.start, endAt: event.end });
+      } catch {
+        /* times no plan can have, such as two minutes or three days: it stays where it is */
+      }
+    }
+    if (JSON.stringify(next) !== JSON.stringify(seen))
+      this.store.setSetting('googlePlanTimes', next);
   }
 
   /** The calendar new plans go to: the one chosen in settings, or the account's own. */
@@ -504,6 +541,10 @@ class GoogleCalendar {
         end: { dateTime: new Date(plan.endAt).toISOString() },
         extendedProperties: { private: { archivePlanId: plan.id } },
       },
+    });
+    this.store.setSetting('googlePlanTimes', {
+      ...this.store.getSetting('googlePlanTimes', {}),
+      [plan.id]: [plan.startAt, plan.endAt],
     });
     return { googleEventId: event.id, googleCalendarId: calendarId };
   }

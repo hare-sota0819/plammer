@@ -10,7 +10,8 @@ import SessionForm from './SessionForm';
 import PlanForm from './PlanForm';
 import Onboarding from './Onboarding';
 import UsageGuide from './UsageGuide';
-import Stats, { useAutoExport } from './Stats';
+import Stats from './Stats';
+import { useAutoExport } from './autoExport';
 import StudySettings, { modeDefaults, Section } from './StudySettings';
 import SettingsNav from './SettingsNav';
 import { DayPlan, PriorityBadge, PRIORITIES } from './StudyPanels';
@@ -66,6 +67,7 @@ import type {
   TemplateSummary,
 } from './types';
 import type { Ctx } from './ctx';
+import { goalAmount, goalProgress } from './statistics';
 import { isMac, deviceName, keyLabel, settingsLabel } from './platform';
 import { Icon } from './icons';
 import { ProjectColourPicker } from './ProjectColour';
@@ -74,6 +76,9 @@ import { applyPoint } from './Point';
 import {
   clock,
   dayKey,
+  dayRange,
+  inboxId,
+  projectTitle,
   fromDay,
   duration,
   elapsed,
@@ -130,6 +135,11 @@ export default function App() {
     [showList, setShowList] = useState(false),
     [mode, setMode] = useState<'pomo' | 'free'>('pomo'),
     [minutes, setMinutes] = useState('30'),
+    // The minutes set by hand, by task: they stay ahead of what the task's plan would offer.
+    [typed, setTyped] = useState<Record<string, string>>({}),
+    // The session that has just been saved, while the bar says so.
+    [ended, setEnded] = useState<{ id: string; at: number } | null>(null),
+    [goalNote, setGoalNote] = useState(''),
     [day, setDay] = useState(dayKey(new Date())),
     [dialog, setDialog] = useState<DialogState>(null),
     [search, setSearch] = useState(''),
@@ -175,6 +185,64 @@ export default function App() {
     }
     openSpace.current = id;
   }, [data?.spaces.current]);
+  // Left open past the end of the day, a window showing today goes on to the new one.
+  const recordToday = data ? recordDay(now) : '',
+    lastToday = useRef('');
+  useEffect(() => {
+    const before = lastToday.current;
+    lastToday.current = recordToday;
+    if (!before || !recordToday || before === recordToday) return;
+    if (day === before) setDay(recordToday);
+    setTyped({});
+  }, [recordToday]);
+  // A session is over once its timer is gone and a record with its name is there. One that was
+  // too short to keep leaves none.
+  const openTimer = useRef<string | null>(null);
+  useEffect(() => {
+    if (!data || isWidget) return;
+    const before = openTimer.current;
+    openTimer.current = data.timer?.id || null;
+    if (before && before !== openTimer.current && data.sessions.some((s) => s.id === before))
+      setEnded({ id: before, at: Date.now() });
+  }, [data]);
+  useEffect(() => {
+    if (!ended) return;
+    const timeout = setTimeout(() => setEnded(null), 12000);
+    return () => clearTimeout(timeout);
+  }, [ended]);
+  // The daily goal is told once a day, when it is passed with the app open: not when it had been
+  // reached already, nor because the goal itself was changed.
+  const goalSeen = useRef({ key: '', reached: false, told: '' });
+  useEffect(() => {
+    if (!data || isWidget) return;
+    const at = Date.now(),
+      today = recordDay(at),
+      s = data.settings;
+    const worked = data.sessions.filter((session) => secondsInDay(session, today) > 0);
+    const goal = goalProgress(s, {
+      seconds:
+        worked.reduce((sum, session) => sum + secondsInDay(session, today), 0) +
+        secondsInDay({ segments: segments(data.timer, at) }, today),
+      sessions: worked.filter((session) => recordDay(session.startedAt) === today).length,
+      tasksCompleted: data.tasks.filter(
+        (task) => task.completed && task.completedAt && recordDay(task.completedAt) === today,
+      ).length,
+    });
+    const seen = goalSeen.current,
+      date = `${data.spaces.current} ${today}`,
+      key = goal ? `${date} ${goal.type} ${goal.target}` : '',
+      reached = !!goal?.reached;
+    if (goal && reached && key === seen.key && !seen.reached && seen.told !== date)
+      setGoalNote(
+        `오늘 목표 ${goal.type === 'tasks' ? '업무 ' : ''}${goalAmount(goal.type, goal.target)}${goal.type === 'tasks' ? '를' : '을'} 채웠어요.`,
+      );
+    goalSeen.current = { key, reached, told: reached ? date : seen.told };
+  }, [data]);
+  useEffect(() => {
+    if (!goalNote) return;
+    const timeout = setTimeout(() => setGoalNote(''), 5500);
+    return () => clearTimeout(timeout);
+  }, [goalNote]);
   const soundRef = useRef({ sound: 'system', volume: 60 });
   const narrow = useMedia(NARROW),
     // One column: the workspace and the timer take turns.
@@ -315,6 +383,8 @@ export default function App() {
     setSidebar(false);
     setShowList(false);
     if (single) setShowTimer(false);
+    // Statistics have no search box, so nothing stays filtered there with no way to say so.
+    if (view === 'stats') setSearch('');
   }, [view]);
   useEffect(() => {
     // On a phone 더보기 is a page: a window opened from it closes back onto it.
@@ -374,19 +444,23 @@ export default function App() {
     ),
     pendingTasks = allTasks.filter((t) => !t.completed),
     matching = (t: Task) =>
-      `${t.title} ${t.tags.join(' ')} ${data.projects.find((p) => p.id === t.projectId)?.name}`
+      `${t.title} ${t.tags.join(' ')} ${projectTitle(data.projects.find((p) => p.id === t.projectId))}`
         .toLowerCase()
         .includes(search.toLowerCase());
   const activeSegments = segments(current, now),
-    sessionsToday = data.sessions.filter((s) => secondsInDay(s, day) > 0),
-    liveToday = secondsInDay({ segments: activeSegments }, day),
-    totalToday = sessionsToday.reduce((sum, s) => sum + secondsInDay(s, day), 0) + liveToday;
+    sessionsOn = (key: string) => data.sessions.filter((s) => secondsInDay(s, key) > 0),
+    liveOn = (key: string) => secondsInDay({ segments: activeSegments }, key),
+    sessionsToday = sessionsOn(day),
+    liveToday = liveOn(day);
+  const secondsOn = (key: string) =>
+    sessionsOn(key).reduce((sum, s) => sum + secondsInDay(s, key), 0) + liveOn(key);
   const workedIds = new Set(sessionsToday.map((s) => s.taskId));
   if (current && liveToday > 0) workedIds.add(current.taskId);
-  const visibleOnDay = (t: Task) => taskVisibleOnDay(t, day, recordDay(now), workedIds.has(t.id));
-  const dayTaskSeconds = (id: string) =>
-    sessionsToday.filter((s) => s.taskId === id).reduce((sum, s) => sum + secondsInDay(s, day), 0) +
-    (current?.taskId === id ? liveToday : 0);
+  const visibleOnDay = (t: Task) => taskVisibleOnDay(t, day, workedIds.has(t.id));
+  const taskSecondsOn = (id: string, key: string) =>
+    data.sessions.filter((s) => s.taskId === id).reduce((sum, s) => sum + secondsInDay(s, key), 0) +
+    (current?.taskId === id ? liveOn(key) : 0);
+  const dayTaskSeconds = (id: string) => taskSecondsOn(id, day);
   const taskSeconds = (id: string) =>
     data.sessions.filter((s) => s.taskId === id).reduce((sum, s) => sum + s.seconds, 0) +
     (current?.taskId === id ? currentElapsed : 0);
@@ -397,8 +471,24 @@ export default function App() {
         (data.tasks.find((t) => t.id === s.taskId)?.projectId === id ? secondsInDay(s, day) : 0),
       0,
     ) + (activeProject?.id === id ? liveToday : 0);
+  // With a plan for the selected task now or later today, a pomodoro is offered as long as what is
+  // left of it, unless the minutes were set by hand for that task.
+  const plan =
+      selected &&
+      data.plans
+        .filter(
+          (p) =>
+            p.taskId === selected.id && p.endAt > now && p.startAt < dayRange(recordDay(now)).end,
+        )
+        .sort((a, b) => a.startAt - b.startAt)[0],
+    offered = plan
+      ? (typed[plan.taskId] ??
+        String(
+          Math.min(240, Math.max(1, Math.ceil((plan.endAt - Math.max(now, plan.startAt)) / 60000))),
+        ))
+      : minutes;
   const validMinutes =
-    Number.isInteger(Number(minutes)) && Number(minutes) >= 1 && Number(minutes) <= 240;
+    Number.isInteger(Number(offered)) && Number(offered) >= 1 && Number(offered) <= 240;
   async function selectTask(t: Task) {
     if (t.archived || data?.projects.find((p) => p.id === t.projectId)?.archived) {
       setView('archive');
@@ -458,20 +548,20 @@ export default function App() {
         await api.command(current.status === 'running' ? 'timer:pause' : 'timer:resume');
       else if (selected && !selected.completed) {
         if (current) await api.command('timer:stop');
-        await api.command('timer:start', { taskId: selected.id, mode, minutes: Number(minutes) });
+        await api.command('timer:start', { taskId: selected.id, mode, minutes: Number(offered) });
       }
     });
   }
   const openSettings = () => setDialog({ type: 'settings' });
+  // Without a project the task goes in 미분류, so that the first day can begin with a task.
   const newTask = () =>
-    setDialog(
-      activeProjects.length
-        ? {
-            type: 'task',
-            projectId: (!project?.isInbox ? project?.id : undefined) || activeProjects[0]?.id,
-          }
-        : { type: 'project' },
-    );
+    setDialog({
+      type: 'task',
+      projectId:
+        (!project?.isInbox ? project?.id : undefined) ||
+        activeProjects[0]?.id ||
+        inboxId(data.projects),
+    });
   // Ctrl+B (or the button): shows and hides the project list, whichever form it is in.
   const toggleSidebar = (byKeyboard = false) => {
     clearTimeout(hoverTimer.current);
@@ -488,9 +578,10 @@ export default function App() {
       );
   };
   // The day screen has its own row of tools; the other views share this one.
+  const newTaskTool = <button onClick={newTask}>새 업무</button>;
   const viewTools = (
     <>
-      <button onClick={newTask}>새 업무</button>
+      {newTaskTool}
       <span className="search-box">
         <input
           ref={searchRef}
@@ -515,6 +606,8 @@ export default function App() {
     if (event.code === 'KeyB') toggleSidebar(true);
     else if (event.code === 'KeyN') newTask();
     else if (event.code === 'KeyK' || event.code === 'KeyF') {
+      // Statistics have nothing to search; every task does.
+      if (view === 'stats') setView('tasks');
       // In a one-column window the search box is behind the timer.
       if (!searchRef.current?.offsetParent) {
         setShowTimer(false);
@@ -574,6 +667,13 @@ export default function App() {
             ? Math.ceil(current.targetSeconds - currentElapsed)
             : currentElapsed,
         );
+  // Read from the records each time, so that one corrected or deleted meanwhile is not shown as it was.
+  const endedSession = ended && data.sessions.find((s) => s.id === ended.id),
+    endedDay = endedSession ? recordDay(endedSession.endedAt - 1) : '';
+  const finished =
+    ended && endedSession
+      ? { session: endedSession, total: secondsOn(endedDay), at: ended.at }
+      : null;
   const projectOf = (task?: Task | null) => data.projects.find((p) => p.id === task?.projectId);
   const ctx: Ctx = {
     data,
@@ -583,10 +683,12 @@ export default function App() {
     current,
     selectedId,
     chip,
+    finished,
+    clearFinished: () => setEnded(null),
     project: projectOf,
     projectName: (task) => {
       const found = projectOf(task);
-      return found ? (found.isInbox ? '미분류' : found.name.replace('[Coursework] ', '')) : '';
+      return projectTitle(found).replace('[Coursework] ', '');
     },
     selectTask: (task) => void selectTask(task),
     startTask: (task) => void startTask(task),
@@ -817,6 +919,8 @@ export default function App() {
       { label: '사용자 명 수정', onSelect: () => ctx.open({ type: 'profile' }) },
     ],
   };
+  // The lists beside a screen that shows no day of its own are today's.
+  const panelDay = view === 'timeline' ? day : today;
   // On a phone the selected task comes up as a sheet, and the lists are a screen of their own.
   const sideShown = phone ? showList : showList || !!(showTimer && selected);
   const phoneTab: PhoneTab | null = sideShown
@@ -1170,13 +1274,21 @@ export default function App() {
             <CalendarView
               ctx={ctx}
               tools={viewTools}
+              search={search}
+              matches={matching}
               openDay={(key) => {
                 setDay(key);
                 setView('timeline');
               }}
             />
           ) : view === 'stats' ? (
-            <Stats data={data} now={now} tools={viewTools} onToast={setToast} onError={setError} />
+            <Stats
+              data={data}
+              now={now}
+              tools={newTaskTool}
+              onToast={setToast}
+              onError={setError}
+            />
           ) : (
             <>
               <ViewHead
@@ -1249,19 +1361,28 @@ export default function App() {
               </button>
             )
           )}
-          {view === 'timeline' && (
-            <DayPlan
-              data={data}
-              day={day}
-              today={today}
-              seconds={totalToday}
-              sessions={sessionsToday.filter((s) => recordDay(s.startedAt) === day).length}
-              onOpen={(t) => void selectTask(t)}
-              run={run}
-              menu={phone ? ctx.menu : undefined}
-            />
-          )}
-          <Unscheduled ctx={ctx} tasks={pendingTasks.filter(matching)} newTask={newTask} />
+          <DayPlan
+            data={data}
+            day={panelDay}
+            today={today}
+            seconds={secondsOn(panelDay)}
+            sessions={
+              sessionsOn(panelDay).filter((s) => recordDay(s.startedAt) === panelDay).length
+            }
+            onOpen={(t) => void selectTask(t)}
+            run={run}
+            menu={phone ? ctx.menu : undefined}
+          />
+          <Unscheduled
+            ctx={{
+              ...ctx,
+              day: panelDay,
+              dayTaskSeconds: (id) => taskSecondsOn(id, panelDay),
+            }}
+            tasks={pendingTasks.filter(matching)}
+            matches={matching}
+            newTask={newTask}
+          />
           {isMac && (
             <button className="connection-status" onClick={openSettings}>
               <span>
@@ -1357,8 +1478,11 @@ export default function App() {
         selected={selected}
         mode={mode}
         setMode={setMode}
-        minutes={minutes}
-        setMinutes={setMinutes}
+        minutes={offered}
+        setMinutes={(next) => {
+          setMinutes(next);
+          if (selected) setTyped((old) => ({ ...old, [selected.id]: next }));
+        }}
         validMinutes={validMinutes}
         busy={busy}
         onToggle={() =>
@@ -1375,6 +1499,8 @@ export default function App() {
         }}
         sheet={timerSheet}
         setSheet={setTimerSheet}
+        finished={finished}
+        clearFinished={ctx.clearFinished}
       />
       {phone && selected && showTimer && (
         <PhoneSheet
@@ -1408,9 +1534,9 @@ export default function App() {
           </IconButton>
         </div>
       )}
-      {toast && (
+      {(goalNote || toast) && (
         <div className="toast" role="status">
-          {toast}
+          {goalNote || toast}
         </div>
       )}
       {dialog?.type === 'guide' && (
@@ -1435,8 +1561,8 @@ export default function App() {
         <Modal title="집중 세션 추가" onClose={() => setDialog(null)}>
           <SessionForm
             data={data}
-            day={day}
-            taskId={selectedId || undefined}
+            day={panelDay}
+            taskId={dialog.taskId || selectedId || undefined}
             close={() => setDialog(null)}
             onSave={async (fields) => {
               await api.command('session:add', fields);
@@ -1457,6 +1583,7 @@ export default function App() {
             onSave={async (fields) => {
               await api.command('session:update', {
                 id: dialog.session.id,
+                taskId: fields.taskId,
                 startedAt: fields.startedAt,
                 endedAt: fields.endedAt,
               });
@@ -1470,7 +1597,7 @@ export default function App() {
         <Modal title="시간 계획 추가" onClose={() => setDialog(null)}>
           <PlanForm
             data={data}
-            day={day}
+            day={panelDay}
             taskId={dialog.taskId || selectedId || undefined}
             close={() => setDialog(null)}
             onSave={async (fields) => {
@@ -1490,55 +1617,47 @@ export default function App() {
         </Modal>
       )}
       {dialog?.type === 'planDetail' && (
-        <Modal title="시간 계획" size="confirm" onClose={() => setDialog(null)}>
-          <div className="delete-confirmation">
-            <h3>{data.tasks.find((t) => t.id === dialog.plan.taskId)?.title || '업무'}</h3>
-            <p>
-              {new Date(dialog.plan.startAt).toLocaleDateString('ko-KR')} ·{' '}
-              {timeOf(dialog.plan.startAt)}–{timeOf(dialog.plan.endAt)} ·{' '}
-              {duration((dialog.plan.endAt - dialog.plan.startAt) / 1000)}
-            </p>
-            {dialog.plan.googleEventId && (
-              <p className="form-hint">
-                Google 캘린더에도 넣은 계획이에요. 삭제하면 Google 캘린더의 일정도 지워져요.
-              </p>
-            )}
-            <div className="modal-actions">
-              <button
-                className="danger-link"
-                disabled={busy}
-                onClick={() =>
-                  void act(async () => {
-                    const result = await api.command<{ googleError?: string } | null>(
-                      'plan:delete',
-                      { id: dialog.plan.id },
-                    );
-                    setDialog(null);
-                    setToast(
-                      result?.googleError
-                        ? `시간 계획을 삭제했어요. Google 캘린더의 일정은 지우지 못했어요. ${result.googleError}`
-                        : '시간 계획을 삭제했어요.',
-                    );
-                  })
-                }
-              >
-                계획 삭제
-              </button>
-              <button className="secondary" onClick={() => setDialog(null)}>
-                닫기
-              </button>
-              <button
-                className="primary"
-                onClick={() => {
-                  const task = data.tasks.find((t) => t.id === dialog.plan.taskId);
-                  setDialog(null);
-                  if (task) void selectTask(task);
-                }}
-              >
-                업무 열기
-              </button>
-            </div>
-          </div>
+        <Modal title="시간 계획" onClose={() => setDialog(null)}>
+          <PlanForm
+            key={dialog.plan.id}
+            data={data}
+            day={day}
+            // As it is now, in case it has been moved since the button for it was drawn.
+            plan={data.plans.find((item) => item.id === dialog.plan.id) || dialog.plan}
+            close={() => setDialog(null)}
+            onSave={async ({ startAt, endAt }) => {
+              const moved = await api.command<Plan & { googleError?: string }>('plan:move', {
+                id: dialog.plan.id,
+                startAt,
+                endAt,
+              });
+              if (view === 'timeline') setDay(recordDay(startAt));
+              setDialog(null);
+              setToast(
+                moved.googleError
+                  ? `시간 계획은 바꿨지만 Google 캘린더의 일정은 바꾸지 못했어요. ${moved.googleError}`
+                  : '시간 계획을 바꿨어요.',
+              );
+            }}
+            onDelete={() =>
+              void act(async () => {
+                const result = await api.command<{ googleError?: string } | null>('plan:delete', {
+                  id: dialog.plan.id,
+                });
+                setDialog(null);
+                setToast(
+                  result?.googleError
+                    ? `시간 계획을 삭제했어요. Google 캘린더의 일정은 지우지 못했어요. ${result.googleError}`
+                    : '시간 계획을 삭제했어요.',
+                );
+              })
+            }
+            onOpen={() => {
+              const task = data.tasks.find((t) => t.id === dialog.plan.taskId);
+              setDialog(null);
+              if (task) void selectTask(task);
+            }}
+          />
         </Modal>
       )}
       {dialog?.type === 'task' && (
@@ -1856,13 +1975,14 @@ function TaskDialog({
   busy: boolean;
 }) {
   const study = data.settings.useMode !== 'work';
+  const inbox = inboxId(data.projects);
   const draft = useDraft<TaskForm>(task ? `task:${task.id}` : 'task:new', {
     title: task?.title || '',
     project:
       task?.projectId ||
       projectId ||
       data.projects.find((p) => !p.archived && !p.isInbox)?.id ||
-      '',
+      inbox,
     notes: task?.notes || '',
     tags: task?.tags.join(', ') || '',
     due: task?.dueDate || '',
@@ -1948,15 +2068,19 @@ function TaskDialog({
             title="프로젝트"
             icon={<Folder size={20} />}
             required
-            value={form.project}
+            // A draft begun before there was such a project names it by the word for it.
+            value={form.project === 'inbox' ? inbox : form.project}
             onChange={(project) => set({ project })}
-            options={data.projects
-              .filter((p) => !p.archived && (!p.isInbox || p.id === task?.projectId))
-              .map((p) => ({
-                value: p.id,
-                label: p.isInbox ? '미분류' : p.name,
-                color: p.color,
-              }))}
+            options={[
+              ...data.projects
+                .filter((p) => !p.archived && !p.isInbox)
+                .map((p) => ({ value: p.id, label: p.name, color: p.color })),
+              {
+                value: inbox,
+                label: '미분류',
+                color: data.projects.find((p) => p.id === inbox)?.color,
+              },
+            ]}
           />
           <DateRow
             label="마감일"

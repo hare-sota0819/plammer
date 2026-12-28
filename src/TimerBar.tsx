@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import type { Ctx } from './ctx';
+import type { Ctx, Finished } from './ctx';
 import { isWeb, usePhone, usePullDown } from './phone';
 import type { Task } from './types';
 import { SWITCH } from './TaskPicker';
@@ -38,6 +38,9 @@ export default function TimerBar({
   /** On a phone: whether the bar is opened into a sheet, and the way to say so. */
   sheet?: boolean;
   setSheet?: (open: boolean) => void;
+  /** The session just saved, for a few seconds, and the way to put that word away. */
+  finished?: Finished | null;
+  clearFinished?: () => void;
 }) {
   const { data, now, current, run } = ctx,
     settings = data.settings;
