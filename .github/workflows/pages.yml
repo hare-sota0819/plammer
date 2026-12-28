@@ -1,14 +1,16 @@
 name: Web app
 
 # Builds the web app and puts it on GitHub Pages whenever the default branch changes, so that the
-# address always has what is in there. "Run workflow" repeats it by hand.
+# address always has what is in there. "Run workflow" repeats it by hand. On a pull request it is
+# only built and tried.
 on:
+  pull_request:
   push:
     branches: [main]
   workflow_dispatch:
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -33,6 +35,9 @@ jobs:
       - name: Build
         run: npm run build:web
 
+      - name: Get Electron's Chromium
+        run: node scripts/ensure-electron.mjs
+
       # Records kept over a reload and over a new build, a second tab, and no network.
       - name: Open it in Chromium
         run: xvfb-run -a -s "-screen 0 1600x1100x24" node web/tools/smoke.cjs smoke
@@ -40,12 +45,14 @@ jobs:
           ELECTRON_DISABLE_SANDBOX: 1
 
       - uses: actions/upload-pages-artifact@v5
+        if: github.event_name != 'pull_request'
         with:
           path: dist-web
 
   deploy:
     name: Put it on GitHub Pages
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
