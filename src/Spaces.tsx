@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronDown, MoreHorizontal } from 'lucide-react';
+import { ChevronDown, MoreHorizontal, Pencil } from 'lucide-react';
 import type { DialogState, PointColour, Snapshot, Space } from './types';
 import ContextMenu, { type MenuEntry, type MenuState } from './ContextMenu';
 import { Section } from './StudySettings';
 import { Modal } from './ui';
 import { OVERLAY, placeInWindow } from './overlay';
+import { isWeb } from './phone';
 import { errors, span } from './utils';
 import { PointPicker, tryPoint } from './Point';
 
@@ -528,9 +529,10 @@ export function SpaceButton({
   return (
     <button
       className="space-button"
-      aria-label={`워크스페이스: ${space?.name || ''}`}
-      aria-haspopup="menu"
-      title="워크스페이스 전환"
+      // In a browser there is one workspace, and what is under its name is the name itself.
+      aria-label={isWeb ? '이름 바꾸기' : `워크스페이스: ${space?.name || ''}`}
+      aria-haspopup={isWeb ? 'dialog' : 'menu'}
+      title={isWeb ? '이름 바꾸기' : '워크스페이스 전환'}
       onPointerDown={() => {
         wasOpen.current = !!document.querySelector('.context-menu[aria-label="워크스페이스"]');
       }}
@@ -546,7 +548,7 @@ export function SpaceButton({
       }}
     >
       <span>{space?.name}</span>
-      <ChevronDown />
+      {isWeb ? <Pencil /> : <ChevronDown />}
     </button>
   );
 }

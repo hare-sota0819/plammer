@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { overlayOpen } from './overlay';
-import { usePullDown } from './phone';
+import { useDimmed, usePullDown } from './phone';
 
 /**
  * A panel that comes up from the bottom of a phone, over what was being looked at. It goes away
@@ -38,6 +38,7 @@ export default function PhoneSheet({
     return () => document.removeEventListener('keydown', key);
   }, []);
   usePullDown(handle, panel, close);
+  useDimmed(!leaving);
   return (
     <div
       className={`sheet-backdrop${leaving ? ' leaving' : ''}`}

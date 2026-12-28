@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { overlayOpen } from './overlay';
+import { useDimmed, usePhone, usePullDown, useSlideOut } from './phone';
 
 // What an amount can count. A task keeps its own word if it has another.
 export const UNITS = ['문제', '쪽', '강', '장', '개', '단어'];
@@ -46,8 +47,14 @@ export function Modal({
   size?: 'confirm' | 'form' | 'guide' | 'settings';
 }) {
   const ref = useRef<HTMLDivElement>(null),
-    close = useRef(onClose);
+    top = useRef<HTMLElement>(null),
+    close = useRef(onClose),
+    phone = usePhone();
   close.current = onClose;
+  // On a phone it is a sheet: pulled down by its top, and gone the way it came.
+  usePullDown(top, ref, onClose, phone);
+  useSlideOut(ref, phone);
+  useDimmed(phone);
   useEffect(() => {
     const old = document.activeElement as HTMLElement | null;
     const panel = ref.current;
@@ -99,7 +106,7 @@ export function Modal({
         aria-modal="true"
         aria-label={title}
       >
-        <header>
+        <header ref={top}>
           <h2>{title}</h2>
           <IconButton label="닫기" onClick={onClose}>
             <X />
@@ -129,7 +136,7 @@ export function Marked({ text, word }: { text: string; word?: string }) {
   return (
     <>
       {text.slice(0, at)}
-      <mark className="pt">{word}</mark>
+      <mark className={at ? 'pt' : 'pt first'}>{word}</mark>
       {text.slice(at + word!.length)}
     </>
   );

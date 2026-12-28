@@ -209,7 +209,7 @@ const S = {
   guide: { go: (p) => more(p, '사용 안내') },
   add: { go: (p) => add(p) },
   'task-new': { go: (p) => add(p, '새 업무') },
-  'plan-new': { go: (p) => add(p, '시간 계획') },
+  'plan-new': { go: (p) => add(p, '시간 계획 추가') },
   'record-new': { go: (p) => add(p, '집중 기록 추가') },
   jump: { go: (p) => p.locator('.day-jump').click() },
   'pick-date': {
@@ -226,7 +226,7 @@ const S = {
   },
   'pick-task': {
     go: async (p) => {
-      await add(p, '시간 계획');
+      await add(p, '시간 계획 추가');
       await p.getByRole('button', { name: '계획할 업무' }).click();
     },
   },
@@ -246,10 +246,17 @@ const S = {
     },
   },
   welcome: { seed: 'first', go: async () => {} },
+  'welcome-name': {
+    seed: 'first',
+    go: async (p) => {
+      await p.locator('.hello-field input').fill('소타');
+      await p.waitForTimeout(500);
+    },
+  },
   'welcome-2': {
     seed: 'first',
     go: async (p) => {
-      await p.locator('.username-input input').fill('소타');
+      await p.locator('.hello-field input').fill('소타');
       await p.locator('.welcome-footer .primary').click();
       await p.locator('.welcome-modes button').first().click();
     },
@@ -257,7 +264,7 @@ const S = {
   'welcome-3-set': {
     seed: 'first',
     go: async (p) => {
-      await p.locator('.username-input input').fill('소타');
+      await p.locator('.hello-field input').fill('소타');
       await p.locator('.welcome-footer .primary').click();
       await p.locator('.welcome-modes button').first().click();
       await p.locator('.welcome-footer .primary').click();
@@ -270,7 +277,7 @@ const S = {
   'welcome-4': {
     seed: 'first',
     go: async (p) => {
-      await p.locator('.username-input input').fill('소타');
+      await p.locator('.hello-field input').fill('소타');
       await p.locator('.welcome-footer .primary').click();
       await p.locator('.welcome-modes button').first().click();
       await p.locator('.welcome-footer .primary').click();
@@ -280,7 +287,7 @@ const S = {
   'welcome-3': {
     seed: 'first',
     go: async (p) => {
-      await p.locator('.username-input input').fill('소타');
+      await p.locator('.hello-field input').fill('소타');
       await p.locator('.welcome-footer .primary').click();
       await p.locator('.welcome-modes button').first().click();
       await p.locator('.welcome-footer .primary').click();

@@ -48,6 +48,7 @@
   line-height: 20px;
   text-align: left;
   white-space: normal;
+  outline: none;
 }
 .context-menu {
   min-width: 184px;

@@ -276,6 +276,12 @@ h3 {
   color: var(--main);
   font-weight: 600;
 }
+/* Nothing to save yet: there, but not a grey slab asking to be pressed. */
+.primary:disabled {
+  opacity: 1;
+  background: var(--sel);
+  color: var(--text-3);
+}
 .primary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--text) 84%, var(--main));
 }

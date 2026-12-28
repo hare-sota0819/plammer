@@ -29,6 +29,9 @@ import { overlayOpen } from './overlay';
 import { dayQueue } from './queue';
 import { arrangeProjects, arrangeTasks, PROJECT_ORDERS, TASK_ORDERS } from './order';
 import { DraftNote, IconButton, Modal, UNITS } from './ui';
+import Empty from './Empty';
+import Hello from './Hello';
+import { called } from './greeting';
 import { playSound } from './sound';
 import {
   useEffect,
@@ -234,7 +237,8 @@ export default function App() {
       reached = !!goal?.reached;
     if (goal && reached && key === seen.key && !seen.reached && seen.told !== date)
       setGoalNote(
-        `오늘 목표 ${goal.type === 'tasks' ? '업무 ' : ''}${goalAmount(goal.type, goal.target)}${goal.type === 'tasks' ? '를' : '을'} 채웠어요.`,
+        // Said to them by name: it is the one thing here worth being called over for.
+        `${called(data.settings.username)}오늘 목표 ${goal.type === 'tasks' ? '업무 ' : ''}${goalAmount(goal.type, goal.target)}${goal.type === 'tasks' ? '를' : '을'} 채웠어요.`,
       );
     goalSeen.current = { key, reached, told: reached ? date : seen.told };
   }, [data]);
@@ -691,7 +695,8 @@ export default function App() {
     selectTask,
     startTask: (task) => void startTask(task),
     open: (next) => {
-      setSidebar(false);
+      // On a phone 더보기 is a page, and what opens over it leads back to it.
+      if (!phone) setSidebar(false);
       setDialog(next);
     },
     menu: (event, label, items) => {
@@ -901,20 +906,15 @@ export default function App() {
           if (!space.current) enterSpace(space);
         },
       })),
-      // In a browser there is one workspace for now.
-      ...(isWeb
-        ? []
-        : [
-            null,
-            { label: '새 워크스페이스…', onSelect: () => ctx.open({ type: 'space' }) },
-            {
-              label: '워크스페이스 관리…',
-              onSelect: () => ctx.open({ type: 'settings', page: 'spaces' }),
-            },
-          ]),
+      null,
+      { label: '새 워크스페이스…', onSelect: () => ctx.open({ type: 'space' }) },
+      {
+        label: '워크스페이스 관리…',
+        onSelect: () => ctx.open({ type: 'settings', page: 'spaces' }),
+      },
       null,
       { heading: `@${data.settings.username || __APP_NAME__}` },
-      { label: '사용자 명 수정', onSelect: () => ctx.open({ type: 'profile' }) },
+      { label: '이름 바꾸기', onSelect: () => ctx.open({ type: 'profile' }) },
     ],
   };
   // The lists beside a screen that shows no day of its own are today's.
@@ -966,7 +966,12 @@ export default function App() {
           <div className="side-me">
             <SpaceButton
               space={data.spaces.list.find((space) => space.current)}
-              onOpen={(at) => setMenu({ x: at.left, y: at.bottom + 4, ...spaceMenu })}
+              onOpen={(at) =>
+                // In a browser there is one workspace: all its button can do is change the name.
+                isWeb
+                  ? setDialog({ type: 'profile' })
+                  : setMenu({ x: at.left, y: at.bottom + 4, ...spaceMenu })
+              }
             />
             <button
               className="goal-button"
@@ -1022,7 +1027,7 @@ export default function App() {
               ) : (
                 <Icon name="tasks" />
               )}
-              모든 업무<span>{pendingTasks.length}</span>
+              모든 업무<span>{pendingTasks.length || ''}</span>
               {phone && <ChevronRight className="more-go" size={18} aria-hidden="true" />}
             </button>
             <button
@@ -1297,10 +1302,17 @@ export default function App() {
             <>
               <ViewHead
                 title={view === 'tasks' ? '모든 업무' : '아카이브'}
-                tools={viewTools}
+                // With nothing to look through there is nothing to look for, or to put in order.
+                tools={
+                  data.tasks.some((task) => task.archived === (view === 'archive')) ||
+                  data.projects.some((project) => project.archived && view === 'archive') ||
+                  search
+                    ? viewTools
+                    : newTaskTool
+                }
                 back={phone ? { label: '더보기', onClick: () => setSidebar('pinned') } : undefined}
               >
-                {view === 'tasks' && (
+                {view === 'tasks' && data.tasks.some((task) => !task.archived) && (
                   <div className="task-filters">
                     <label className="completed-visibility">
                       <input
@@ -1325,6 +1337,8 @@ export default function App() {
               </ViewHead>
               <ProjectBoard
                 data={data}
+                search={search}
+                newTask={newTask}
                 archived={view === 'archive'}
                 sort={view === 'archive' ? 'recent' : data.settings.taskSort}
                 onMenu={(event, p, t) => taskMenu(event, p, t)}
@@ -1448,7 +1462,7 @@ export default function App() {
           onAdd={(event) =>
             ctx.menu(event, '추가', [
               { label: '새 업무', onSelect: newTask },
-              { label: '시간 계획', onSelect: () => setDialog({ type: 'plan' }) },
+              { label: '시간 계획 추가', onSelect: () => setDialog({ type: 'plan' }) },
               { label: '집중 기록 추가', onSelect: () => setDialog({ type: 'addSession' }) },
               null,
               { label: '새 프로젝트', onSelect: () => setDialog({ type: 'project' }) },
@@ -1561,7 +1575,7 @@ export default function App() {
         />
       )}
       {dialog?.type === 'addSession' && (
-        <Modal title="집중 세션 추가" onClose={() => setDialog(null)}>
+        <Modal title="집중 기록 추가" onClose={() => setDialog(null)}>
           <SessionForm
             data={data}
             day={panelDay}
@@ -1577,7 +1591,7 @@ export default function App() {
         </Modal>
       )}
       {dialog?.type === 'editSession' && (
-        <Modal title="집중 세션 수정" onClose={() => setDialog(null)}>
+        <Modal title="집중 기록 수정" onClose={() => setDialog(null)}>
           <SessionForm
             data={data}
             day={day}
@@ -1763,7 +1777,7 @@ export default function App() {
         />
       )}
       {dialog?.type === 'deleteSession' && (
-        <Modal title="집중 세션 삭제" size="confirm" onClose={() => setDialog(null)}>
+        <Modal title="집중 기록 삭제" size="confirm" onClose={() => setDialog(null)}>
           <div className="delete-confirmation">
             <h3>{data.tasks.find((t) => t.id === dialog.session.taskId)?.title || '집중 기록'}</h3>
             <p>
@@ -1783,7 +1797,7 @@ export default function App() {
                   void act(async () => {
                     await api.command('session:delete', { id: dialog.session.id });
                     setDialog(null);
-                    setToast('집중 세션을 삭제했어요.');
+                    setToast('집중 기록을 삭제했어요.');
                   })
                 }
               >
@@ -2052,7 +2066,7 @@ function TaskDialog({
   // With steps, how far along the task is reads from the steps; an amount would say it twice.
   const stepped = form.steps.some((step) => step.title.trim());
   return (
-    <Modal title={task ? '업무 수정' : '새로운 업무'} size="form" onClose={leave}>
+    <Modal title={task ? '업무 수정' : '새 업무'} size="form" onClose={leave}>
       <form onSubmit={(e) => void submit(e)}>
         {draft.restored && <DraftNote reset={draft.reset} />}
         <label className="field">
@@ -2240,20 +2254,16 @@ function TaskDialog({
             />
           </label>
         )}
-        <p className="form-hint">
-          {isMac ? (
-            <>
-              {task?.reminderId
-                ? '제목·메모·마감일·완료 상태는 연결된 미리알림에 반영돼요.'
-                : data.settings.appleEnabled && data.settings.reminderListId && !task
-                  ? '선택한 미리알림 목록에 [생성일–마감일] [프로젝트명] 업무명으로 생성돼요.'
-                  : 'Mac에 저장돼요. 새 업무는 미리알림 연동을 켜면 선택한 목록에도 생성돼요.'}{' '}
-              프로젝트와 태그는 이 앱에서 관리해요.
-            </>
-          ) : (
-            `이 ${deviceName}에 저장돼요.`
-          )}
-        </p>
+        {isMac && (
+          <p className="form-hint">
+            {task?.reminderId
+              ? '제목·메모·마감일·완료 상태는 연결된 미리알림에 반영돼요.'
+              : data.settings.appleEnabled && data.settings.reminderListId && !task
+                ? '선택한 미리알림 목록에 [생성일–마감일] [프로젝트명] 업무명으로 생성돼요.'
+                : 'Mac에 저장돼요. 새 업무는 미리알림 연동을 켜면 선택한 목록에도 생성돼요.'}{' '}
+            프로젝트와 태그는 이 앱에서 관리해요.
+          </p>
+        )}
         {error && <p className="field-error">{error}</p>}
         <div className="modal-actions">
           {task && !task.archived && (
@@ -2481,6 +2491,8 @@ function ProjectDialog({
 }
 function ProjectBoard({
   data,
+  search,
+  newTask,
   archived,
   sort,
   matching,
@@ -2492,6 +2504,9 @@ function ProjectBoard({
   command,
 }: {
   data: Snapshot;
+  /** What is being looked for, to say so when it is not here. */
+  search: string;
+  newTask: () => void;
   archived: boolean;
   sort: Preferences['taskSort'];
   matching: (t: Task) => boolean;
@@ -2623,11 +2638,29 @@ function ProjectBoard({
           )}
         </section>
       ))}
-      {groups.length === 0 && (
-        <p className="large-empty">
-          {archived ? '보관한 프로젝트나 업무가 없어요' : '표시할 업무가 없어요'}
-        </p>
-      )}
+      {groups.length === 0 &&
+        (search.trim() ? (
+          <Empty title={`‘${search.trim()}’ 업무는 여기에 없어요`}>
+            업무 이름, 태그, 프로젝트 이름으로 찾아요.
+          </Empty>
+        ) : archived ? (
+          <Empty title="아직 치워 둔 게 없어요">
+            다 쓴 프로젝트나 업무를 보관하면 여기로 와요. 쌓은 시간은 그대로 남아요.
+          </Empty>
+        ) : data.tasks.some((task) => !task.archived) ? (
+          <Empty title="남은 일이 없어요" action="새 업무" onAction={newTask}>
+            다 끝내셨네요. 끝낸 업무는 ‘지난 완료 업무 포함’을 켜면 보여요.
+          </Empty>
+        ) : (
+          <Empty
+            title="할 일이 없는 건가요, 아직 안 적은 건가요?"
+            action="새 업무"
+            onAction={newTask}
+            rows={3}
+          >
+            하나만 적어 두면 여기에 쌓이기 시작해요.
+          </Empty>
+        ))}
     </div>
   );
 }
@@ -2644,24 +2677,27 @@ function ProfileDialog({
 }) {
   const [name, setName] = useState(username);
   return (
-    <Modal title="사용자 명 수정" onClose={close}>
+    <Modal title="이름 바꾸기" onClose={close}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
           void save(name);
         }}
       >
+        <Hello name={name} level={2} />
         <label className="field">
-          <span>사용자 명</span>
+          <span>이름</span>
           <input
             autoFocus
             required
             maxLength={40}
+            autoComplete="nickname"
+            spellCheck={false}
+            placeholder="이름이나 별명"
             value={name}
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => setName(event.target.value.replace(/^\s*@+/, ''))}
           />
         </label>
-        <p className="form-hint">워크스페이스 메뉴에 표시되는 이름이에요.</p>
         <div className="modal-actions">
           <button type="button" className="secondary" onClick={close}>
             취소

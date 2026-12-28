@@ -354,9 +354,10 @@ export default function StudySettings({
         {number('freeCapMinutes', '자율 측정 상한 알림 (0은 끔)', 0, 600, '분')}
         <Choice
           label="시계 표시"
+          hint="기본은 뽀모도로에 남은 시간, 자율 측정에 지난 시간을 보여 줘요."
           value={settings.clockDisplay}
           options={[
-            ['default', '기본 (뽀모도로는 남은 시간)'],
+            ['default', '기본'],
             ['elapsed', '항상 경과 시간'],
             ['hidden', '숫자 숨김'],
           ]}

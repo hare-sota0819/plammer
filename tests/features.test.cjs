@@ -848,6 +848,28 @@ test('time plans are stored per task, validated and removed with their project',
   f.store.close();
 });
 
+test('a plan can be made for a task that is written down along with it', async () => {
+  const f = extrasFixture();
+  const startAt = f.now() + 3600000,
+    times = { startAt, endAt: startAt + 1800000 },
+    newTask = { title: ' 밤식빵 반죽 ', projectId: f.project.id };
+  const plan = (await f.extras.command('plan:add', { ...times, newTask })).result;
+  const made = f.store.task(plan.taskId);
+  assert.equal(made.title, '밤식빵 반죽');
+  assert.equal(made.projectId, f.project.id);
+  assert.deepEqual(f.store.plans(), [plan]);
+  // A plan that cannot be kept leaves no task behind.
+  const tasks = f.store.snapshot().tasks.length;
+  for (const bad of [
+    { ...times, endAt: startAt + 1000, newTask },
+    { ...times, newTask: { ...newTask, title: ' ' } },
+  ])
+    await assert.rejects(async () => f.extras.command('plan:add', bad));
+  assert.equal(f.store.snapshot().tasks.length, tasks);
+  assert.equal(f.store.plans().length, 1);
+  f.store.close();
+});
+
 test('a plan is moved to other times, keeping what it is a plan of', async () => {
   const f = extrasFixture();
   const announced = () =>

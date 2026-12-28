@@ -10,7 +10,8 @@ import { Check, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import type { Project, Task } from './types';
 import type { Ctx } from './ctx';
 import { arrangeProjects, arrangeTasks } from './order';
-import { OVERLAY, placeInWindow } from './overlay';
+import { OVERLAY, placeInWindow, swallowTap } from './overlay';
+import { useDimmed, usePhone, usePullDown, useSlideOut } from './phone';
 import { isMac } from './platform';
 import { PriorityBadge } from './StudyPanels';
 import { completionDay, dayKey, inboxId, notStarted, projectTitle, shortDay } from './utils';
@@ -50,7 +51,12 @@ export default function TaskPicker({
     [query, setQuery] = useState(''),
     [cursor, setCursor] = useState<number | null>(null);
   const box = useRef<HTMLDivElement>(null),
-    input = useRef<HTMLInputElement>(null);
+    input = useRef<HTMLInputElement>(null),
+    grip = useRef<HTMLElement>(null),
+    phone = usePhone();
+  usePullDown(grip, box, close, phone);
+  useSlideOut(box, phone);
+  useDimmed(phone);
 
   // The same tasks, in the same order, as the project list shows for today.
   const listed = (task: Task) =>
@@ -111,7 +117,9 @@ export default function TaskPicker({
     setInside(id);
     setQuery('');
     setCursor(null);
-    input.current?.focus();
+    // There the list itself is where the keys go, so that Escape and a reader find it.
+    if (phone) box.current?.focus({ preventScroll: true });
+    else input.current?.focus();
   };
   const choose = (row?: Row) => {
     if (!row) return;
@@ -129,11 +137,15 @@ export default function TaskPicker({
     if (!panel) return;
     const before = document.activeElement as HTMLElement | null;
     panel.showPopover?.();
-    input.current?.focus();
+    // A phone's keyboard would cover half the list before it has been looked at.
+    if (phone) panel.focus({ preventScroll: true });
+    else input.current?.focus();
     const outside = (event: PointerEvent) => {
       const target = event.target as Element;
       // The control that opened it closes it by itself.
-      if (!panel.contains(target) && !target.closest?.(`[${SWITCH}]`)) close();
+      if (panel.contains(target) || (!phone && target.closest?.(`[${SWITCH}]`))) return;
+      close();
+      if (phone) swallowTap();
     };
     document.addEventListener('pointerdown', outside, true);
     return () => {
@@ -148,7 +160,8 @@ export default function TaskPicker({
   // sight (the shortcut, with the timer folded away) it sits at the top of the window instead.
   useLayoutEffect(() => {
     const panel = box.current;
-    if (!panel) return;
+    // On a phone it is a sheet, placed by the stylesheet.
+    if (!panel || phone) return;
     const place = () => {
       const edge = 8,
         shown = anchor?.isConnected && anchor.offsetParent ? anchor : null,
@@ -183,7 +196,7 @@ export default function TaskPicker({
       window.removeEventListener('resize', place);
       document.removeEventListener('scroll', place, true);
     };
-  }, [anchor, inside, rows.length]);
+  }, [anchor, inside, rows.length, phone]);
   useEffect(() => {
     box.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
   }, [active, inside, words]);
@@ -246,24 +259,34 @@ export default function TaskPicker({
       className="task-picker"
       role="dialog"
       aria-label="업무 바꾸기"
+      tabIndex={-1}
       onKeyDown={keys}
       {...{ [OVERLAY]: '' }}
     >
-      <input
-        ref={input}
-        role="combobox"
-        aria-label="업무 찾기"
-        aria-expanded="true"
-        aria-controls="picker-rows"
-        aria-activedescendant={rows.length ? `picker-row-${active}` : undefined}
-        placeholder="업무, 태그, 프로젝트 이름으로 찾기"
-        value={query}
-        onChange={(event) => {
-          setQuery(event.target.value);
-          setCursor(null);
-        }}
-      />
-      {!words && (
+      {phone && (
+        <header ref={grip} className="picker-top">
+          <h2>어떤 업무를 할까요?</h2>
+        </header>
+      )}
+      {phone && !projects.length ? (
+        <p className="picker-none">아직 적어 둔 게 없어요. 하나만 적으면 바로 시작해요.</p>
+      ) : (
+        <input
+          ref={input}
+          role="combobox"
+          aria-label="업무 찾기"
+          aria-expanded="true"
+          aria-controls="picker-rows"
+          aria-activedescendant={rows.length ? `picker-row-${active}` : undefined}
+          placeholder="업무, 태그, 프로젝트 이름으로 찾기"
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setCursor(null);
+          }}
+        />
+      )}
+      {!words && (!phone || projects.length > 0) && (
         <div className="picker-heading">
           {opened ? (
             <>
@@ -342,7 +365,7 @@ export default function TaskPicker({
               <i>
                 <Plus size={13} />
               </i>
-              {row.kind === 'addTask' ? '업무 추가' : '프로젝트 추가'}
+              {row.kind === 'addTask' ? '새 업무' : '새 프로젝트'}
             </button>
           ),
         )}

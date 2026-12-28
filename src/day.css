@@ -1096,7 +1096,18 @@
   right: 8px;
   top: 52px;
   color: var(--text-2);
+  word-break: keep-all;
+  text-wrap: pretty;
   pointer-events: none;
+}
+.day-empty b {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 18px;
+  line-height: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text);
 }
 /* Beside a narrow line the clock steps closer, and the amounts leave their unit words out. */
 @container (max-width: 520px) {

@@ -39,6 +39,23 @@
     background-color: transparent;
   }
 }
+/* What is left behind of a sheet while it goes. */
+.sheet-gone {
+  position: fixed;
+  z-index: 60;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+  background: var(--scrim);
+  pointer-events: none;
+}
+.phone .sheet-gone > * {
+  position: relative;
+  width: 100% !important;
+  margin: 0;
+  animation: none;
+}
 /* The handle: pulled down, or tapped, the sheet goes away. */
 .sheet-grab,
 .sheet-grab:hover:not(:disabled),
@@ -462,11 +479,12 @@
   padding: 0;
   text-align: center;
 }
+/* A dot: a short bar here would be a second handle under the first. */
 .phone .timer-bar.open .bar-open i {
-  width: 28px;
-  height: 6px;
-  margin: 0;
-  border-radius: 3px;
+  width: 10px;
+  height: 10px;
+  margin: 0 0 2px;
+  border-radius: 50%;
 }
 .phone .timer-bar.open .bar-open span {
   width: 100%;
@@ -680,7 +698,8 @@
 /* ---- Forms and other windows ---- */
 .phone .modal-backdrop {
   align-items: flex-end;
-  padding: calc(var(--safe-t) + 24px) 0 0;
+  /* Above the keyboard, when there is one. */
+  padding: calc(var(--safe-t) + 24px) 0 var(--kb, 0px);
   animation: sheet-fade 0.2s;
 }
 .phone .modal {
@@ -691,7 +710,8 @@
   animation: sheet-up 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .phone .modal > header {
-  padding: 22px 8px 6px 20px;
+  padding: 22px 16px 6px 20px;
+  touch-action: none;
 }
 .phone .modal > header::before {
   content: '';
@@ -709,14 +729,23 @@
   font-weight: 700;
   letter-spacing: -0.02em;
 }
-.phone .modal > header .icon-button {
-  width: 44px;
-  height: 44px;
-  color: var(--text-2);
+.phone .modal > header .icon-button,
+.phone .modal > header .icon-button:hover:not(:disabled) {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--sel);
+  color: var(--text);
+}
+.phone .modal > header .icon-button::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
 }
 .phone .modal > header .icon-button svg {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
 }
 .phone .modal-body {
   padding: 10px 20px 24px;
@@ -789,12 +818,31 @@
   gap: 8px;
 }
 .phone .modal .inline-fields .square {
-  width: 50px;
-  height: 50px;
+  width: 40px;
+  height: 40px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 50%;
   background: var(--sel);
   font-size: 20px;
+}
+.phone .modal .field .inline-fields select {
+  width: 92px;
+}
+/* The amount and what counts in it are one line; the rounds and the mark for a snag the next. */
+.phone .modal .amount-row > .field + .field > span {
+  display: none;
+}
+.phone .modal .amount-row > .field + .field .inline-fields {
+  min-height: 54px;
+  padding: 0 14px 0 8px;
+  border-radius: 14px;
+  background: var(--sel);
+}
+.phone .modal .amount-row > .field + .field .square {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+.phone .modal .field textarea {
+  resize: none;
 }
 .phone .modal .inline-fields b {
   font-size: 16px;
@@ -826,7 +874,12 @@
   margin: 0;
   opacity: 1;
 }
+.phone .modal .inline-fields .completed-visibility {
+  min-height: 0;
+  margin-bottom: 0;
+}
 .phone .modal .form-hint {
+  text-wrap: pretty;
   font-size: 13px;
   line-height: 20px;
 }
@@ -874,7 +927,7 @@
 .phone .modal-actions > :is(.primary, .danger-button) {
   flex: 1 1 0;
   height: 52px;
-  border-radius: 14px;
+  border-radius: 26px;
   font-size: 16px;
   font-weight: 650;
 }
@@ -883,7 +936,7 @@
   height: 52px;
   padding: 0 22px;
   border: 0;
-  border-radius: 14px;
+  border-radius: 26px;
   background: var(--sel);
   font-size: 16px;
 }
@@ -905,11 +958,16 @@
 }
 
 /* ---- Menus come up from the bottom, as a phone's do: blocks of lines, each with its picture ---- */
+/* A popover is given "fit-content" for its height by the browser itself. With its bottom held and
+   a most it may be, Safari makes that most of it, and a grid then hands the rest to its rows: the
+   menu came up blown apart. A height of its own, in a column that hands nothing out. */
 .phone .context-menu {
   inset: auto 0 0 !important;
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 10px;
   width: auto;
+  height: auto;
   max-width: none;
   max-height: calc(100dvh - 96px);
   padding: 8px 16px calc(16px + var(--safe-b));
@@ -919,9 +977,13 @@
   box-shadow: none;
   animation: sheet-up 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
+.phone .context-menu > * {
+  flex: none;
+}
 .phone .context-menu::before {
   content: '';
-  justify-self: center;
+  flex: none;
+  align-self: center;
   width: 36px;
   height: 5px;
   border-radius: 3px;

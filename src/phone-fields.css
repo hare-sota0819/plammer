@@ -116,11 +116,10 @@
 /* A heading over a control that stands on its own under the rows. */
 .phone .modal .field-title,
 .field-title {
-  margin: 0 4px 8px;
-  font-size: 17px;
-  line-height: 24px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
+  margin: 0 0 8px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
   color: var(--text);
 }
 .field-card {
@@ -136,7 +135,7 @@
   z-index: 96;
 }
 .sheet.pick-sheet {
-  padding: 0 16px calc(16px + var(--safe-b));
+  padding: 0 20px calc(16px + var(--safe-b));
   background: var(--main);
 }
 .pick-head {
@@ -144,8 +143,7 @@
   align-items: center;
   gap: 4px;
   min-height: 48px;
-  margin: 0 0 6px;
-  padding-left: 4px;
+  margin: 0 -4px 6px 0;
 }
 .pick-head h2 {
   flex: 1;
@@ -176,7 +174,7 @@
 }
 /* What is chosen so far, said in full above the month and the wheels. */
 .pick-now {
-  margin: 0 4px 10px;
+  margin: 0 0 10px;
   font-size: 16px;
   line-height: 22px;
   color: var(--text-2);
@@ -213,7 +211,7 @@
   display: flex;
   align-items: center;
   height: 44px;
-  padding-left: 6px;
+  margin-right: -10px;
 }
 .cal-head b {
   flex: 1;
@@ -356,9 +354,14 @@
 }
 
 /* ---- A list with a tick ---- */
+/* It goes on under the home bar, so a long list never ends in a cut row over an empty strip. */
+.pick-sheet:has(> .pick-list) {
+  padding-bottom: 0;
+}
 .pick-list {
-  max-height: min(56vh, 460px);
-  margin: 0 -16px;
+  max-height: min(60vh, 500px);
+  margin: 0 -20px;
+  padding-bottom: calc(12px + var(--safe-b));
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -429,12 +432,12 @@
   color: var(--text-3);
 }
 
-/* ---- A few choices on one track ---- */
+/* ---- A few choices on one track: the chosen one is a raised piece, as in every such track ---- */
 .pick-track {
   display: flex;
   margin: 0 0 20px;
-  padding: 4px;
-  border-radius: 26px;
+  padding: 3px;
+  border-radius: 12px;
   background: var(--sel);
 }
 .pick-track button,
@@ -443,7 +446,7 @@
   min-width: 0;
   height: 44px;
   padding: 0;
-  border-radius: 22px;
+  border-radius: 9px;
   background: none;
   font-size: 15px;
   font-weight: 500;
@@ -451,9 +454,10 @@
   color: var(--text-2);
 }
 .pick-track button[aria-pressed='true'] {
-  background: var(--text);
+  background: var(--main);
+  box-shadow: 0 0 0 1px var(--rule-2);
   font-weight: 600;
-  color: var(--main);
+  color: var(--text);
 }
 
 @media (prefers-reduced-motion: reduce) {

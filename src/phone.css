@@ -45,6 +45,15 @@ html[data-platform='web'] .desktop-app {
 .phone .titlebar {
   display: none;
 }
+/* What scrolls goes under the phone's own clock and battery, not through them. */
+.phone::before {
+  content: '';
+  position: fixed;
+  z-index: 22;
+  inset: 0 0 auto;
+  height: var(--safe-t);
+  background: var(--main);
+}
 /* What only a computer has: shortcuts, the floating timer, Google sign-in by a local page,
    self-updating and the folder to write statistics into. (Its theme switch is left out where
    the display section is drawn.) */
@@ -251,10 +260,12 @@ html[data-platform='web']
 .phone .sidebar,
 .phone.sidebar-open .sidebar {
   z-index: 20;
-  inset: 0;
+  /* Down to the timer and the tabs, as every other page: nothing shows between them. */
+  inset: 0 0 var(--bar-h);
   width: 100%;
   max-width: none;
-  padding: calc(8px + var(--safe-t)) 16px calc(var(--bar-h) + 28px);
+  height: auto;
+  padding: calc(8px + var(--safe-t)) 20px 28px;
   overflow-y: auto;
   overscroll-behavior: contain;
   border: 0;

@@ -1,14 +1,16 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, Check, LoaderCircle, Target } from 'lucide-react';
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import { ArrowLeft, Check, LoaderCircle, Target, X } from 'lucide-react';
 import type { Snapshot } from './types';
 import { errors, dayKey, goalCountdown } from './utils';
-import { GuidePage, guidePages } from './UsageGuide';
 import { GoogleConnect } from './GoogleSettings';
-import { isMac } from './platform';
-import { usePhone } from './phone';
+import { deviceName, isMac } from './platform';
+import { isWeb, usePhone } from './phone';
 import { DateRow } from './PhoneField';
-import Capsule, { turnOf } from './Capsule';
+import { cleanName } from './greeting';
+import Hello from './Hello';
+import { AwayStage, DayStage, HomeStage, MonthStage, WaterStage } from './WelcomeStage';
 import { guessPicture, Picture } from './pictures';
+import { Marked } from './ui';
 import './onboarding.css';
 
 const api = window.focusdesk;
@@ -22,78 +24,7 @@ export type WelcomeProfile = {
 };
 
 /** Goals to start from on a phone: a tap fills the name in. */
-const GOALS = ['기말고사', '토익 900점', '책 한 권 읽기', '밤식빵 가게 열기'];
-/** The highlighter the app's mark is made with, drawn lying where it stopped. */
-function Pen() {
-  return (
-    <svg className="welcome-pen" viewBox="-30 -84 60 96" aria-hidden="true">
-      <g transform="rotate(40)">
-        <rect className="pen-body" x="-12" y="-80" width="24" height="56" rx="6.5" />
-        <rect className="pen-seam" x="-12" y="-66" width="24" height="1.6" />
-        <rect className="pen-band" x="-12" y="-39" width="24" height="9.5" />
-        <path className="pen-body" d="M-12-26h24l-4.5 14h-15z" />
-        <path className="pen-tip" d="M-6.5-12h13v9.5l-13 6z" />
-      </g>
-    </svg>
-  );
-}
-/**
- * What a day looks like here, for a phone's first screen: capsules drawn like the real ones,
- * fading out down the screen, and what is being worked on now marked, as the app marks what is
- * now.
- */
-function WelcomeDay() {
-  const rows = [
-    ['09:00', '밤식빵', '#d79127', 1, '09:00 – 10:00 · 1시간', '거래처 견적 정리', '1시간 집중'],
-    [
-      '10:30',
-      '수학',
-      '#4f83cc',
-      0.4,
-      '10:30 – 11:30 · 1시간',
-      '라플라스 변환 3장 문제',
-      '24분 집중',
-    ],
-    ['15:00', '회로', '#2d9c75', 0, '15:00 – 16:00 · 1시간', 'RLC 회로 과제', ''],
-    ['16:30', '밤식빵', '#d79127', 0, '16:30 – 17:30 · 1시간', '납품 계약서 검토', ''],
-  ] as const;
-  return (
-    <div className="welcome-day" aria-hidden="true">
-      {rows.map(([at, project, color, done, when, title, focus]) => (
-        <div
-          className={`wd-row pc${done === 1 ? ' done' : ''}`}
-          key={at}
-          style={{ '--pc': color } as React.CSSProperties}
-        >
-          <time>{at}</time>
-          <span className="cap">
-            <Capsule
-              share={done}
-              height={84}
-              live={done > 0 && done < 1}
-              running={done > 0 && done < 1}
-              turn={turnOf(at)}
-              picture={<Picture name={guessPicture(project)} size={20} />}
-            />
-          </span>
-          <p>
-            <small>{when}</small>
-            {done > 0 && done < 1 ? (
-              <strong>
-                <mark className="pt">{title}</mark>
-                <Pen />
-              </strong>
-            ) : (
-              <strong>{title}</strong>
-            )}
-            {focus && <em>{focus}</em>}
-          </p>
-          <s>{done === 1 && <Check size={14} strokeWidth={3} />}</s>
-        </div>
-      ))}
-    </div>
-  );
-}
+const GOALS = ['기말고사', '토익 시험', '프로젝트 마감', '밤식빵 가게 여는 날'];
 
 const DAY = 86400000;
 /**
@@ -111,10 +42,10 @@ function GoalDays({ goal }: { goal: string }) {
       ? Math.floor(Math.round((new Date(y, m - 1, d, 12).getTime() - first.getTime()) / DAY) / 7) +
         1
       : 1;
-  // Six weeks fit; past that the first three and the last two are shown, with a gap between.
+  // Four weeks fit; past that the first two and the last are shown, with a gap between.
   const shown =
-    weeks > 6
-      ? [0, 1, 2, -1, weeks - 2, weeks - 1]
+    weeks > 4
+      ? [0, 1, -1, weeks - 1]
       : Array.from({ length: Math.max(2, weeks) }, (_, week) => week);
   return (
     <div className="goal-days num" aria-hidden="true">
@@ -135,7 +66,7 @@ function GoalDays({ goal }: { goal: string }) {
               return (
                 <span
                   key={key}
-                  className={`${marked ? 'on' : ''}${key === from ? ' from' : ''}${key === to ? ' to' : ''}`}
+                  className={`${marked ? 'on' : ''}${key === from ? ' from' : ''}${key === (to || from) ? ' to' : ''}`}
                 >
                   <b>{date.getDate()}</b>
                 </span>
@@ -148,41 +79,52 @@ function GoalDays({ goal }: { goal: string }) {
   );
 }
 
-/**
- * A wide window's other half: the day the answers lead to, drawn as a window of the app, with
- * the name and the goal on it as they are typed.
- */
-function WelcomeSide({
-  name,
-  goal,
-  date,
-  end,
-}: {
-  name: string;
-  goal: string;
-  date: string;
-  end: string;
-}) {
-  const now = new Date();
-  return (
-    <aside className="welcome-side" aria-hidden="true">
-      <div className="welcome-window">
-        <p className="ww-head num">
-          <strong>
-            {now.getMonth() + 1}월 {now.getDate()}일
-          </strong>
-          <span>{'일월화수목금토'[now.getDay()]}요일</span>
-        </p>
-        <p className="ww-who num">
-          {name.trim() && <span>@{name.trim()}</span>}
-          {goal.trim() && <span>{goal.trim()}</span>}
-          {goal.trim() && date && <b>{goalCountdown(date, dayKey(now), end)}</b>}
-        </p>
-        <WelcomeDay />
-      </div>
-    </aside>
-  );
+type Step = 'name' | 'use' | 'goal' | 'calendar' | 'day' | 'water' | 'month' | 'home' | 'away';
+/** What the app does, one thing to a page: a line, a few words, and the thing itself to look at. */
+const FEATURES: Partial<Record<Step, { title: string; mark: string; words: string }>> = {
+  day: {
+    title: '하루가 캡슐로 놓여요',
+    mark: '캡슐',
+    words: '할 일에 시간을 정해 두면 차례로 놓여요. 오래 할 일일수록 길쭉해요.',
+  },
+  water: {
+    title: '집중한 만큼 물이 차요',
+    mark: '물',
+    words: '재생을 눌러 보세요. 30분을 3초로 줄여 드릴게요.',
+  },
+  month: {
+    title: '쌓인 시간은 달력에 남아요',
+    mark: '달력',
+    words: '많이 한 날일수록 높이 차올라요. 날짜를 누르면 그날로 돌아가요.',
+  },
+  home: {
+    title: '홈 화면에 두면 앱이 돼요',
+    mark: '앱',
+    words:
+      '브라우저의 공유 메뉴에서 ‘홈 화면에 추가’를 골라 주세요. 기록은 지금 연 곳에만 저장되니, 먼저 옮겨 두고 시작하는 편이 좋아요.',
+  },
+  away: {
+    title: '창을 닫아도 시간은 가요',
+    mark: '시간',
+    words: `작은 타이머가 다른 창 위에 남아 있어요. 기록은 이 ${deviceName} 안에만 저장돼요.`,
+  },
+};
+/** Whether there is a side to the words to put a drawing on. */
+const WIDE = '(min-width: 900px)';
+function useWide() {
+  const [wide, setWide] = useState(() => matchMedia(WIDE).matches);
+  useEffect(() => {
+    const media = matchMedia(WIDE),
+      update = () => setWide(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  return wide;
 }
+/** Opened from the home screen, it is an app already. */
+const installed = () =>
+  matchMedia('(display-mode: standalone)').matches ||
+  (navigator as { standalone?: boolean }).standalone === true;
 
 export default function Onboarding({
   data,
@@ -191,7 +133,9 @@ export default function Onboarding({
   data: Snapshot;
   onFinish: (profile: WelcomeProfile) => Promise<void>;
 }) {
-  const preferences = data.settings;
+  const preferences = data.settings,
+    phone = usePhone(),
+    wide = useWide();
   // The calendar this computer can connect: Apple's on a Mac, Google's elsewhere. A build that
   // can connect neither skips the question.
   const calendar = isMac
@@ -201,55 +145,65 @@ export default function Onboarding({
     : data.google.available
       ? 'google'
       : null;
-  const steps = [
-    '사용자 이름',
-    '사용 방식',
-    '나의 목표',
-    ...(calendar ? ['캘린더 연결'] : []),
-    '프로젝트 만들기',
-    '집중 시간 측정',
-    guidePages[2].short,
+  // The questions first, then what the app does.
+  const steps: Step[] = [
+    'name',
+    'use',
+    'goal',
+    ...(calendar ? (['calendar'] as const) : []),
+    'day',
+    'water',
+    'month',
+    ...(isWeb ? (phone && !installed() ? (['home'] as const) : []) : (['away'] as const)),
   ];
-  // The guide pages follow the questions.
-  const guideFrom = calendar ? 4 : 3;
   const calendarConnected =
     calendar === 'apple'
       ? data.settings.appleEnabled
       : !!data.settings.googleEnabled && data.google.connected;
-  const [step, setStep] = useState(0),
+  const [at, setAt] = useState(0),
     [username, setUsername] = useState(preferences.username || ''),
     [goalName, setGoalName] = useState(preferences.goalName || ''),
     [goalDate, setGoalDate] = useState(preferences.goalDate || ''),
     [goalEnd, setGoalEnd] = useState(preferences.goalEndDate || ''),
     [useMode, setUseMode] = useState<'' | 'study' | 'work'>(preferences.useMode),
+    [tried, setTried] = useState(false),
     [connecting, setConnecting] = useState(false);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const content = useRef<HTMLElement>(null),
+    field = useRef<HTMLInputElement>(null),
     saving = useRef(false);
-  // A phone has its own top line: the way back, how far along, and the way past a question.
-  const phone = usePhone();
-  const name = username.trim().replace(/^@+/, '').trim();
+  const step = steps[Math.min(at, steps.length - 1)],
+    last = at >= steps.length - 1,
+    feature = FEATURES[step];
+  const name = cleanName(username),
+    // A name long enough to break the line is not said again in it.
+    called = name.length <= 10 ? `${name.replace(/(.)님$/, '$1')}님` : '';
   const goalValid = (!goalName.trim() && !goalDate) || (!!goalName.trim() && !!goalDate);
   useEffect(() => {
     content.current?.scrollTo({ top: 0 });
-    content.current?.querySelector<HTMLElement>('input,h1,h2')?.focus({ preventScroll: true });
+    // A page is read out from its first line; only a question to be typed into takes the keys.
+    content.current
+      ?.querySelector<HTMLElement>(step === 'name' || step === 'goal' ? 'input' : 'h1,h2')
+      ?.focus({ preventScroll: true });
   }, [step]);
+  const go = (by: number) => {
+    setError('');
+    setAt(at + by);
+  };
   const skipGoal = () => {
     setGoalName('');
     setGoalDate('');
     setGoalEnd('');
-    setStep(3);
+    go(1);
   };
-  async function next(event: FormEvent) {
-    event.preventDefault();
-    if (saving.current || !name || (step === 1 && !useMode) || (step === 2 && !goalValid)) return;
-    setError('');
-    if (step < steps.length - 1) {
-      setStep(step + 1);
+  async function next(event?: FormEvent) {
+    event?.preventDefault();
+    if (saving.current || !name || (step === 'use' && !useMode) || (step === 'goal' && !goalValid))
       return;
-    }
+    if (!last) return go(1);
     if (!useMode) return;
+    setError('');
     saving.current = true;
     setBusy(true);
     try {
@@ -268,154 +222,165 @@ export default function Onboarding({
       setBusy(false);
     }
   }
+  const stage =
+    step === 'day' ? (
+      <DayStage use={useMode} />
+    ) : step === 'water' ? (
+      <WaterStage use={useMode} onDone={() => setTried(true)} />
+    ) : step === 'month' ? (
+      <MonthStage />
+    ) : step === 'home' ? (
+      <HomeStage />
+    ) : step === 'away' ? (
+      <AwayStage />
+    ) : null;
+  const modes = [
+    {
+      id: 'study' as const,
+      title: '공부',
+      words: '과목과 시험. 분량과 회독까지 세어 둬요.',
+      marks: ['수학', '화학', '영어', '회로'],
+      colors: ['#4f83cc', '#8a74cb', '#d79127', '#2d9c75'],
+    },
+    {
+      id: 'work' as const,
+      title: '일',
+      words: '업무와 프로젝트. 마감과 중요도 순으로 줄을 세워요.',
+      marks: ['거래처', '밤식빵', '회의', '계약'],
+      colors: ['#2d9c75', '#d79127', '#4f83cc', '#8a74cb'],
+    },
+  ];
   return (
-    <div className="onboarding-shell">
+    <div className={`onboarding-shell step-${step}${feature ? ' showing' : ' asking'}`}>
       <header className="welcome-titlebar">
         <span>{__APP_NAME__}</span>
-        <small>v{__APP_VERSION__.split('.')[1]}</small>
       </header>
       <form className="welcome-form" onSubmit={(event) => void next(event)}>
-        {phone && (
-          <div className="welcome-top">
-            {step > 0 ? (
-              <button
-                type="button"
-                className="welcome-prev"
-                aria-label="이전"
-                disabled={busy}
-                onClick={() => {
-                  setError('');
-                  setStep(step - 1);
-                }}
-              >
-                <ArrowLeft size={20} />
-              </button>
-            ) : (
-              <b className="welcome-mark">{__APP_NAME__}</b>
-            )}
-            <div
-              className="welcome-bar"
-              role="progressbar"
-              aria-label="첫 실행 설정"
-              aria-valuemin={1}
-              aria-valuemax={steps.length}
-              aria-valuenow={step + 1}
+        <div className="welcome-top">
+          {at > 0 ? (
+            <button
+              type="button"
+              className="welcome-prev"
+              aria-label="이전"
+              disabled={busy}
+              onClick={() => go(-1)}
             >
-              <i style={{ width: `${((step + 1) / steps.length) * 100}%` }} />
-            </div>
-            {step === 2 ? (
-              <button type="button" className="welcome-skip" onClick={skipGoal}>
-                나중에 설정
-              </button>
-            ) : (
-              <span className="welcome-skip" />
-            )}
-          </div>
-        )}
-        <main className="welcome-content" ref={content}>
-          <p className="welcome-step num" aria-hidden="true">
-            <span className="welcome-bar">
-              <i style={{ width: `${((step + 1) / steps.length) * 100}%` }} />
-            </span>
-            {step + 1} / {steps.length}
-          </p>
-          {/* The names of the steps are for screen readers; the count above is what shows. */}
-          <ol className="welcome-steps" aria-label="첫 실행 설정 단계">
-            {steps.map((title, index) => (
-              <li key={title} aria-current={index === step ? 'step' : undefined}>
-                {title}
-              </li>
+              <ArrowLeft size={20} />
+            </button>
+          ) : (
+            <b className="welcome-mark">{__APP_NAME__}</b>
+          )}
+          <div
+            className="welcome-bar"
+            role="progressbar"
+            aria-label="첫 실행 설정"
+            aria-valuemin={1}
+            aria-valuemax={steps.length}
+            aria-valuenow={at + 1}
+          >
+            {/* One piece to a page: how many there are is seen at once. */}
+            {steps.map((id, index) => (
+              <i key={id} className={index <= at ? 'on' : ''} />
             ))}
-          </ol>
-          {step === 0 ? (
-            <section className="welcome-fields">
-              <h1 tabIndex={-1}>
-                <mark className="pt">사용자 명</mark>을 입력해주세요
-              </h1>
-              <p>
-                워크스페이스 메뉴에 표시할 이름이에요.
-                <br />
-                언제든 그 메뉴에서 바꿀 수 있어요.
-              </p>
-              <label className="field">
-                <span>사용자 명</span>
-                <div className="username-input">
-                  <span>@</span>
-                  <input
-                    aria-label="사용자 명"
-                    required
-                    maxLength={40}
-                    autoComplete="nickname"
-                    placeholder="사용할 이름"
-                    value={username}
-                    onChange={(event) => setUsername(event.target.value.replace(/^\s*@+/, ''))}
-                  />
-                </div>
-              </label>
-              {phone && <WelcomeDay />}
+          </div>
+          {step === 'goal' ? (
+            <button type="button" className="welcome-skip" onClick={skipGoal}>
+              나중에
+            </button>
+          ) : feature && !last ? (
+            <button type="button" className="welcome-skip" onClick={() => setAt(steps.length - 1)}>
+              건너뛰기
+            </button>
+          ) : null}
+        </div>
+        <main className="welcome-content" ref={content} key={step}>
+          {step === 'name' ? (
+            <section className="welcome-hello">
+              <Hello name={username} />
+              <div className="hello-field">
+                <input
+                  ref={field}
+                  aria-label="이름"
+                  required
+                  maxLength={40}
+                  autoComplete="nickname"
+                  autoCapitalize="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  enterKeyHint="next"
+                  placeholder="이름이나 별명"
+                  value={username}
+                  onChange={(event) => setUsername(event.target.value.replace(/^\s*@+/, ''))}
+                />
+                {username && (
+                  <button
+                    type="button"
+                    aria-label="이름 지우기"
+                    onClick={() => {
+                      setUsername('');
+                      field.current?.focus();
+                    }}
+                  >
+                    <X size={16} strokeWidth={2.4} />
+                  </button>
+                )}
+              </div>
+              <p>앱에서 이렇게 불러 드려요. 언제든 바꿀 수 있어요.</p>
             </section>
-          ) : step === 1 ? (
+          ) : step === 'use' ? (
             <section className="welcome-fields">
               <h1 tabIndex={-1}>
-                어떤 <mark className="pt">용도</mark>로 쓰시나요?
+                {called && (
+                  <>
+                    {called}은
+                    <br />
+                  </>
+                )}
+                <mark className="pt first">어디</mark>에 쓰실 건가요?
               </h1>
-              <p>
-                고른 쪽에 맞춰 화면과 기본값을 준비해요.
-                <br />
-                설정에서 언제든 바꿀 수 있어요.
-              </p>
+              <p>고른 쪽에 맞춰 준비해 둘게요. 나중에 바꿔도 돼요.</p>
               <div className="welcome-modes" role="group" aria-label="사용 방식">
-                <button
-                  type="button"
-                  aria-pressed={useMode === 'study'}
-                  onClick={() => setUseMode('study')}
-                >
-                  <i />
-                  <strong>{useMode === 'study' ? <mark className="pt">공부</mark> : '공부'}</strong>
-                  <span>과목과 시험 준비. 분량과 회독을 함께 기록해요.</span>
-                  {phone && (
-                    <em className="welcome-sample" aria-hidden="true">
-                      <b>기말 오답 정리</b>
-                      <small>45/120문제</small>
-                      <small>2회독</small>
-                    </em>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={useMode === 'work'}
-                  onClick={() => setUseMode('work')}
-                >
-                  <i />
-                  <strong>{useMode === 'work' ? <mark className="pt">업무</mark> : '업무'}</strong>
-                  <span>일과 프로젝트. 마감과 중요도 순으로 정리해요.</span>
-                  {phone && (
-                    <em className="welcome-sample" aria-hidden="true">
-                      <b>납품 계약서 검토</b>
-                      <small>마감 12월 31일</small>
-                      <small>꼭</small>
-                    </em>
-                  )}
-                </button>
+                {modes.map((mode) => (
+                  <button
+                    type="button"
+                    key={mode.id}
+                    aria-pressed={useMode === mode.id}
+                    onClick={() => setUseMode(mode.id)}
+                  >
+                    <span className="mode-caps" aria-hidden="true">
+                      {mode.marks.map((mark, index) => (
+                        <b
+                          key={mark}
+                          className="pc"
+                          style={{ '--pc': mode.colors[index], '--i': index } as CSSProperties}
+                        >
+                          <Picture name={guessPicture(mark)} size={18} />
+                        </b>
+                      ))}
+                    </span>
+                    <strong>{mode.title}</strong>
+                    <span className="mode-words">{mode.words}</span>
+                    <i>
+                      <Check size={14} strokeWidth={3.2} />
+                    </i>
+                  </button>
+                ))}
               </div>
             </section>
-          ) : step === 2 ? (
+          ) : step === 'goal' ? (
             <section className="welcome-fields">
               <h1 tabIndex={-1}>
-                원하시는 <mark className="pt">목표</mark>가 있나요?
-              </h1>
-              <p>
-                목표 이름과 날짜를 적으면
+                손꼽아 기다리는
                 <br />
-                상단에서 남은 날짜를 함께 확인할 수 있어요.
-              </p>
+                <mark className="pt first">날</mark>이 있나요?
+              </h1>
+              <p>시험이나 마감처럼요. 며칠 남았는지 대신 세어 둘게요.</p>
               <label className="field">
-                <span>
-                  목표명 <small>선택</small>
-                </span>
+                <span>무슨 날인가요?</span>
                 <input
+                  aria-label="목표명"
                   maxLength={60}
-                  placeholder="예: 이번 달 책 한 권 읽기"
+                  placeholder={phone ? '무슨 날인가요?' : '예: 밤식빵 가게 여는 날'}
                   value={goalName}
                   onChange={(event) => setGoalName(event.target.value)}
                 />
@@ -427,7 +392,7 @@ export default function Onboarding({
                       type="button"
                       key={goal}
                       aria-pressed={goalName === goal}
-                      onClick={() => setGoalName(goal)}
+                      onClick={() => setGoalName(goalName === goal ? '' : goal)}
                     >
                       {goal}
                     </button>
@@ -437,8 +402,7 @@ export default function Onboarding({
               <div className={phone ? 'field-rows' : undefined}>
                 <DateRow
                   label="목표 날짜"
-                  hint="선택"
-                  title="목표 날짜"
+                  title="언제인가요?"
                   icon={<Target size={20} />}
                   empty="날짜 고르기"
                   required={!!goalName.trim()}
@@ -446,29 +410,31 @@ export default function Onboarding({
                   onChange={setGoalDate}
                 />
               </div>
-              {goalName.trim() && goalDate && (
+              {goalName.trim() && goalDate ? (
                 <div className="goal-preview">
                   <strong>{goalName.trim()}</strong>
                   <b>{goalCountdown(goalDate, dayKey(new Date()), goalEnd)}</b>
                 </div>
-              )}
+              ) : null}
               {!goalValid && (
-                <p className="form-hint">목표명과 날짜를 함께 입력하거나, 나중에 설정해 주세요.</p>
+                <p className="form-hint">
+                  {goalDate ? '무슨 날인지도 적어 주세요.' : '날짜까지 골라야 셀 수 있어요.'}
+                </p>
               )}
               <GoalDays goal={goalDate} />
             </section>
-          ) : step === 3 && calendar ? (
+          ) : step === 'calendar' ? (
             <section className="welcome-fields">
               <h1 tabIndex={-1}>
                 {calendar === 'apple' ? 'Apple ' : 'Google '}
-                <mark className="pt">캘린더</mark>를 연결할까요?
+                <mark className="pt">캘린더</mark>도
+                <br />
+                같이 볼까요?
               </h1>
               <p>
-                연결하면 캘린더 일정이 타임라인에 함께 보이고,
-                <br />
                 {calendar === 'apple'
-                  ? '업무 시간을 캘린더에 예약할 수 있어요.'
-                  : '시간 계획을 Google 캘린더에도 넣을 수 있어요.'}
+                  ? '캘린더 일정이 하루에 함께 놓이고, 업무 시간을 캘린더에 예약할 수 있어요.'
+                  : '캘린더 일정이 하루에 함께 놓이고, 시간 계획을 Google 캘린더에도 넣을 수 있어요.'}
               </p>
               <div className="welcome-calendar">
                 {calendarConnected ? (
@@ -510,10 +476,17 @@ export default function Onboarding({
               </p>
             </section>
           ) : (
-            <GuidePage index={step - guideFrom} />
-          )}
-          {step === steps.length - 1 && (
-            <p className="welcome-later">설정과 사용 안내는 시작한 뒤에도 다시 열 수 있어요.</p>
+            feature && (
+              <section className="welcome-feature">
+                {!wide && <div className="welcome-stage">{stage}</div>}
+                <h1 tabIndex={-1}>
+                  <Marked text={feature.title} word={feature.mark} />
+                </h1>
+                <p aria-live="polite">
+                  {step === 'water' && tried ? '30분을 3초 만에 끝내셨네요.' : feature.words}
+                </p>
+              </section>
+            )
           )}
         </main>
         <footer className="welcome-footer">
@@ -523,32 +496,13 @@ export default function Onboarding({
             </p>
           )}
           <div>
-            {step > 0 && !phone && (
-              <button
-                type="button"
-                className="muted-button welcome-back"
-                disabled={busy}
-                onClick={() => {
-                  setError('');
-                  setStep(step - 1);
-                }}
-              >
-                이전
-              </button>
-            )}
-            {step === 2 && !phone && (
-              <button type="button" className="muted-button" onClick={skipGoal}>
-                나중에 설정
-              </button>
-            )}
-            {step === 3 && calendar && !calendarConnected && (
+            {step === 'calendar' && !calendarConnected && (
               <button
                 type="button"
                 className="muted-button"
                 onClick={() => {
                   if (data.google.waiting) void api.command('google:cancel');
-                  setError('');
-                  setStep(4);
+                  go(1);
                 }}
               >
                 나중에 연결
@@ -559,18 +513,22 @@ export default function Onboarding({
               disabled={
                 busy ||
                 !name ||
-                (step === 1 && !useMode) ||
-                (step === 2 && !goalValid) ||
-                (step === 3 && !!calendar && (data.google.waiting || connecting))
+                (step === 'use' && !useMode) ||
+                (step === 'goal' && !goalValid) ||
+                (step === 'calendar' && (data.google.waiting || connecting))
               }
             >
               {busy ? <LoaderCircle size={15} className="spin" /> : null}
-              {step === steps.length - 1 ? '내 워크스페이스 열기' : '다음'}
+              {last ? `${called ? `${called}의 ` : ''}하루 열기` : '다음'}
             </button>
           </div>
         </footer>
       </form>
-      {!phone && <WelcomeSide name={username} goal={goalName} date={goalDate} end={goalEnd} />}
+      {wide && feature && (
+        <aside className="welcome-side" key={step}>
+          <div className="welcome-stage">{stage}</div>
+        </aside>
+      )}
     </div>
   );
 }

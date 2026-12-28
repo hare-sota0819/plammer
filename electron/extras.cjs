@@ -288,6 +288,7 @@ function createExtras({
             taskId: String(p.taskId || ''),
             startAt: p.startAt,
             endAt: p.endAt,
+            newTask: p.newTask,
           }),
         };
       case 'plan:move':

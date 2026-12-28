@@ -763,16 +763,29 @@ export default function DayView({
         </div>
         <div className="day-meter">
           <p className="num">
-            {planned > 0 && !beside && <>계획 {span(planned)} 중 </>}
-            <strong className="day-focus" aria-label={`선택한 날짜의 집중 시간 ${span(focus)}`}>
-              {span(focus)}
-            </strong>{' '}
-            집중
-            {beside
-              ? ` · 계획 ${span(planned)} 중 ${span(kept)}`
-              : !planned && goal
-                ? ` · 목표 ${goal}`
-                : ''}
+            {/* On a phone the line stands under the date by itself: a zero there says too little. */}
+            {phone && !focus && !planned && !goal ? (
+              isToday ? (
+                '아직 시작 전이에요'
+              ) : day < today ? (
+                '기록이 없는 날이에요'
+              ) : (
+                '아직 비어 있는 날이에요'
+              )
+            ) : (
+              <>
+                {planned > 0 && !beside && <>계획 {span(planned)} 중 </>}
+                <strong className="day-focus" aria-label={`선택한 날짜의 집중 시간 ${span(focus)}`}>
+                  {span(focus)}
+                </strong>{' '}
+                집중
+                {beside
+                  ? ` · 계획 ${span(planned)} 중 ${span(kept)}`
+                  : !planned && goal
+                    ? ` · 목표 ${goal}`
+                    : ''}
+              </>
+            )}
           </p>
           {planned > 0 ? (
             <div>
@@ -899,11 +912,20 @@ export default function DayView({
             )}
             {items.length === 0 && (
               <p className="day-empty">
+                <b>
+                  {search
+                    ? `‘${search.trim()}’ 업무는 이날 없어요`
+                    : isToday
+                      ? '무엇부터 할까요?'
+                      : day < today
+                        ? '쉬어 간 날이에요'
+                        : '아직 아무것도 안 잡은 날이에요'}
+                </b>
                 {search
-                  ? '이날 시간표에는 찾는 업무가 없어요.'
-                  : isToday
-                    ? '아직 비어 있어요. 오른쪽 목록에서 ＋를 누르면 시간을 정할 수 있어요.'
-                    : '이날은 계획도 기록도 없어요.'}
+                  ? ''
+                  : day < today
+                    ? '계획도 기록도 없어요. 깜빡한 게 있다면 위의 ‘기록 추가’로 넣어도 돼요.'
+                    : '왼쪽 선의 원하는 시각을 누르거나, 오른쪽 목록에서 ＋를 눌러 시간을 정해 보세요.'}
               </p>
             )}
             {mark && (
@@ -975,13 +997,13 @@ export default function DayView({
                     <strong className="num">{duration(secondsInDay(session, day))}</strong>
                   </button>
                   <button
-                    aria-label={`${title} ${timeOf(session.startedAt)} 집중 세션 수정`}
+                    aria-label={`${title} ${timeOf(session.startedAt)} 집중 기록 수정`}
                     onClick={() => ctx.open({ type: 'editSession', session })}
                   >
                     수정
                   </button>
                   <button
-                    aria-label={`${title} ${timeOf(session.startedAt)} 집중 세션 삭제`}
+                    aria-label={`${title} ${timeOf(session.startedAt)} 집중 기록 삭제`}
                     onClick={() => ctx.open({ type: 'deleteSession', session })}
                   >
                     삭제

@@ -29,8 +29,8 @@ import {
   Trash2,
   Undo2,
 } from 'lucide-react';
-import { OVERLAY, placeInWindow } from './overlay';
-import { usePhone } from './phone';
+import { OVERLAY, placeInWindow, swallowTap } from './overlay';
+import { useDimmed, usePhone, usePullDown, useSlideOut } from './phone';
 
 // On a phone a line of a menu starts with a small picture of what it does. The first that fits
 // the line's words is the one drawn.
@@ -53,7 +53,7 @@ const ICONS: [RegExp, ReactNode][] = [
   [/구성 저장/, <Save />],
   [/구성 불러오기/, <LayoutTemplate />],
   [/내보내기/, <Download />],
-  [/수정|바꾸기/, <Pencil />],
+  [/수정|바꾸기|고치기/, <Pencil />],
   [/^새 |추가/, <Plus />],
   [/열기/, <ArrowUpRight />],
 ];
@@ -84,6 +84,9 @@ export function menuPoint(event: MouseEvent) {
 export default function ContextMenu({ menu, close }: { menu: MenuState; close: () => void }) {
   const box = useRef<HTMLDivElement>(null),
     phone = usePhone();
+  usePullDown(box, box, close, phone);
+  useSlideOut(box, phone);
+  useDimmed(phone);
   useLayoutEffect(() => {
     const panel = box.current;
     if (!panel) return;
@@ -97,16 +100,26 @@ export default function ContextMenu({ menu, close }: { menu: MenuState; close: (
     panel.style.top = `${at.top}px`;
     panel.querySelector<HTMLElement>('button:not(:disabled)')?.focus();
     const outside = (event: Event) => {
-      if (!panel.contains(event.target as Node)) close();
+      if (panel.contains(event.target as Node)) return;
+      close();
+      // On a phone the page behind is dimmed: that tap only puts the menu away.
+      if (phone) swallowTap();
+    };
+    // The page moving under a menu leaves it pointing at nothing; its own lines may be scrolled.
+    const scrolled = (event: Event) => {
+      if (!phone && !(event.target instanceof Node && panel.contains(event.target))) close();
+    };
+    const resized = () => {
+      if (!phone) close();
     };
     document.addEventListener('pointerdown', outside, true);
-    document.addEventListener('scroll', close, true);
-    window.addEventListener('resize', close);
+    document.addEventListener('scroll', scrolled, true);
+    window.addEventListener('resize', resized);
     window.addEventListener('blur', close);
     return () => {
       document.removeEventListener('pointerdown', outside, true);
-      document.removeEventListener('scroll', close, true);
-      window.removeEventListener('resize', close);
+      document.removeEventListener('scroll', scrolled, true);
+      window.removeEventListener('resize', resized);
       window.removeEventListener('blur', close);
       // Back to where the keyboard was, unless something else has taken the focus meanwhile.
       if (!document.activeElement || document.activeElement === document.body) before?.focus?.();

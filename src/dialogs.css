@@ -387,6 +387,8 @@ form > .form-hint:first-child,
   text-align: center;
 }
 .phone .modal .field-rows .length-field input {
+  height: 38px;
+  border-radius: 9px;
   background: var(--main);
 }
 .phone .length-field span {

@@ -1,17 +1,17 @@
-/* The first run: one question at a time in a single column, and the guide it ends with. */
+/* The first run: a few questions, one to a page, and then what the app does, one thing to a page. */
 .onboarding-shell {
-  height: 100vh;
+  --col: 460px;
+  position: relative;
   display: flex;
   flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
   background: var(--main);
   color: var(--text);
   word-break: keep-all;
 }
 .welcome-titlebar {
   flex: none;
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
   height: 48px;
   padding: 16px 24px 0;
   font-size: 14px;
@@ -22,126 +22,339 @@
 :root[data-platform='darwin'] .welcome-titlebar {
   padding-left: 84px;
 }
-.welcome-titlebar small {
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--text-3);
-}
 .welcome-form {
   flex: 1;
   display: flex;
   flex-direction: column;
   min-height: 0;
   width: 100%;
-  padding-top: clamp(8px, 24vh - 100px, 150px);
 }
-/* The page scrolls at the window's edge while its words stay in the column. */
-.welcome-content {
-  min-height: 0;
-  padding: 0 max(24px, calc((100% - 520px) / 2)) 4px;
-  overflow: auto;
+.welcome-top,
+.welcome-content,
+.welcome-footer {
+  padding-right: max(24px, calc((100% - var(--col)) / 2));
+  padding-left: max(24px, calc((100% - var(--col)) / 2));
 }
-.welcome-step {
-  margin: 0 0 8px;
-  font-size: 13px;
-  line-height: 20px;
+
+/* ---- The way back, how many pages there are, and the way past them ---- */
+.welcome-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 44px;
+  margin-top: clamp(0px, 7vh, 72px);
+}
+/* A computer has the app's name in its title bar already. */
+.welcome-top .welcome-mark {
+  display: none;
+}
+.welcome-top .welcome-prev,
+.welcome-top .welcome-prev:hover:not(:disabled) {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-left: -8px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--text);
+}
+.welcome-top .welcome-prev:hover:not(:disabled) {
+  background: var(--sel);
+}
+.welcome-bar {
+  flex: 1;
+  display: flex;
+  gap: 5px;
+}
+.welcome-bar i {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--rule-2);
+  opacity: 0.55;
+  transition:
+    background 0.25s,
+    opacity 0.25s;
+}
+.welcome-bar i.on {
+  background: var(--text);
+  opacity: 1;
+}
+.welcome-top .welcome-skip {
+  flex: none;
+  height: 36px;
+  margin-right: -8px;
+  padding: 0 8px;
+  border-radius: 18px;
+  font-size: 15px;
+  font-weight: 500;
   color: var(--text-2);
 }
-.welcome-steps {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
+
+/* ---- A page ---- */
+.welcome-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-top: 28px;
+  padding-bottom: 8px;
+  overflow: auto;
 }
-.welcome-content h1,
-.welcome-content h2 {
-  font-size: 28px;
-  line-height: 36px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+.welcome-content h1:not(.hello) {
+  font-size: 32px;
+  line-height: 42px;
+  font-weight: 760;
+  letter-spacing: -0.025em;
   outline: none;
 }
 .welcome-fields > p,
-.welcome-content .guide-description {
+.welcome-feature > p,
+.welcome-hello > p {
+  text-wrap: pretty;
   margin: 10px 0 28px;
-  font-size: 15px;
+  font-size: 16px;
   line-height: 24px;
   color: var(--text-2);
 }
 .welcome-fields > .form-hint {
   margin: 0;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--text-3);
-}
-.welcome-fields .username-input {
-  position: relative;
-}
-.username-input > span {
-  position: absolute;
-  left: 10px;
-  top: 8px;
   font-size: 14px;
   line-height: 20px;
-  font-weight: 400;
-  color: var(--text-3);
+  color: var(--text-2);
 }
-.welcome-fields .username-input input {
-  padding-left: 27px;
+@media (prefers-reduced-motion: no-preference) {
+  .welcome-content > section > * {
+    animation: page-rise 0.36s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+  .welcome-content > section > :nth-child(2) {
+    animation-delay: 40ms;
+  }
+  .welcome-content > section > :nth-child(n + 3) {
+    animation-delay: 80ms;
+  }
 }
-/* The name where it will show: the top of the project list. */
+@keyframes page-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+/* ---- Who are you ---- */
+/* The pen may stand up past the top of the page. */
+.step-name .welcome-content {
+  overflow: visible;
+}
+.welcome-hello {
+  /* A little above the middle of whatever room there is, a phone's keyboard being up or not. */
+  margin: auto 0;
+  padding-bottom: clamp(0px, 12vh, 110px);
+}
+.welcome-hello .hello {
+  --size: 52px;
+}
+.hello-field {
+  position: relative;
+  margin-top: 28px;
+}
+.hello-field input {
+  width: 100%;
+  height: 60px;
+  padding: 0 52px 0 20px;
+  border: 2px solid transparent;
+  border-radius: 18px;
+  background: var(--sel);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+.hello-field input::placeholder {
+  font-weight: 450;
+}
+.hello-field input:focus {
+  border-color: var(--text);
+  background: var(--main);
+  outline: none;
+}
+.hello-field button,
+.hello-field button:hover:not(:disabled) {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  color: var(--text-2);
+}
+.hello-field button::after {
+  content: '';
+  position: absolute;
+  inset: -12px;
+}
+.welcome-hello > p {
+  margin: 14px 2px 0;
+  font-size: 15px;
+  line-height: 22px;
+}
+
+/* ---- What for ---- */
+.welcome-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.welcome-modes button,
+.welcome-modes button:hover:not(:disabled) {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 20px 20px 18px;
+  border-radius: 20px;
+  background: var(--sel);
+  box-shadow: inset 0 0 0 2px transparent;
+  text-align: left;
+  transition:
+    background 0.18s,
+    box-shadow 0.18s;
+}
+.welcome-modes button:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 2px var(--rule-2);
+}
+.welcome-modes button[aria-pressed='true'],
+.welcome-modes button[aria-pressed='true']:hover {
+  background: var(--main);
+  box-shadow: inset 0 0 0 2px var(--text);
+}
+.welcome-modes strong {
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.mode-words {
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--text-2);
+}
+.welcome-modes button > i {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--point);
+  color: var(--point-ink);
+  opacity: 0;
+  transform: scale(0.4);
+  transition:
+    opacity 0.14s,
+    transform 0.26s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.welcome-modes button[aria-pressed='true'] > i {
+  opacity: 1;
+  transform: none;
+}
+/* What the days of each look like: pale until it is chosen. */
+.mode-caps {
+  display: flex;
+  align-items: flex-end;
+  gap: 7px;
+  height: 66px;
+  margin-bottom: 14px;
+}
+.mode-caps b {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 46px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--c) 22%, var(--main));
+  color: var(--ct);
+  transition: color 0.2s calc(var(--i) * 45ms);
+}
+.mode-caps b:nth-child(2) {
+  height: 64px;
+}
+.mode-caps b:nth-child(3) {
+  height: 36px;
+}
+.mode-caps b:nth-child(4) {
+  height: 54px;
+}
+.mode-caps b::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--c);
+  transform: translateY(100%);
+  transition: transform 0.36s calc(var(--i) * 45ms) cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.mode-caps svg {
+  position: relative;
+  fill: currentColor;
+}
+[aria-pressed='true'] .mode-caps b {
+  color: var(--on);
+}
+[aria-pressed='true'] .mode-caps b::before {
+  transform: none;
+}
+
+/* ---- The day that is waited for ---- */
+.welcome-fields .field > input,
+.welcome-fields .field > :is(input, select) {
+  height: 48px;
+  padding: 0 16px;
+  border-color: transparent;
+  border-radius: 14px;
+  background-color: var(--sel);
+  font-size: 16px;
+}
+.welcome-fields .field > input:focus {
+  border-color: var(--text);
+  background-color: var(--main);
+  outline: none;
+}
 .welcome-fields .goal-preview {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
   padding: 0;
   border: 0;
   background: none;
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 16px;
+  line-height: 24px;
 }
 .welcome-fields .goal-preview strong {
-  font-weight: 500;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .welcome-fields .goal-preview b {
-  font-weight: 650;
+  flex: none;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
-.welcome-modes {
-  border-top: 1px solid var(--rule);
-}
-.welcome-modes button {
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
-  gap: 2px 14px;
-  width: 100%;
-  padding: 14px 12px;
-  border-bottom: 1px solid var(--rule);
-  text-align: left;
-}
-.welcome-modes i {
-  width: 18px;
-  height: 18px;
-  margin-top: 2px;
-  border: 1.5px solid var(--text-3);
-  border-radius: 50%;
-}
-.welcome-modes [aria-pressed='true'] i {
-  border: 5.5px solid var(--text);
-}
-.welcome-modes strong {
-  font-size: 15px;
-  line-height: 22px;
-  font-weight: 600;
-}
-.welcome-modes span {
-  grid-column: 2;
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--text-2);
-}
+
+/* ---- The calendar ---- */
 .welcome-calendar {
   margin: 0 0 20px;
 }
@@ -176,17 +389,12 @@
 .welcome-connected span {
   color: var(--text-2);
 }
-.welcome-later {
-  margin-top: 12px;
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--text-2);
-}
+
+/* ---- The button along the bottom ---- */
 .welcome-footer {
   flex: none;
-  width: min(520px, 100% - 48px);
-  margin: 0 auto;
-  padding: 24px 0;
+  padding-top: 12px;
+  padding-bottom: clamp(24px, 7vh, 64px);
 }
 .welcome-footer > div {
   display: flex;
@@ -195,10 +403,18 @@
   gap: 8px;
 }
 .welcome-footer .primary {
-  min-width: 96px;
+  min-width: 128px;
+  height: 48px;
+  padding: 0 26px;
+  border-radius: 24px;
+  font-size: 16px;
+  font-weight: 650;
 }
-.welcome-back {
-  margin: 0 auto 0 -10px;
+.welcome-footer .muted-button {
+  height: 48px;
+  padding: 0 16px;
+  border-radius: 24px;
+  font-size: 15px;
 }
 
 /* ---- The guide, on its own in a dialog and as the last pages of the first run ---- */
@@ -263,51 +479,12 @@
   color: var(--text-3);
   text-decoration: line-through;
 }
-.guide-bar {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 14px 20px;
-  background: var(--bar);
-  color: var(--bar-text);
-}
-.guide-bar > i {
-  flex: none;
+.guide-stage {
   display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: var(--bar-text);
+  padding: 28px 20px 20px;
 }
-.guide-bar svg {
-  width: 14px;
-  height: 14px;
-  margin-left: 1px;
-  fill: var(--bar);
-}
-.guide-bar strong {
-  font-size: 24px;
-  line-height: 32px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-/* The time's block, as the bar has it before a session starts. */
-.guide-bar > div {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  height: 40px;
-  padding: 0 16px;
-  border-radius: 20px;
-  background: var(--bar-rail);
-}
-.guide-bar span {
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--bar-2);
+.guide-stage .sw-bar {
+  height: 64px;
 }
 .guide-steps {
   display: grid;
@@ -346,31 +523,9 @@
   display: flex;
   margin: 20px 0 0 auto;
 }
-@media (max-height: 780px) {
-  .welcome-form {
-    padding-top: 12px;
-  }
-  .welcome-footer {
-    padding: 16px 0 20px;
-  }
-  .welcome-content .guide-description {
-    margin: 6px 0 16px;
-  }
-  .guide-preview {
-    margin-bottom: 18px;
-  }
-}
-@media (max-width: 719px) {
-  .welcome-content h1,
-  .welcome-content h2 {
-    font-size: 24px;
-    line-height: 32px;
-  }
-}
 
 /* ---- The goal's days: this week to the goal's, the days still to go under one mark ---- */
 .goal-days {
-  max-width: 364px;
   margin-top: 24px;
 }
 .goal-days p {
@@ -452,88 +607,80 @@
     0 8px 0 var(--text-3);
 }
 
-/* ---- A day, drawn the way the app draws one: a phone's first screen and a wide window's side ---- */
+/* ---- What the app does: the thing itself, large, and a line under it ---- */
+.welcome-feature {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: 100%;
+}
+.welcome-stage {
+  display: grid;
+  align-items: center;
+  justify-items: center;
+}
+/* A day, its capsules let down onto it. */
+.stage-day {
+  display: grid;
+  gap: 12px;
+  width: min(100%, 420px);
+  margin: 0 auto;
+}
 .wd-row {
   display: grid;
-  grid-template-columns: 40px 44px minmax(0, 1fr) 26px;
+  grid-template-columns: 42px 48px minmax(0, 1fr) 26px;
   align-items: center;
   column-gap: 12px;
 }
 .wd-row time {
   align-self: start;
-  font-size: 12px;
-  line-height: 16px;
+  font-size: 13px;
+  line-height: 18px;
+  text-align: right;
   font-variant-numeric: tabular-nums;
   color: var(--text-3);
 }
 .wd-row > .cap {
-  height: 84px;
+  --cap: 48px;
 }
-.wd-row p {
+.wd-row p,
+.sw-row p {
   display: grid;
   gap: 1px;
   margin: 0;
   min-width: 0;
 }
-.wd-row small {
+.wd-row small,
+.sw-row small {
   font-size: 13px;
   line-height: 18px;
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
 }
 .wd-row strong {
-  font-size: 16px;
-  line-height: 22px;
+  font-size: 17px;
+  line-height: 24px;
   font-weight: 650;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
 }
 .wd-row.done strong {
-  text-decoration: line-through;
+  text-decoration: line-through 1.5px;
   color: var(--text-3);
 }
-/* What is being worked on now is marked, and the pen lies where the mark stops. */
-.wd-row strong:has(mark) {
-  position: relative;
-  justify-self: start;
-}
-.welcome-pen {
-  position: absolute;
-  left: calc(100% - 22px);
-  bottom: -4px;
-  width: 70px;
-  height: 112px;
-  overflow: visible;
-  pointer-events: none;
-}
-.pen-body {
-  fill: var(--text);
-}
-.pen-seam {
-  fill: var(--main);
-  opacity: 0.45;
-}
-.pen-band {
-  fill: var(--point);
-}
-.pen-tip {
-  fill: var(--point);
-  stroke: var(--text);
-  stroke-width: 2.5;
-  stroke-linejoin: round;
-}
-.wd-row em {
+.wd-row em,
+.sw-row em {
   font-size: 13px;
   line-height: 18px;
   font-style: normal;
   font-weight: 600;
-  color: color-mix(in srgb, var(--c) 78%, var(--text));
+  color: var(--ct);
 }
 .wd-row s {
   display: grid;
   place-items: center;
   width: 24px;
   height: 24px;
-  border: 1.75px solid color-mix(in srgb, var(--c) 52%, var(--main));
+  border: 1.75px solid color-mix(in srgb, var(--ct) 62%, var(--main));
   border-radius: 50%;
   text-decoration: none;
   color: var(--on);
@@ -542,29 +689,316 @@
   border-color: var(--c);
   background: var(--c);
 }
-
-/* ---- A wide window: the question on the left, and beside it the day the answers lead to,
-   as a window of the app that runs off the screen's edge ---- */
-.welcome-side {
-  display: none;
+/* The timer, to try. */
+.stage-water {
+  display: grid;
+  gap: 32px;
+  width: min(100%, 360px);
+  margin: 0 auto;
 }
-@media (min-width: 1000px) {
-  .onboarding-shell:has(.welcome-side) {
+.sw-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 46px 84px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 14px;
+}
+.sw-row > .cap {
+  --cap: 84px;
+  grid-column: 2;
+}
+.sw-row .cap-picture {
+  height: 30px;
+  margin-top: -15px;
+}
+.sw-row time {
+  position: absolute;
+  left: 0;
+  top: -8px;
+  width: 46px;
+  font-size: 14px;
+  line-height: 18px;
+  text-align: right;
+  color: var(--text-3);
+}
+.sw-row time + time {
+  top: auto;
+  bottom: -8px;
+}
+.sw-row strong {
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.sw-row em {
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--text-3);
+}
+.sw-row em.on {
+  color: var(--ct);
+}
+.sw-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 76px;
+  padding: 0 12px 0 26px;
+  border-radius: 38px;
+  background: var(--bar);
+  color: var(--bar-text);
+}
+.sw-bar > span {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.sw-bar strong {
+  font-size: 32px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+.sw-bar small {
+  font-size: 14px;
+  color: var(--bar-2);
+}
+.sw-bar button,
+.sw-bar button:hover:not(:disabled) {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--point);
+  color: var(--point-ink);
+}
+.sw-bar button.on,
+.sw-bar button.on:hover:not(:disabled) {
+  background: var(--bar-rail);
+  color: var(--bar-text);
+}
+.sw-bar button svg {
+  display: block;
+}
+/* A month and its water. */
+.stage-month {
+  width: min(100%, 460px);
+  margin: 0 auto;
+}
+.stage-month p,
+.stage-month > div {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  margin: 0;
+}
+.stage-month p span {
+  padding: 0 0 6px 7px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-3);
+}
+.stage-month > div {
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--rule);
+}
+.stage-month > div > span {
+  position: relative;
+  overflow: hidden;
+  height: 62px;
+  background: var(--main);
+}
+.stage-month b {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  margin: 4px 0 0 3px;
+  padding: 0 4px;
+  border-radius: 11px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.stage-month .today b {
+  background: var(--point);
+  color: var(--point-ink);
+}
+.stage-month .layers path {
+  fill: color-mix(in srgb, var(--c) 34%, var(--main));
+}
+/* The app among others. */
+.stage-home {
+  display: grid;
+  grid-template-columns: repeat(4, 62px);
+  gap: 22px 20px;
+}
+.stage-home span {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 14px;
+  font-weight: 550;
+}
+.stage-home :is(i, img) {
+  display: block;
+  width: 62px;
+  height: 62px;
+  border-radius: 15px;
+  background: var(--sel);
+}
+.stage-home .ours img {
+  box-shadow: 0 8px 22px rgb(0 0 0 / 0.18);
+}
+.stage-home span:not(.ours)::after {
+  content: '';
+  width: 34px;
+  height: 6px;
+  margin: 4px 0;
+  border-radius: 3px;
+  background: var(--sel);
+}
+/* The small timer over another window. */
+.stage-away {
+  position: relative;
+  width: min(100%, 440px);
+}
+.sa-window {
+  display: grid;
+  gap: 14px;
+  padding: 16px 22px 40px;
+  border-radius: 14px;
+  background: var(--main);
+  box-shadow: var(--shadow);
+}
+.sa-window p {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 14px -6px;
+}
+.sa-window i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--rule-2);
+}
+.sa-window s {
+  height: 9px;
+  border-radius: 5px;
+  background: var(--sel);
+}
+.sa-mini {
+  position: absolute;
+  right: -22px;
+  top: 64px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 56px;
+  padding: 0 22px 0 14px;
+  border-radius: 28px;
+  background: var(--bar);
+  color: var(--bar-text);
+  box-shadow: 0 14px 34px rgb(0 0 0 / 0.28);
+}
+.sa-mini i {
+  width: 12px;
+  height: 30px;
+  border-radius: 6px;
+  background: linear-gradient(var(--point) 38%, var(--point-dim) 38%);
+}
+.sa-mini strong {
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .stage-day .wd-row {
+    animation: capsule-down 0.52s calc(0.12s + var(--i) * 90ms) cubic-bezier(0.25, 1.25, 0.45, 1)
+      backwards;
+  }
+  .stage-month .layers {
+    animation: water-up 0.7s calc(0.1s + var(--i) * 18ms) cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+  .stage-home .ours {
+    animation: icon-in 0.5s 0.3s cubic-bezier(0.3, 1.5, 0.5, 1) backwards;
+  }
+  .sa-mini {
+    animation: icon-in 0.5s 0.35s cubic-bezier(0.3, 1.4, 0.5, 1) backwards;
+  }
+  /* Asks to be pressed, until it is. */
+  .sw-bar button:not(.on)::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px var(--point);
+    animation: press-me 1.8s 0.8s ease-out infinite;
+    opacity: 0;
+  }
+}
+@keyframes capsule-down {
+  from {
+    opacity: 0;
+    transform: translateY(-26px);
+  }
+}
+@keyframes water-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes icon-in {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+}
+@keyframes press-me {
+  0% {
+    opacity: 0.9;
+  }
+  70%,
+  100% {
+    opacity: 0;
+    transform: scale(1.34);
+  }
+}
+
+/* ---- A wide window: the line on the left and the thing itself beside it ---- */
+@media (min-width: 900px) {
+  .onboarding-shell.showing {
     display: grid;
-    grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+    grid-template-columns: minmax(0, 44fr) minmax(0, 56fr);
     grid-template-rows: 48px minmax(0, 1fr);
   }
-  .onboarding-shell:has(.welcome-side) .welcome-form {
+  .showing .welcome-form {
+    --col: 380px;
     grid-column: 1;
     grid-row: 2;
   }
+  .showing .welcome-feature {
+    justify-content: center;
+    padding-bottom: 8vh;
+  }
+  .showing .welcome-content h1 {
+    font-size: 36px;
+    line-height: 48px;
+  }
   .welcome-side {
     position: relative;
-    display: block;
+    display: grid;
+    place-items: center;
     grid-column: 2;
     grid-row: 1 / 3;
     overflow: hidden;
-    border-left: 1px solid var(--rule);
+    padding: 48px;
     background: var(--side);
   }
   /* The window can still be dragged by its top edge. */
@@ -575,64 +1009,62 @@
     height: 48px;
     -webkit-app-region: drag;
   }
-  .welcome-window {
-    position: absolute;
-    inset: clamp(72px, 17vh, 190px) -32px -32px clamp(40px, 5.5vw, 88px);
-    padding: 30px 64px 0 34px;
-    border-radius: 16px;
+  .welcome-side .welcome-stage {
+    width: min(100%, 520px);
+  }
+  .welcome-side :is(.stage-day, .stage-water, .stage-month) {
+    box-sizing: content-box;
+    padding: 34px 36px;
+    border-radius: 24px;
     background: var(--main);
     box-shadow: var(--shadow);
   }
-  .ww-head {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    min-height: 36px;
-    margin: 0 0 6px;
+}
+/* A narrower window: the thing itself over its words. */
+@media (max-width: 899px) {
+  .welcome-stage {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    padding: 4px 24px 24px;
+    margin: 0 -24px;
   }
-  .ww-head strong {
-    font-size: 26px;
-    line-height: 36px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
+}
+/* A short window has room for three of the day's four. */
+@media (max-width: 899px) and (max-height: 700px) {
+  .stage-day .wd-row:nth-child(4) {
+    display: none;
   }
-  .ww-head span {
-    font-size: 15px;
-    color: var(--text-2);
+  .stage-month > div > span {
+    height: 50px;
   }
-  .ww-who {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 24px;
-    margin: 0;
-    font-size: 13px;
-    line-height: 20px;
-    color: var(--text-2);
+}
+/* Room for the pen under the bar. */
+@media (min-width: 720px) and (max-height: 700px) {
+  .welcome-hello {
+    padding-top: 40px;
   }
-  .ww-who b {
-    padding: 0 6px;
-    border-radius: 4px;
-    background: var(--point);
-    color: var(--point-ink);
-    font-weight: 700;
+}
+@media (max-height: 700px) {
+  .welcome-top {
+    margin-top: 0;
   }
-  /* The day fills the window down to the screen's edge, whatever the screen's height. */
-  .welcome-window .welcome-day {
-    display: grid;
-    gap: clamp(16px, 4.6vh, 60px);
-    margin-top: 22px;
-    padding-top: 26px;
-    border-top: 1px solid var(--rule);
-    -webkit-mask-image: linear-gradient(#000 66%, transparent 97%);
-    mask-image: linear-gradient(#000 66%, transparent 97%);
+  .welcome-content {
+    padding-top: 16px;
   }
-  .welcome-window .wd-row {
-    grid-template-columns: 44px 44px minmax(0, 1fr) 28px;
-    column-gap: 16px;
+  .welcome-footer {
+    padding-bottom: 20px;
   }
-  .welcome-window .wd-row strong {
-    font-size: 18px;
-    line-height: 26px;
+}
+@media (max-width: 719px) {
+  .welcome-content h1:not(.hello) {
+    font-size: 30px;
+    line-height: 40px;
+  }
+  .welcome-hello .hello {
+    --size: 40px;
+  }
+  .welcome-modes {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
