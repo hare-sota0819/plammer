@@ -1,0 +1,44 @@
+/* Anything that fills up. --wc is the water's colour; the wave behind the surface is a paler one. */
+.water {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.water > i {
+  position: absolute;
+  inset: 0;
+  background: var(--wc);
+}
+.water > .w-back {
+  background: color-mix(in oklab, var(--wc) 52%, var(--wb, var(--main)));
+}
+/* Water that stands: twice as wide as its box, so it can slide past it. */
+.layers {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 200%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.layers path {
+  fill: var(--layer, var(--c));
+  transition: opacity 0.18s;
+}
+.layers .dim {
+  opacity: 0.28;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(:hover, :focus-visible) > .layers path,
+  .stirs .layers path {
+    animation: drift calc(2.6s + var(--turn) * 0.5s) linear infinite;
+  }
+}
+@keyframes drift {
+  to {
+    transform: translateX(-50%);
+  }
+}

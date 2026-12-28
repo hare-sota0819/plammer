@@ -1,0 +1,178 @@
+/* The slip stands in a slot along the timer bar's top edge and is cut off there. */
+.slip-well {
+  position: absolute;
+  z-index: 5;
+  right: 372px;
+  bottom: 100%;
+  overflow: hidden;
+  padding: 24px 24px 0;
+  pointer-events: none;
+}
+.slip {
+  position: relative;
+  width: 208px;
+  padding: 22px 18px 10px;
+  color: #201f1b;
+  font-size: 13px;
+  line-height: 20px;
+  background:
+    linear-gradient(180deg, rgba(60, 50, 30, 0) calc(100% - 14px), rgba(60, 50, 30, 0.1)), #fbf9f3;
+  clip-path: polygon(
+    0 5px,
+    3% 0,
+    6% 5px,
+    9% 1px,
+    12% 6px,
+    15% 1px,
+    18% 5px,
+    21% 0,
+    24% 5px,
+    27% 1px,
+    30% 6px,
+    33% 1px,
+    36% 5px,
+    39% 0,
+    42% 5px,
+    45% 1px,
+    48% 6px,
+    51% 1px,
+    54% 5px,
+    57% 0,
+    60% 5px,
+    63% 1px,
+    66% 6px,
+    69% 1px,
+    72% 5px,
+    75% 0,
+    78% 5px,
+    81% 1px,
+    84% 6px,
+    87% 1px,
+    90% 5px,
+    93% 0,
+    96% 5px,
+    100% 1px,
+    100% 100%,
+    0 100%
+  ); /* prettier-ignore */
+  pointer-events: auto;
+}
+.slip-well {
+  filter: drop-shadow(0 0 1px rgba(40, 34, 20, 0.35)) drop-shadow(0 6px 14px rgba(0, 0, 0, 0.14));
+}
+.slip header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  white-space: nowrap;
+}
+.slip header b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 700;
+}
+.slip header span {
+  flex: 0 1 auto;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #77736a;
+}
+.slip strong {
+  display: block;
+  margin: 8px 0 12px;
+  font-size: 34px;
+  line-height: 38px;
+  font-weight: 750;
+  letter-spacing: -0.045em;
+  white-space: nowrap;
+}
+.slip dl {
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px dashed #b9b4a6;
+}
+.slip dl div {
+  display: flex;
+  justify-content: space-between;
+}
+.slip dt {
+  color: #77736a;
+}
+.slip dd {
+  margin: 0;
+  font-weight: 600;
+}
+.slip dl .sum {
+  align-items: baseline;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed #b9b4a6;
+}
+.slip mark {
+  position: relative;
+  z-index: 0;
+  padding: 0 4px;
+  margin-right: -4px;
+  color: inherit;
+  background: none;
+  font-size: 15px;
+  font-weight: 750;
+}
+/* The day's goal is met: one swipe of the marker over the sum. */
+.slip.met mark {
+  color: var(--point-ink);
+}
+.slip.met mark::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 1px 0;
+  rotate: -0.6deg;
+  border-radius: 3px 5px 2px 6px / 7px 4px 8px 3px;
+  background: var(--point);
+}
+.slip footer {
+  display: flex;
+  justify-content: space-between;
+  margin: 8px -8px 0;
+}
+.slip footer button,
+.slip footer button:hover:not(:disabled) {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: none;
+  font-size: 13px;
+  color: #77736a;
+}
+.slip footer button:hover:not(:disabled) {
+  color: #201f1b;
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* It comes out line by line, as a till prints. */
+  .slip {
+    animation: slip-print 1.05s steps(11) both;
+  }
+  .slip.met mark::before {
+    animation: slip-mark 0.34s 1.25s cubic-bezier(0.5, 0, 0.3, 1) both;
+  }
+}
+@keyframes slip-print {
+  from {
+    transform: translateY(101%);
+  }
+}
+@keyframes slip-mark {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+@media (max-width: 999px) {
+  .slip-well {
+    right: 0;
+  }
+}

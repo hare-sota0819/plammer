@@ -138,6 +138,15 @@ export function summarize(source: Source, from: string, to: string, startHour = 
   };
 }
 
+/** The recorded seconds that lie between two moments. */
+export function secondsBetween(sessions: Session[], start: number, end: number) {
+  let sum = 0;
+  for (const session of sessions)
+    for (const segment of session.segments)
+      sum += Math.max(0, Math.min(segment.end, end) - Math.max(segment.start, start)) / 1000;
+  return sum;
+}
+
 /** Every study day that has at least one recorded second. */
 export function activeDays(sessions: Session[], startHour = 0) {
   const days = new Set<string>();

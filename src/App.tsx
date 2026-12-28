@@ -1288,6 +1288,10 @@ export default function App() {
               tools={newTaskTool}
               onToast={setToast}
               onError={setError}
+              openDay={(key) => {
+                setDay(key);
+                setView('timeline');
+              }}
             />
           ) : (
             <>
@@ -1499,8 +1503,6 @@ export default function App() {
         }}
         sheet={timerSheet}
         setSheet={setTimerSheet}
-        finished={finished}
-        clearFinished={ctx.clearFinished}
       />
       {phone && selected && showTimer && (
         <PhoneSheet

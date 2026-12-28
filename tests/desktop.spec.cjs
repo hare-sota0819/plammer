@@ -246,9 +246,9 @@ test('the timer bar uses a second-stepped line/manual minutes; projects archive,
   await page.getByRole('button', { name: '일시정지', exact: true }).click();
   // The bar stands still once the pause has come back from the timer, not the moment it is asked for.
   await expect(page.getByRole('button', { name: '시작', exact: true })).toBeVisible();
-  const frozen = await page.locator('.timer-progress b').getAttribute('style');
+  const frozen = await page.locator('.timer-progress').getAttribute('aria-valuenow');
   await page.screenshot({ path: 'test-results/focusdesk-timer-line.png' });
-  expect(await page.locator('.timer-progress b').getAttribute('style')).toBe(frozen);
+  expect(await page.locator('.timer-progress').getAttribute('aria-valuenow')).toBe(frozen);
   await page.getByRole('button', { name: '세션 종료', exact: true }).click();
   await expect(page.locator('.task-panel .task-memo')).toHaveCount(0);
   await page.getByRole('button', { name: 'Desktop test 수정', exact: true }).click();
@@ -1068,24 +1068,25 @@ test('study options, timer extras, the day queue, session edits, statistics and 
     await win.getByRole('button', { name: '통계', exact: true }).click();
     await expect(win.getByRole('heading', { name: '통계', exact: true })).toBeVisible();
     const numbers = win.getByRole('region', { name: '기간 요약' });
-    await expect(numbers).toContainText('총 집중15분');
-    await expect(numbers).toContainText('세션2개');
+    await expect(numbers).toContainText('15분');
+    // One line for each day, the records on the day they were made.
+    const lines = win.getByRole('region', { name: '하루하루' });
+    await expect(lines.locator('.stats-lines > button')).toHaveCount(7);
+    await expect(lines.locator('.stats-lines i')).toHaveCount(2);
+    await expect(win.getByRole('region', { name: '숫자로 보기' })).toContainText('세션2개');
     await expect(win.getByRole('region', { name: '프로젝트별' })).toContainText('Project Alpha');
+    await win.getByRole('button', { name: '업무', exact: true }).click();
+    await expect(win.getByRole('region', { name: '업무별' })).toContainText('Sample task');
+    await win.getByRole('button', { name: '태그', exact: true }).click();
     await expect(win.getByRole('region', { name: '태그별' })).toContainText('#과제');
-    await expect(win.getByRole('region', { name: '한 줄 요약' })).toContainText(
-      '집중이 가장 많았던 시간대',
-    );
-    await expect(win.locator('.stats-heat i[data-level="4"]').first()).toBeVisible();
-    await expect(win.locator('.stats-grid i[data-level="4"]')).toHaveCount(1);
     await win.getByRole('button', { name: '12주', exact: true }).click();
     await expect(win.getByRole('button', { name: '12주', exact: true })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-    await expect(win.getByRole('region', { name: '기간별 집중 시간' })).toContainText(
-      '주별 집중 시간',
-    );
-    await expect(win.locator('.stats-bars>div')).toHaveCount(12);
+    // Weeks from before the first record are not drawn, and there is nothing further back.
+    await expect(lines.locator('.stats-lines > button')).toHaveCount(7);
+    await expect(win.getByRole('button', { name: '이전 기간' })).toBeDisabled();
     await win.screenshot({ path: 'test-results/archive-stats.png' });
     await win.getByRole('button', { name: 'AI용 요약 복사' }).click();
     await expect(win.locator('.toast')).toContainText('AI용 요약을 복사했어요.');
@@ -2486,7 +2487,7 @@ test('the day shows plans with the focus spent on them: start, finish and give a
     const snapshot = () => win.evaluate(() => window.focusdesk.command('snapshot'));
     const item = win.locator('.day-item.plan', { hasText: 'Sample task' }),
       other = win.locator('.day-item.plan', { hasText: 'Another task' });
-    await expect(win.locator('.day-meter')).toContainText('계획 2시간 중 0분 집중');
+    await expect(win.locator('.day-meter')).toContainText('계획 1시간 30분 중 0분 집중');
     // Two plans at once stand side by side.
     const x = async (locator) => (await locator.locator('.day-cap').boundingBox()).x;
     expect((await x(other)) - (await x(item))).toBeCloseTo(48, 0);
@@ -3174,7 +3175,7 @@ test('spaces: a new one starts empty while the old one stays, statistics count t
     await win.keyboard.press(`${mod}+4`);
     await expect(win.getByRole('heading', { name: '통계', exact: true })).toBeVisible();
     const byProject = win.getByRole('region', { name: '프로젝트별' }).locator('.stats-row');
-    await expect(byProject).toHaveText(['영어10분']);
+    await expect(byProject).toHaveText(['영어10분100%']);
     const pick = win.getByRole('button', { name: /^통계에 넣을 워크스페이스/ });
     await expect(pick).toHaveText('겨울방학');
     await pick.click();
@@ -3958,5 +3959,78 @@ test('on Windows the packaged app replaces itself with a new version and comes b
         // Already gone.
       }
     old.kill();
+  }
+});
+
+test('a day that was only recorded shows what was done, and nothing left undone', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'focusdesk-recorded-'));
+  testWorkspace(dir);
+  const store = new Store(path.join(dir, 'focusdesk.sqlite')),
+    [task, second] = store.tasks(),
+    noon = new Date();
+  noon.setDate(noon.getDate() - 1);
+  noon.setHours(12, 0, 0, 0);
+  const at = (minutes) => noon.getTime() + minutes * 60000;
+  // Two tasks one after the other: each keeps its own line.
+  store.addManualSession({ taskId: task.id, startedAt: at(0), endedAt: at(90) });
+  store.addManualSession({ taskId: second.id, startedAt: at(95), endedAt: at(115) });
+  store.close();
+  const desktop = await electron.launch({
+    args: [path.resolve('.')],
+    env: { ...process.env, FOCUSDESK_TEST: '1', FOCUSDESK_DATA_DIR: dir },
+  });
+  try {
+    const win = await desktop.firstWindow();
+    await win.getByRole('button', { name: '이전 날' }).click();
+    const loose = win.locator('.day-item.loose');
+    await expect(loose).toHaveCount(2);
+    await expect(loose.first()).toContainText('12:00 – 13:30');
+    await expect(loose.first().locator('b').first()).toBeVisible();
+    await expect(win.locator('.day-main')).not.toContainText('계획에 없던');
+    // No plan and no goal: the bar says what the time went to, and is always whole.
+    await expect(win.locator('.day-meter')).toHaveText('1시간 50분 집중');
+    await expect(win.locator('.day-meter .made i')).toHaveCount(2);
+    await win.getByRole('button', { name: '달력', exact: true }).click();
+    const key = `${noon.getFullYear()}-${String(noon.getMonth() + 1).padStart(2, '0')}-${String(noon.getDate()).padStart(2, '0')}`;
+    const cell = win.locator(`.month-day[data-day="${key}"]`);
+    await expect(cell.locator('.month-focus')).toHaveText('1:50');
+    await expect(cell.locator('.month-focus')).not.toHaveClass(/met/);
+    await expect(cell.locator('.layers path')).toHaveCount(2);
+    // The same day against a goal it meets.
+    await win.evaluate(() =>
+      window.focusdesk.command('settings:update', { dailyGoalType: 'time', dailyGoalTarget: 60 }),
+    );
+    await expect(cell.locator('.month-focus')).toHaveClass(/met/);
+  } finally {
+    await desktop.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a finished session comes out as a slip that says how long it was and what the day came to', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'focusdesk-slip-'));
+  testWorkspace(dir);
+  const desktop = await electron.launch({
+    args: [path.resolve('.')],
+    env: { ...process.env, FOCUSDESK_TEST: '1', FOCUSDESK_DATA_DIR: dir },
+  });
+  try {
+    const win = await desktop.firstWindow(),
+      slip = win.locator('.slip');
+    await win.evaluate(async () => {
+      const api = window.focusdesk,
+        { tasks } = await api.command('snapshot');
+      await api.command('timer:start', { taskId: tasks[0].id, mode: 'free', minutes: 30 });
+    });
+    await expect(slip).toHaveCount(0);
+    await win.waitForTimeout(1100);
+    await win.getByRole('button', { name: '세션 종료' }).click();
+    await expect(slip).toContainText('1분 미만');
+    await expect(slip).toContainText('오늘');
+    await slip.getByRole('button', { name: '닫기' }).click();
+    await expect(slip).toHaveCount(0);
+  } finally {
+    await desktop.close();
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

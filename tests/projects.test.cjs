@@ -208,7 +208,7 @@ test('a project keeps the picture chosen for it, or none, and otherwise follows 
   assert.equal(projectPicture(made(chosen.id)), 'bread');
   // Back to following the name.
   store.updateProject(chosen.id, { name: '회로이론', color: '', mark: 'square' });
-  assert.equal(projectPicture(made(chosen.id)), 'circuit');
+  assert.equal(projectPicture(made(chosen.id)), 'lightning');
   // With nothing in the project's name to go by, what is being done decides.
   assert.equal(projectPicture({ name: '기본', mark: 'square' }, '납품처에 전화하기'), 'phone');
   assert.equal(projectPicture(undefined, '잡담'), '');
@@ -251,8 +251,8 @@ test("a project's picture is guessed from Korean and English names", async () =>
   const expected = {
     sigma: ['공학수학', 'Math 101', '이산수학'],
     function: ['미적분', '푸리에 급수 요약'],
-    circuit: ['회로이론', 'RLC 회로 과제', '전기전자공학'],
-    lightning: ['전자기학'],
+    circuit: ['반도체 공정', '전자공학'],
+    lightning: ['전자기학', '회로이론', 'RLC 회로 과제'],
     atom: ['공학물리', '명특-양자', 'Quantum mechanics'],
     flask: ['공학화학', '화학 실험 보고서'],
     code: ['코딩', '앱 개발', '머신러닝', 'C언어', '공학정보처리', 'React app'],

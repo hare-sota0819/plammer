@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import type { Ctx } from './ctx';
 import type { Item } from './DayView';
 import { useHold } from './phone-drag';
+import { Picture, projectPicture } from './pictures';
 import type { Task } from './types';
 import { dayRange, duration, letterSpot, span, timeOf } from './utils';
 
@@ -18,7 +19,7 @@ const room = (ms: number) => Math.round(Math.min(84, 44 + (ms / MINUTE / 60) * 1
 // A time's label is a line of 16px; two closer than this would sit on each other.
 const NEAR = 20;
 // The height a capsule's letter needs, with a little air over and under it.
-const LETTER = 20;
+const PICTURE = 22;
 const until = (ms: number) => (ms < MINUTE ? '곧' : `${span(ms / 1000)} 뒤에`);
 // A plan carried by a finger moves five minutes for every few pixels: about a row for an hour.
 const STEP = 5 * MINUTE,
@@ -202,9 +203,9 @@ export default function PhoneLine({
               ? 1
               : Math.min(1, (seconds * 1000) / Math.max(MINUTE, length));
         const project = ctx.project(task),
-          letter = [...(project && !project.isInbox ? project.name : task?.title || '').trim()][0],
+          picture = projectPicture(project, task?.title),
           // It stands clear of the colour's edge, on whichever side of it is nearer the middle.
-          spot = letter && letterSpot(height, [[0, fill * height]], LETTER);
+          spot = picture && letterSpot(height, [[0, fill * height]], PICTURE);
         const end = reach[index],
           gap = next ? next.from - end : 0,
           inside = isToday && now >= item.from && now < item.to,
@@ -260,7 +261,7 @@ export default function PhoneLine({
                     <i style={{ height: `${fill * 100}%` }} />
                     {spot && (
                       <b className={spot.on < 0 ? undefined : 'over'} style={{ top: spot.y }}>
-                        {letter}
+                        <Picture name={picture} size={20} />
                       </b>
                     )}
                   </>
@@ -423,7 +424,6 @@ function Words({
               ? `${current.status === 'running' ? '지금 집중 중' : '잠시 멈춤'} · ${duration(seconds)}`
               : `${duration(seconds)} 집중`}
           </strong>
-          {item.kind === 'loose' && !live && ' · 계획에 없던 시간'}
         </span>
       )}
     </>

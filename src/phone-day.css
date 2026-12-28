@@ -371,6 +371,12 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.pd-cap b svg {
+  display: block;
+  margin: 0 auto;
+  fill: currentColor;
+  stroke: none;
+}
 /* Someone else's calendar: there, but not something to work through. */
 .pd-row.event .pd-cap {
   background: none !important;
