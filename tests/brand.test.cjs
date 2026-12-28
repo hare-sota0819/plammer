@@ -20,8 +20,10 @@ test('the names are ones every system can use', () => {
   bad({ repo: 'https://github.com/owner/name' }, /repo/);
   bad({ id: 'has space' }, /id/);
   bad({ bundleId: 'under_score' }, /bundleId/);
-  bad({ before: { data: ['fine', '../up'], file: [] } }, /before\.data/);
-  bad({ before: { data: [], file: ['two words'] } }, /before\.file/);
+  bad({ before: { data: ['fine', '../up'], file: [], program: [] } }, /before\.data/);
+  bad({ before: { data: [], file: ['two words'], program: [] } }, /before\.file/);
+  bad({ before: { data: [], file: [], program: ['a/b'] } }, /before\.program/);
+  bad({ before: { data: [], file: [] } }, /before\.program/);
   bad({ before: { data: [] } }, /before\.file/);
   bad({ before: {} }, /before/);
   assert.equal(plain('Two Words'), true);

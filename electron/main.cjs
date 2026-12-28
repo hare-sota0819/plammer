@@ -37,6 +37,7 @@ const { withDefaults, pickPreferences } = require('./prefs.cjs');
 const { createFold, inside } = require('./mini.cjs');
 const brand = require('./brand.cjs');
 const { adopt, sweep } = require('./adopt.cjs');
+const { repoint } = require('./shortcuts.cjs');
 app.setName(brand.name);
 // Windows goes by this for the taskbar button, pins and starting at login. Electron would make
 // it up from the name; it is given so that it stays the same when the name changes.
@@ -192,6 +193,15 @@ else {
       createMain();
       createTray();
       extras.applyPrefs();
+      // Pinned icons and shortcuts to the program's earlier name go on opening the app.
+      if (process.platform === 'win32' && app.isPackaged && !testing)
+        repoint({
+          shell,
+          program: process.execPath,
+          earlier: brand.before.program,
+          appData: app.getPath('appData'),
+          desktop: app.getPath('desktop'),
+        });
       // What an earlier name of the app had downloaded is cleared once the helper that put this
       // version in place has had time to close.
       if (!process.env.FOCUSDESK_DATA_DIR)

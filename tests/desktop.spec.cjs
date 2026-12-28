@@ -3407,6 +3407,54 @@ test('started under its new name for the first time, the app opens the records i
   }
 });
 
+test('a pinned icon made under the earlier name opens the app under the new one', async () => {
+  test.skip(process.platform !== 'win32', 'Shortcuts of this kind exist on Windows only');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'archive shortcuts ')),
+    pinned = path.join(
+      root,
+      'Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar/earlier.lnk',
+    ),
+    folder = path.join(root, 'app');
+  fs.mkdirSync(path.dirname(pinned), { recursive: true });
+  fs.mkdirSync(folder);
+  const program = path.join(folder, EXE);
+  for (const file of [program, path.join(folder, 'earlier.exe')]) fs.writeFileSync(file, 'exe');
+  // The system's own shortcuts, written and read by Electron as the app does.
+  const link = await app.evaluate(
+    ({ shell }, { file, module, root, pinned, program, old, id }) => {
+      const { repoint } = process.getBuiltinModule('node:module').createRequire(file)(module);
+      shell.writeShortcutLink(pinned, 'create', {
+        target: old,
+        icon: old,
+        iconIndex: 0,
+        appUserModelId: id,
+      });
+      const changed = repoint({
+        shell,
+        program,
+        earlier: ['earlier'],
+        appData: root,
+        desktop: root,
+      });
+      return { changed, ...shell.readShortcutLink(pinned) };
+    },
+    {
+      file: path.resolve('package.json'),
+      module: path.resolve('electron/shortcuts.cjs'),
+      root,
+      pinned,
+      program,
+      old: path.join(folder, 'earlier.exe'),
+      id: brand.id,
+    },
+  );
+  expect(link.changed).toHaveLength(1);
+  expect(link.target.toLowerCase()).toBe(program.toLowerCase());
+  expect(link.icon.toLowerCase()).toBe(program.toLowerCase());
+  // Windows keeps an icon together with the app's window by this.
+  expect(link.appUserModelId).toBe(brand.id);
+});
+
 test('packaged Windows app contains only runtime files and starts with an empty workspace', async () => {
   const folder = fs.existsSync('release')
     ? fs.readdirSync('release').find((name) => name.startsWith(PACKED))

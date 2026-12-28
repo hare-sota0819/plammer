@@ -4,8 +4,8 @@
 
 ## 설치와 첫 실행
 
-1. Releases에서 Mac에 맞는 파일을 내려받고 압축을 풉니다. Apple Silicon(M1 이후)은 `archive-v<버전>-mac-arm64.zip`, 인텔 Mac은 `archive-v<버전>-mac-x64.zip`입니다. 어느 쪽인지는 **Apple 메뉴 → 이 Mac에 관하여**의 칩·프로세서에서 확인합니다.
-2. `archive.app`을 응용 프로그램 폴더로 옮겨 실행합니다.
+1. Releases에서 Mac에 맞는 파일을 내려받고 압축을 풉니다. Apple Silicon(M1 이후)은 `Plammer-v<버전>-mac-arm64.zip`, 인텔 Mac은 `Plammer-v<버전>-mac-x64.zip`입니다. 어느 쪽인지는 **Apple 메뉴 → 이 Mac에 관하여**의 칩·프로세서에서 확인합니다.
+2. `Plammer.app`을 응용 프로그램 폴더로 옮겨 실행합니다.
 3. 첫 실행 화면에서 사용자 이름을 입력합니다. 이름은 왼쪽 위에 `@이름`으로 표시됩니다.
 4. 공부용인지 업무용인지 고릅니다. 나중에 설정에서 바꿀 수 있습니다.
 5. 목표명과 목표 날짜를 설정하거나 **나중에 설정**을 선택합니다.
@@ -20,8 +20,8 @@
 
 ## Windows에서 사용하기
 
-1. [릴리스](https://github.com/hare-sota0819/plammer/releases/latest)의 `archive-v…-windows-x64.zip`을 받아 원하는 위치에 압축을 풉니다. 설치 과정은 없습니다.
-2. `archive-win32-x64` 폴더의 `archive.exe`를 실행합니다. 폴더 안의 다른 파일과 함께 두어야 합니다.
+1. [릴리스](https://github.com/hare-sota0819/plammer/releases/latest)의 `Plammer-v…-windows-x64.zip`을 받아 원하는 위치에 압축을 풉니다. 설치 과정은 없습니다.
+2. `Plammer-win32-x64` 폴더의 `Plammer.exe`를 실행합니다. 폴더 안의 다른 파일과 함께 두어야 합니다.
 3. 서명하지 않은 빌드라 첫 실행 때 **Windows의 PC 보호** 화면이 나올 수 있습니다. 다운로드 출처를 확인한 뒤 **추가 정보 → 실행**을 누릅니다.
 
 macOS 빌드와 다른 점:
@@ -186,17 +186,17 @@ npm run package
 
 `npm run package`는 실행한 운영체제용 앱을 만듭니다.
 
-- macOS: `release/archive-darwin-arm64/archive.app`, `release/archive-v<버전>-mac-arm64.zip`
-- Windows: `release/archive-win32-x64/archive.exe`, `release/archive-v<버전>-windows-x64.zip`
+- macOS: `release/Plammer-darwin-arm64/Plammer.app`, `release/Plammer-v<버전>-mac-arm64.zip`
+- Windows: `release/Plammer-win32-x64/Plammer.exe`, `release/Plammer-v<버전>-windows-x64.zip`
 
-`npm run package:mac-intel`은 Apple Silicon Mac에서 인텔 Mac용 앱(`archive-v<버전>-mac-x64.zip`)을 만듭니다. Apple 연동 모듈은 두 아키텍처를 함께 담은 하나의 파일로 빌드합니다. `npm run package:win`은 macOS나 Linux에서도 Windows x64 앱을 만듭니다. macOS 앱은 서명 때문에 Mac에서만 만들 수 있습니다. Windows 아이콘(`assets/archive.ico`)은 `npm run icon:win`으로 macOS 아이콘 세트에서 다시 만듭니다.
+`npm run package:mac-intel`은 Apple Silicon Mac에서 인텔 Mac용 앱(`Plammer-v<버전>-mac-x64.zip`)을 만듭니다. Apple 연동 모듈은 두 아키텍처를 함께 담은 하나의 파일로 빌드합니다. `npm run package:win`은 macOS나 Linux에서도 Windows x64 앱을 만듭니다. macOS 앱은 서명 때문에 Mac에서만 만들 수 있습니다. Windows 아이콘(`assets/archive.ico`)은 `npm run icon:win`으로 macOS 아이콘 세트에서 다시 만듭니다.
 
 패키징은 실행에 필요한 파일만 임시 폴더에 복사합니다. Git 이력, 테스트 자료, 로컬 설정, 사용자 데이터는 앱에 포함하지 않습니다. macOS에서는 앱과 네이티브 모듈의 서명 및 Calendar 접근 권한을 확인한 뒤 ZIP을 만듭니다. Windows 앱은 서명하지 않습니다. 데스크톱 테스트는 별도의 임시 데이터와 모의 Apple 연동을 사용하며, Apple 연동 테스트는 macOS에서만, Windows 화면 테스트는 macOS가 아닌 환경에서만 실행합니다.
 
 ## 자동화
 
 - **형식:** `npm run format`이 Prettier로 코드를 정리하고, `npm run format:check`가 확인합니다. 전체를 한 번에 정리한 커밋은 `.git-blame-ignore-revs`에 적혀 있어 GitHub의 blame 화면에서 건너뜁니다.
-- **CI** (`.github/workflows/ci.yml`): PR과 기본 브랜치 push마다 Linux와 Windows에서 형식 확인, 단위 테스트, Windows 앱 패키징, 데스크톱 테스트를 실행합니다. Windows 작업은 패키징한 `archive.exe`를 실제로 띄워 봅니다. macOS에서는 Apple Silicon·인텔 앱이 패키징·서명되는지 확인합니다. Google 연동 테스트는 로컬에 띄운 가짜 Google 서버(`tests/fake-google.cjs`)로 로그인부터 연결 해제까지 확인합니다.
+- **CI** (`.github/workflows/ci.yml`): PR과 기본 브랜치 push마다 Linux와 Windows에서 형식 확인, 단위 테스트, Windows 앱 패키징, 데스크톱 테스트를 실행합니다. Windows 작업은 패키징한 `Plammer.exe`를 실제로 띄워 봅니다. macOS에서는 Apple Silicon·인텔 앱이 패키징·서명되는지 확인합니다. Google 연동 테스트는 로컬에 띄운 가짜 Google 서버(`tests/fake-google.cjs`)로 로그인부터 연결 해제까지 확인합니다.
 - **릴리스** (`.github/workflows/release.yml`): 기본 브랜치의 `package.json` 버전에 해당하는 태그(`v0.5.0` 형식)가 아직 없으면 Windows와 macOS(Apple Silicon·인텔) 앱을 빌드해 릴리스를 만들고 ZIP을 올립니다. 새 버전을 내려면 `version`을 올려서 병합하면 됩니다. macOS 빌드가 실패해도 Windows 릴리스는 나갑니다. macOS 쪽은 패키징과 서명 확인까지만 하고 데스크톱 테스트는 돌리지 않습니다.
 - **의존성** (`.github/dependabot.yml`): 한 달에 한 번 npm 패키지와 워크플로 액션 업데이트를 PR로 묶어 올립니다.
 
@@ -218,8 +218,9 @@ npm run package
 - `electron/apple.cjs`, `native/Bridge.m`: Apple EventKit 연동(macOS 전용)
 - `electron/google.cjs`, `src/GoogleSettings.tsx`: Google 캘린더 로그인(OAuth·PKCE)과 일정 읽기·시간 계획 넣기, 설정 화면
 - `electron/updater.cjs`, `electron/unzip.cjs`, `src/UpdateSettings.tsx`: GitHub 릴리스 확인, 내려받기와 SHA-256 확인, 압축 풀기, 설정 화면
-- `electron/apply-update.cjs`: 앱이 꺼진 뒤 새 버전을 앱 폴더에 복사하고 다시 켜는 도우미. 새 버전의 `archive.exe`가 창 없이 실행합니다. 새 버전의 프로그램 이름이 다르면 예전 프로그램 파일을 지우고 새 이름으로 켭니다
+- `electron/apply-update.cjs`: 앱이 꺼진 뒤 새 버전을 앱 폴더에 복사하고 다시 켜는 도우미. 새 버전의 `Plammer.exe`가 창 없이 실행합니다. 새 버전의 프로그램 이름이 다르면 예전 프로그램 파일을 지우고 새 이름으로 켭니다
 - `electron/brand.cjs`: 앱 이름, 프로그램 파일 이름, 저장 폴더, 업데이트를 받는 저장소를 적어 둔 한 곳. 화면 글자·패키징·업데이트·테스트가 모두 여기서 읽습니다. 이름이나 저장소를 바꾸는 순서도 이 파일 머리에 적혀 있습니다
+- `electron/shortcuts.cjs`: 프로그램 파일 이름이 바뀐 첫 실행에서 작업 표시줄·바탕 화면·시작 메뉴의 바로가기가 새 파일을 가리키게 고칩니다(Windows)
 - `electron/adopt.cjs`: 저장 폴더 이름이 바뀐 첫 실행에서 예전 폴더의 기록을 새 폴더로 복사합니다(예전 폴더는 그대로 둡니다)
 - `electron/main.cjs`, `src/platform.ts`: 운영체제별 창·트레이·알림과 화면 분기
 - `scripts/package.mjs`, `scripts/ensure-electron.mjs`: 배포 앱과 ZIP 생성, Electron 런타임 준비

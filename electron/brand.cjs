@@ -10,18 +10,14 @@
 //      and list the old data folder in `before.data` and the old `file` in `before.file`. Everyone
 //      who updates now shows the new name, keeps their records, and asks the new repository from
 //      then on.
-//   2. In the new repository: change `program`. The version from step 1 knows how to take a
-//      release whose program has another name.
+//   2. In the new repository: change `program` and list the old one in `before.program`. The
+//      version from step 1 knows how to take a release whose program has another name.
 // `id` never changes.
 const brand = {
   /** Shown to the person: window title, tray, dialogs, guides. Also the system's name for the app. */
   name: 'Plammer',
-  /**
-   * The program's file name (archive.exe, archive.app) and the start of each release file's name.
-   * Still the old one: the versions people have take nothing else. It changes in the release
-   * after this one (step 2 above).
-   */
-  program: 'archive',
+  /** The program's file name (Plammer.exe, Plammer.app) and the start of each release file's name. */
+  program: 'Plammer',
   /** The start of the names of files saved for the person: exports and backups. */
   file: 'plammer',
   /** The folder, inside the system's folder for app data, where the records are kept. */
@@ -40,8 +36,9 @@ const brand = {
    * What the app was called before, newest first. `data`: folders whose records are taken along
    * the first time a new `data` folder is started. `file`: earlier starts of saved files' names;
    * a file the app writes over and over is removed under those names once it is written anew.
+   * `program`: earlier names of the program; shortcuts to it are pointed at the new one.
    */
-  before: { data: ['archive'], file: ['archive'] },
+  before: { data: ['archive'], file: ['archive'], program: ['archive'] },
 };
 
 /** A name that can be a file's or a folder's on every system: plain, with no path in it. */
@@ -71,6 +68,8 @@ function check(value = brand) {
     !value.before.file.every((name) => /^[\w.-]{1,40}$/.test(name))
   )
     fail('before.file lists earlier starts of file names');
+  if (!Array.isArray(value.before?.program) || !value.before.program.every(plain))
+    fail('before.program lists plain file names');
   return value;
 }
 

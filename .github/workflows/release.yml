@@ -5,7 +5,7 @@ name: Release
 # "Run workflow" repeats the same check by hand, for example after a failed run.
 on:
   push:
-    branches: [windows]
+    branches: [main]
     paths: [package.json]
   workflow_dispatch:
 
@@ -167,7 +167,7 @@ jobs:
           {
             echo "## 설치"
             echo
-            echo "**Windows 10(1803 이상)·11 x64** — \`$PROGRAM-v$VERSION-windows-x64.zip\`의 압축을 풀고 \`$PROGRAM-win32-x64\\$PROGRAM.exe\`를 실행합니다. 0.14.0 이하를 쓰고 있었다면 앱을 끈 뒤 같은 폴더에 덮어씁니다(그 버전들은 자동으로 올라오지 않습니다). 서명하지 않은 빌드라 첫 실행 때 **Windows의 PC 보호** 화면이 나오면 **추가 정보 → 실행**을 누릅니다."
+            echo "**Windows 10(1803 이상)·11 x64** — \`$PROGRAM-v$VERSION-windows-x64.zip\`의 압축을 풀고 \`$PROGRAM-win32-x64\\$PROGRAM.exe\`를 실행합니다. 예전 이름 archive로 쓰던 기록은 처음 실행할 때 그대로 가져옵니다. 서명하지 않은 빌드라 첫 실행 때 **Windows의 PC 보호** 화면이 나오면 **추가 정보 → 실행**을 누릅니다."
             echo
             if [ "$MACOS_RESULT" = success ]; then
               echo "**macOS 14 이상** — Apple Silicon(M1 이후)은 \`$PROGRAM-v$VERSION-mac-arm64.zip\`, 인텔 Mac은 \`$PROGRAM-v$VERSION-mac-x64.zip\`의 압축을 풀고 \`$PROGRAM.app\`을 응용 프로그램 폴더로 옮겨 실행합니다. 공증하지 않은 빌드라 처음 열 때 막히면 **시스템 설정 → 개인정보 보호 및 보안** 맨 아래에서 이 앱을 열도록 허용합니다."
