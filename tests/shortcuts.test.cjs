@@ -87,7 +87,7 @@ test('a folder that has another way of writing it is still the same folder', () 
   const f = fixture();
   fs.mkdirSync(path.dirname(f.program), { recursive: true });
   // As C:\\Users\\RUNNER~1 and C:\\Users\\runneradmin are on Windows.
-  const other = path.join(path.dirname(path.dirname(f.program)), 'APP-WI~1');
+  const other = path.join(path.dirname(path.dirname(f.program)), 'the-same-folder');
   fs.symlinkSync(path.dirname(f.program), other, 'junction');
   const pinned = f.link(f.pinned, 'before.lnk', { target: path.join(other, 'before.exe') });
   assert.deepEqual(repoint({ shell, ...f, earlier: ['before'] }), [pinned]);
