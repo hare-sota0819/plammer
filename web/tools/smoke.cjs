@@ -1,5 +1,5 @@
 // Opens the built web app (dist-web) in a real Chromium, the one inside Electron, and checks that
-// it draws, keeps its data and shuts out a second tab.
+// it draws, keeps its data, opens without a network and shuts out a second tab.
 // usage: npm run build:web && ELECTRON_DISABLE_SANDBOX=1 xvfb-run -a node web/tools/smoke.cjs <outDir>
 const path = require('node:path');
 const fs = require('node:fs');
@@ -37,15 +37,27 @@ const TYPES = {
   '.wasm': 'application/wasm',
   '.woff2': 'font/woff2',
 };
-/** Plain static hosting: no special headers. `withoutOpfs` serves a worker that finds no OPFS. */
-function serve(withoutOpfs) {
+// It is put in a folder of its address, as GitHub Pages does, so a path from the root finds nothing.
+const FOLDER = '/plammer/';
+/**
+ * Plain static hosting: no special headers. `withoutOpfs` serves a worker that finds no OPFS, and
+ * `served.next` a build after this one.
+ */
+function serve(withoutOpfs, served) {
   const server = http.createServer((request, response) => {
     const { pathname } = new URL(request.url, 'http://localhost');
     if (pathname === '/favicon.ico') {
       response.writeHead(204).end();
       return;
     }
-    const file = path.join(site, pathname === '/' ? 'index.html' : pathname);
+    const file = path.join(
+      site,
+      pathname === FOLDER
+        ? 'index.html'
+        : pathname.startsWith(FOLDER)
+          ? pathname.slice(FOLDER.length)
+          : '-',
+    );
     if (!file.startsWith(site + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
       response.writeHead(404).end();
       return;
@@ -53,6 +65,8 @@ function serve(withoutOpfs) {
     let body = fs.readFileSync(file);
     if (withoutOpfs && /^worker-.*\.js$/.test(path.basename(file)))
       body = `${body}\ndelete FileSystemFileHandle.prototype.createSyncAccessHandle;`;
+    if (served.next && path.basename(file) === 'sw.js')
+      body = String(body).replace(/BUILD = '\w+'/, "BUILD = 'next'");
     response.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'text/plain' });
     response.end(body);
   });
@@ -61,7 +75,8 @@ function serve(withoutOpfs) {
 
 /** A new browser profile on its own server. */
 async function browser(name, { withoutOpfs = false } = {}, work) {
-  const server = await serve(withoutOpfs),
+  const served = { next: false, unplugged: false },
+    server = await serve(withoutOpfs, served),
     profile = fs.mkdtempSync(path.join(os.tmpdir(), 'archive-web-profile-')),
     errors = [];
   const app = await electron.launch({
@@ -75,9 +90,11 @@ async function browser(name, { withoutOpfs = false } = {}, work) {
     page.setDefaultTimeout(15000);
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('console', (message) => {
-      if (message.type() === 'error') errors.push(message.text());
+      const text = message.text();
+      if (message.type() !== 'error' || (served.unplugged && /ERR_CONNECTION/.test(text))) return;
+      errors.push(text);
     });
-    const url = `http://127.0.0.1:${server.address().port}/`;
+    const url = `http://127.0.0.1:${server.address().port}${FOLDER}`;
     const storage = async (target = page) => {
       await target.waitForFunction(() => document.documentElement.dataset.storage);
       return target.evaluate(() => document.documentElement.dataset.storage);
@@ -87,6 +104,13 @@ async function browser(name, { withoutOpfs = false } = {}, work) {
       page,
       url,
       storage,
+      served,
+      // No network: what the browser says about that is not a fault of the page.
+      async unplug() {
+        server.closeAllConnections();
+        await new Promise((resolve) => server.close(resolve));
+        served.unplugged = true;
+      },
       picture: (shot, target = page) => target.screenshot({ path: path.join(out, `${shot}.png`) }),
     });
     assert.deepEqual(errors, [], `${name}: errors on the page`);
@@ -148,6 +172,42 @@ async function main() {
       assert.equal(await storage(second), 'failed');
       await second.getByText('다른 탭에서').waitFor();
       await picture('second-tab', second);
+    },
+  );
+  await browser(
+    'a new build takes over, keeps the records and opens without a network',
+    {},
+    async ({ page, url, storage, served, unplug, picture }) => {
+      const kept = (name) =>
+        page.waitForFunction(
+          async (wanted) => {
+            const ours = (await caches.keys()).filter((key) => key.startsWith('plammer-'));
+            return ours.length === 1 && (!wanted || ours[0] === `plammer-${wanted}`);
+          },
+          name,
+          { polling: 200 },
+        );
+      const records = async () => (await command(page, 'snapshot')).projects.map((p) => p.name);
+      await page.goto(url);
+      await storage();
+      await command(page, 'onboarding:done', { username: 'Test', goalName: '', goalDate: '' });
+      await command(page, 'project:add', { name: '밤식빵', color: '#d1911a' });
+      await page.evaluate(() =>
+        navigator.serviceWorker.ready.then(() => caches.open('someone-else')),
+      );
+      await kept('');
+      served.next = true;
+      await page.reload();
+      await storage();
+      await kept('next');
+      assert.ok(await page.evaluate(() => caches.has('someone-else')), 'left the others alone');
+      assert.deepEqual(await records(), ['밤식빵']);
+      await unplug();
+      await page.reload();
+      assert.equal(await storage(), 'opfs');
+      assert.deepEqual(await records(), ['밤식빵']);
+      await page.getByText('오늘').filter({ visible: true }).first().waitFor();
+      await picture('no-network');
     },
   );
   await browser('?seed=demo shows a day', {}, async ({ page, url, storage, picture }) => {

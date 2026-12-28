@@ -1,6 +1,6 @@
 {
-  "name": "archive",
-  "short_name": "archive",
+  "name": "Plammer",
+  "short_name": "Plammer",
   "description": "하루 계획과 집중 타이머",
   "lang": "ko",
   "start_url": "./",

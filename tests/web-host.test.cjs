@@ -120,7 +120,7 @@ test('a day of work: tasks, plans, a pomodoro, a record by hand, and moving it e
 
   const states = w.said('state').length;
   const file = await run('records:export');
-  assert.match(file.fileName, /^archive-focus-\d{4}-\d{2}-\d{2}\.json$/);
+  assert.match(file.fileName, /^plammer-focus-\d{4}-\d{2}-\d{2}\.json$/);
   assert.equal(file.count, 2);
   assert.equal(w.said('state').length, states, 'exporting changes nothing');
 

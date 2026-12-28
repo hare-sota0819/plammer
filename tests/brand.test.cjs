@@ -6,6 +6,17 @@ const brand = require('../electron/brand.cjs');
 
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 
+test('the web app carries the same name', () => {
+  const manifest = JSON.parse(read('web/public/manifest.webmanifest'));
+  assert.equal(manifest.name, brand.name);
+  assert.equal(manifest.short_name, brand.name);
+  // It lives in a folder of its address, so nothing in it may begin at the root.
+  assert.equal(manifest.start_url, './');
+  assert.equal(manifest.scope, './');
+  for (const icon of manifest.icons) assert.doesNotMatch(icon.src, /^\/|:/);
+  assert.match(read('web/index.html'), /<title>%APP_NAME%<\/title>/);
+});
+
 test('the names are ones every system can use', () => {
   const { plain, check, ...names } = brand;
   assert.equal(check(names), names);

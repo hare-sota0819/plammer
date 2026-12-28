@@ -1,15 +1,40 @@
 // Keeps the app's files on the device, so it opens without a network once it has been opened
 // with one. The records themselves never pass through here: they live in the browser's storage.
-const version = new URL(self.location.href).searchParams.get('v') || '0';
-const CACHE = `archive-${version}`;
-self.addEventListener('install', () => self.skipWaiting());
+// Which files there are, and which build they are from: written in by vite.web.config.ts.
+const BUILD = '%BUILD%';
+const FILES = '%FILES%'.split(' ');
+// Other sites of the same owner share this address's caches: only the ones with this name are ours.
+const OURS = 'plammer-';
+const CACHE = OURS + BUILD;
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches
+      .open(CACHE)
+      .then((cache) =>
+        Promise.all(
+          // The files without their contents in their names are asked for anew.
+          FILES.map((file) =>
+            fetch(file, file.startsWith('assets/') ? {} : { cache: 'reload' }).then((response) => {
+              if (!response.ok) throw new Error(`${file}: ${response.status}`);
+              return cache.put(new URL(file, self.registration.scope).href, response);
+            }),
+          ),
+        ),
+      )
+      .then(() => self.skipWaiting()),
+  );
+});
 self.addEventListener('activate', (event) => {
   // A new version brings its own files; the ones before it are no longer needed.
   event.waitUntil(
     caches
       .keys()
       .then((names) =>
-        Promise.all(names.filter((name) => name !== CACHE).map((name) => caches.delete(name))),
+        Promise.all(
+          names
+            .filter((name) => name.startsWith(OURS) && name !== CACHE)
+            .map((name) => caches.delete(name)),
+        ),
       )
       .then(() => self.clients.claim()),
   );

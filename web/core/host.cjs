@@ -6,6 +6,7 @@ const { Store } = require('../../electron/store.cjs');
 const { Timer } = require('../../electron/timer.cjs');
 const { createExtras } = require('../../electron/extras.cjs');
 const { withDefaults } = require('../../electron/prefs.cjs');
+const brand = require('../../electron/brand.cjs');
 const {
   exportRecords,
   previewRecords,
@@ -61,7 +62,7 @@ function createHost({
     return {
       id: SPACE,
       // Named after its user: with one space there is nothing else to tell apart.
-      name: saved.username ? `@${saved.username}` : 'archive',
+      name: saved.username ? `@${saved.username}` : brand.name,
       createdAt: 0,
       current: true,
       projects: row(
@@ -320,7 +321,7 @@ function createHost({
         return {
           result: {
             records,
-            fileName: `archive-focus-${stamp}.json`,
+            fileName: `${brand.file}-focus-${stamp}.json`,
             count: records.sessions.length,
           },
           quiet: true,
