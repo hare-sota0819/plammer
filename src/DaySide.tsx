@@ -29,6 +29,8 @@ export function TaskPanel({
   onFold,
   onTag,
   onFocus,
+  onStart,
+  length,
 }: {
   ctx: Ctx;
   task: Task;
@@ -37,6 +39,10 @@ export function TaskPanel({
   onTag: (tag: string) => void;
   /** On a phone, where the panel is a sheet: starts this task, or opens its running timer. */
   onFocus?: () => void;
+  /** Starts this task, saving the session of another one that is open. */
+  onStart: () => void;
+  /** How it would be timed: "30분", or "자율 측정". */
+  length: string;
 }) {
   const { data, run } = ctx,
     range = dayRange(ctx.day),
@@ -112,6 +118,19 @@ export function TaskPanel({
               ? `집중 중 · ${ctx.chip}`
               : `잠시 멈춤 · ${ctx.chip}`
             : '집중 시작'}
+        </button>
+      )}
+      {/* The bar below is busy with another task; this is where timing moves over to this one. */}
+      {!onFocus && !task.completed && ctx.current && ctx.current.taskId !== task.id && (
+        <button
+          className="task-start num"
+          title={`‘${data.tasks.find((t) => t.id === ctx.current?.taskId)?.title || '재던 업무'}’ 기록은 저장하고 이 업무를 재요`}
+          onClick={onStart}
+        >
+          <svg viewBox="0 0 13 16" aria-hidden="true">
+            <path d="M0 0v16l13-8z" />
+          </svg>
+          집중 시작 <small>{length}</small>
         </button>
       )}
       <TimerExtras

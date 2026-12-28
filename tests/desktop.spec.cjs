@@ -1898,16 +1898,16 @@ test('the timer heading moves on to another task: same project, another project,
     // Finished today stays, struck through at the bottom; finished on an earlier day is gone.
     expect(await titles()).toEqual(['Sample task', 'Alpha notes', 'Done today']);
     await expect(rows.filter({ hasText: 'Done today' })).toHaveClass(/done/);
-    // Moving on to another task works as it does from the project list: the session being timed
-    // is saved first.
+    // Another task is only opened: the session being timed goes on with its own.
     await rows.filter({ hasText: 'Alpha notes' }).click();
     await expect(win.locator('.task-name')).toContainText('Alpha notes');
-    await expect(win.locator('.toast')).toContainText('이전 업무의 집중 기록을 저장했어요.');
     let state = await snapshot();
-    expect(state.timer).toBeNull();
-    expect(state.sessions.map((session) => session.taskId)).toEqual([
-      state.tasks.find((t) => t.title === 'Another task').id,
-    ]);
+    expect(state.timer.status).toBe('running');
+    expect(state.timer.taskId).toBe(state.tasks.find((t) => t.title === 'Another task').id);
+    expect(state.sessions).toEqual([]);
+    await expect(bar.locator('.bar-open')).toContainText('Another task');
+    await bar.getByRole('button', { name: '세션 종료' }).click();
+    await expect.poll(async () => (await snapshot()).timer).toBeNull();
     // "다른 프로젝트" goes back out, onto the project just left.
     await byProject.click();
     await rows.filter({ hasText: 'Project Beta' }).click();
@@ -4036,6 +4036,118 @@ test('a finished session comes out as a slip that says how long it was and what 
     await expect(slip).toContainText('오늘');
     await slip.getByRole('button', { name: '닫기' }).click();
     await expect(slip).toHaveCount(0);
+  } finally {
+    await desktop.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('looking at another task leaves the timer with its own, and only starting there moves it', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'focusdesk-looking-'));
+  testWorkspace(dir);
+  const store = new Store(path.join(dir, 'focusdesk.sqlite')),
+    [timed] = store.tasks(),
+    today = new Date();
+  today.setHours(12, 0, 0, 0);
+  const key = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const other = store.addTask({ projectId: timed.projectId, title: 'Looked at', dueDate: key });
+  store.updateTaskExtras(other.id, { queueDay: key });
+  store.addPlan({
+    taskId: other.id,
+    startAt: today.getTime(),
+    endAt: today.getTime() + 60 * 60000,
+  });
+  store.close();
+  const desktop = await electron.launch({
+    args: [path.resolve('.')],
+    env: { ...process.env, FOCUSDESK_TEST: '1', FOCUSDESK_DATA_DIR: dir },
+  });
+  try {
+    const win = await desktop.firstWindow(),
+      bar = win.locator('.timer-bar'),
+      name = win.locator('.task-name'),
+      tree = (title) => win.locator('.task-tree-row', { hasText: title }),
+      command = (type, fields) =>
+        win.evaluate(([t, f]) => window.focusdesk.command(t, f), [type, fields]),
+      snapshot = () => command('snapshot');
+    const nav = (title) =>
+      win.locator('.main-nav').getByRole('button', { name: new RegExp(`^${title}`) });
+    // Every place a task can be opened from.
+    const ways = {
+      list: () => tree('Looked at').click(),
+      queue: () => win.locator('.queue-row', { hasText: 'Looked at' }).locator('strong').click(),
+      timeline: () =>
+        win.locator('.day-item', { hasText: 'Looked at' }).locator('.day-open').click(),
+      picker: async () => {
+        await win.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+p`);
+        const found = win.locator('.task-picker [role="option"]');
+        await expect(found.first()).toBeVisible();
+        await win.keyboard.type('Looked');
+        await expect(found).toHaveCount(1);
+        await win.keyboard.press('Enter');
+      },
+      calendar: async () => {
+        await nav('달력').click();
+        await win.locator('.month-item.due', { hasText: 'Looked at' }).click();
+        await nav('오늘').click();
+      },
+      all: async () => {
+        await nav('모든 업무').click();
+        await win.locator('.main-content').getByText('Looked at').first().click();
+        await nav('오늘').click();
+      },
+    };
+    for (const [mode, paused] of [
+      ['pomo', false],
+      ['free', false],
+      ['pomo', true],
+    ]) {
+      await command('timer:start', { taskId: timed.id, mode, minutes: 30 });
+      if (paused) await command('timer:pause', {});
+      const before = (await snapshot()).timer;
+      const count = (await snapshot()).sessions.length;
+      await expect(name).toContainText(timed.title);
+      await expect(bar.locator('.bar-open u')).toHaveCount(0);
+      for (const [way, go] of Object.entries(ways)) {
+        await go();
+        await expect(name, way).toContainText('Looked at');
+        const now = await snapshot();
+        expect(now.timer?.id, way).toBe(before.id);
+        expect(now.timer.status, way).toBe(paused ? 'paused' : 'running');
+        expect(now.sessions.length, way).toBe(count);
+        // The bar and the list go on naming the one being timed; the bar leads back to it.
+        await expect(bar.locator('.bar-open')).toContainText(timed.title);
+        await expect(tree(timed.title)).toContainText(paused ? '멈춤' : '집중 중');
+        await expect(win.locator('.task-start')).toBeVisible();
+        await bar.locator('.bar-open').click();
+        await expect(name).toContainText(timed.title);
+        await expect(win.locator('.task-start')).toHaveCount(0);
+      }
+      // Pausing is still the timed one's, whichever is open.
+      if (!paused) {
+        await ways.list();
+        await bar.getByRole('button', { name: '일시정지' }).click();
+        await expect.poll(async () => (await snapshot()).timer?.status).toBe('paused');
+        expect((await snapshot()).timer.id).toBe(before.id);
+        await bar.getByRole('button', { name: '시작', exact: true }).click();
+        await expect.poll(async () => (await snapshot()).timer?.status).toBe('running');
+        await win.waitForTimeout(1100);
+      }
+      // Started there, the old session is kept and the new one is the other task's.
+      await ways.list();
+      await win.locator('.task-start').click();
+      await expect.poll(async () => (await snapshot()).timer?.taskId).toBe(other.id);
+      if (!paused) {
+        await expect(win.locator('.toast')).toContainText('이전 업무의 집중 기록을 저장했어요.');
+        const { sessions } = await snapshot();
+        expect(sessions).toHaveLength(count + 1);
+        expect(sessions.some((s) => s.id === before.id && s.taskId === timed.id)).toBe(true);
+      }
+      await expect(bar.locator('.bar-open')).toContainText('Looked at');
+      await command('timer:stop', {});
+    }
+    // A break belongs to no task: opening one leaves it running.
+    await expect(win.locator('.task-start')).toHaveCount(0);
   } finally {
     await desktop.close();
     fs.rmSync(dir, { recursive: true, force: true });
