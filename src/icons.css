@@ -50,3 +50,120 @@ html[data-point='own'] .icon {
     fill: var(--point);
   }
 }
+
+/* ---- A project's picture ---- */
+.picture {
+  flex: none;
+  display: block;
+  fill: currentColor;
+}
+/* The row: the picture as a capsule of the day carries it, what it shows, and the way to the others. */
+.picture-now {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 5px;
+  border-radius: 10px;
+  font-size: 14px;
+  text-align: left;
+}
+.picture-now i {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--c);
+  color: var(--on);
+}
+.picture-now > span {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+}
+.picture-now small {
+  font-size: 13px;
+  color: var(--text-2);
+}
+.picture-now > svg {
+  flex: none;
+  margin: 0 4px 0 auto;
+  color: var(--text-2);
+  transition: transform 0.16s;
+}
+.picture-now[aria-expanded='true'] > svg {
+  transform: rotate(180deg);
+}
+.picture-all {
+  display: grid;
+  gap: 14px;
+  margin-top: 10px;
+}
+.picture-ways {
+  display: flex;
+  gap: 6px;
+}
+.picture-ways button {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 15px;
+  font-size: 13px;
+}
+.picture-grid {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 6px 0;
+}
+.picture-grid button {
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  width: 38px;
+  height: 38px;
+  min-width: 0;
+  padding: 0;
+  border-radius: 50%;
+}
+.picture-all button,
+.picture-all button:hover:not(:disabled) {
+  color: var(--ct);
+}
+.picture-ways button,
+.picture-ways button:hover:not(:disabled) {
+  color: var(--text);
+}
+.picture-ways button {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+.picture-grid button:hover:not(:disabled) {
+  background: none;
+}
+.picture-grid .follows,
+.picture-grid .follows:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--c) var(--tint), var(--main));
+}
+/* Only a pointer hovers: after a finger the last one touched would stay lit. */
+@media (hover: hover) {
+  .picture-grid button:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--c) var(--tint), var(--main));
+  }
+}
+.picture-all button[aria-pressed='true'],
+.picture-all button[aria-pressed='true']:hover:not(:disabled) {
+  background: var(--c);
+  color: var(--on);
+}
+.picture-pick button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.phone .picture-grid {
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+}
+.phone .picture-grid button {
+  width: 44px;
+  height: 44px;
+}

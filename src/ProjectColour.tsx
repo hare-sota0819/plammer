@@ -1,6 +1,7 @@
 import { useState, type CSSProperties } from 'react';
 import { Plus } from 'lucide-react';
 import { ColourPanel } from './ColourPanel';
+import { Picture } from './pictures';
 import { PROJECT_COLOURS } from './utils';
 
 const pc = (color: string) => ({ '--pc': color }) as CSSProperties;
@@ -10,11 +11,14 @@ const NAMES = ['보라', '파랑', '초록', '주황', '분홍', '회색'];
 export function ProjectColourPicker({
   value,
   name,
+  picture,
   onChange,
 }: {
   value: string;
-  /** The project's name as it stands: its first letter shows how the colour carries it. */
+  /** The project's name as it stands and its picture: what the colour is shown carrying is the
+      picture, or the name's first letter where there is none. */
   name: string;
+  picture: string;
   onChange: (colour: string) => void;
 }) {
   const [open, setOpen] = useState(false),
@@ -37,7 +41,7 @@ export function ProjectColourPicker({
       onClick={() => pick(colour)}
     />
   );
-  const letter = [...name.trim()][0] || '가';
+  const carried = picture ? <Picture name={picture} /> : [...name.trim()][0] || '가';
   return (
     <>
       <div className="color-options" role="group" aria-label="프로젝트 색상">
@@ -61,8 +65,8 @@ export function ProjectColourPicker({
           look={
             // As the day draws it: focused, and still only planned.
             <span className="color-look pc" style={pc(value)} aria-hidden="true">
-              <b className="full">{letter}</b>
-              <b>{letter}</b>
+              <b className="full">{carried}</b>
+              <b>{carried}</b>
             </span>
           }
         />

@@ -69,6 +69,7 @@ import type { Ctx } from './ctx';
 import { isMac, deviceName, keyLabel, settingsLabel } from './platform';
 import { Icon } from './icons';
 import { ProjectColourPicker } from './ProjectColour';
+import { Picture, PicturePicker, projectPicture } from './pictures';
 import { applyPoint } from './Point';
 import {
   clock,
@@ -1009,9 +1010,13 @@ export default function App() {
                     }
                   >
                     {phone ? (
-                      // The same letter the project's capsules carry on the day.
+                      // The same picture the project's capsules carry on the day.
                       <b className="more-tile pc" style={{ '--pc': p.color } as CSSProperties}>
-                        {[...p.name.trim()][0]}
+                        {projectPicture(p) ? (
+                          <Picture name={projectPicture(p)} size={18} />
+                        ) : (
+                          [...p.name.trim()][0]
+                        )}
                       </b>
                     ) : (
                       <i className="pc" style={{ '--pc': p.color } as CSSProperties} />
@@ -2182,15 +2187,18 @@ function ProjectDialog({
   const draft = useDraft(project ? `project:${project.id}` : 'project:new', {
     name: project?.name || '',
     color: project?.color || fresh,
+    // Its picture: chosen, none, or (as it starts) whichever its name calls for.
+    mark: project?.mark || '',
     // A saved make-up to start a new project from; '' for an empty one.
     template: '',
   });
-  const { name, color } = draft.value,
+  const { name, color, mark } = draft.value,
     template = templates.some((item) => item.id === draft.value.template)
       ? draft.value.template
       : '',
     setName = (value: string) => draft.set({ name: value }),
-    setColor = (value: string) => draft.set({ color: value });
+    setColor = (value: string) => draft.set({ color: value }),
+    setMark = (value: string) => draft.set({ mark: value });
   const [confirmDelete, setConfirmDelete] = useState(false);
   const leave = () => {
     if (draft.dirty) notify('쓰던 내용은 보관해 뒀어요. 다시 열면 이어서 쓸 수 있어요.');
@@ -2227,7 +2235,7 @@ function ProjectDialog({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void onSave({ name, color, mark: project?.mark || '', template }).then((saved) => saved && draft.clear());
+            void onSave({ name, color, mark, template }).then((saved) => saved && draft.clear());
           }}
         >
           {draft.restored && <DraftNote reset={draft.reset} />}
@@ -2244,7 +2252,16 @@ function ProjectDialog({
           </label>
           <div className="field">
             <span>프로젝트 색상</span>
-            <ProjectColourPicker value={color} name={name} onChange={setColor} />
+            <ProjectColourPicker
+              value={color}
+              name={name}
+              picture={projectPicture({ name, mark })}
+              onChange={setColor}
+            />
+          </div>
+          <div className="field">
+            <span>그림</span>
+            <PicturePicker mark={mark} name={name} color={color} onChange={setMark} />
           </div>
           {!project && templates.length > 0 && (
             <div className={phone ? 'field-rows' : undefined}>

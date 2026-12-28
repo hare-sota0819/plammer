@@ -74,14 +74,30 @@ test('create project/task, time a session, sync widget, persist after restart', 
   await colour('초록').click();
   await expect(colour('초록')).toHaveAttribute('aria-pressed', 'true');
   await expect(colour('파랑')).toHaveAttribute('aria-pressed', 'false');
+  // Its picture follows the name until one is chosen, and can be chosen away.
+  const picture = (name) => page.getByRole('button', { name: `그림 ${name}`, exact: true }),
+    pictureRow = page.getByRole('button', { name: /^그림 고르기/ });
+  await page.getByLabel('프로젝트 이름').fill('밤식빵');
+  await expect(pictureRow).toHaveText(/^빵/);
+  await pictureRow.click();
+  await expect(picture('자동')).toHaveAttribute('aria-pressed', 'true');
+  await picture('없음').click();
+  await expect(pictureRow).toHaveText('없음');
+  await picture('없음').press('ArrowRight');
+  await expect(picture('수학')).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(picture('코딩')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(pictureRow).toHaveText('코딩');
   await page.getByLabel('프로젝트 이름').fill('Desktop test');
   await page.getByRole('button', { name: '저장', exact: true }).click();
   expect(
     await page.evaluate(async () => {
       const s = await window.focusdesk.command('snapshot');
-      return s.projects.find((p) => p.name === 'Desktop test').color;
+      const { color, mark } = s.projects.find((p) => p.name === 'Desktop test');
+      return [color, mark];
     }),
-  ).toBe('#2d9c75');
+  ).toEqual(['#2d9c75', 'pic:code']);
   // Any other colour: from the field and the strip of hues behind the +, or by its code. It stays
   // in the row beside the six.
   const saved = () =>
