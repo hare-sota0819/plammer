@@ -25,9 +25,20 @@ function links(dir, deep, level = 0) {
     return /\.lnk$/i.test(entry.name) ? [file] : [];
   });
 }
+/**
+ * A file's one full path. Windows can write the same folder in two ways (C:\\Users\\RUNNER~1 for
+ * C:\\Users\\runneradmin), and a shortcut may hold either. The file itself may be gone by now, so
+ * it is its folder that is looked up.
+ */
+function full(file) {
+  try {
+    return path.join(fs.realpathSync.native(path.dirname(file)), path.basename(file));
+  } catch {
+    return path.resolve(file);
+  }
+}
 /** Windows takes no notice of case in a path. */
-const same = (a, b) =>
-  !!a && !!b && path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+const same = (a, b) => !!a && !!b && full(a).toLowerCase() === full(b).toLowerCase();
 
 /**
  * Points every shortcut to this app's program under an earlier name at the program as it is now.

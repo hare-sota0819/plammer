@@ -3486,12 +3486,13 @@ test('a pinned icon made under the earlier name opens the app under the new one'
   const link = await app.evaluate(
     ({ shell }, { file, module, root, pinned, program, old, id }) => {
       const { repoint } = process.getBuiltinModule('node:module').createRequire(file)(module);
-      shell.writeShortcutLink(pinned, 'create', {
+      const made = shell.writeShortcutLink(pinned, 'create', {
         target: old,
         icon: old,
         iconIndex: 0,
         appUserModelId: id,
       });
+      const first = shell.readShortcutLink(pinned).target;
       const changed = repoint({
         shell,
         program,
@@ -3499,7 +3500,7 @@ test('a pinned icon made under the earlier name opens the app under the new one'
         appData: root,
         desktop: root,
       });
-      return { changed, ...shell.readShortcutLink(pinned) };
+      return { made, first, changed, ...shell.readShortcutLink(pinned) };
     },
     {
       file: path.resolve('package.json'),
@@ -3511,9 +3512,11 @@ test('a pinned icon made under the earlier name opens the app under the new one'
       id: brand.id,
     },
   );
-  expect(link.changed).toHaveLength(1);
-  expect(link.target.toLowerCase()).toBe(program.toLowerCase());
-  expect(link.icon.toLowerCase()).toBe(program.toLowerCase());
+  expect(link.made).toBe(true);
+  expect(link.changed, `the shortcut said ${link.first}`).toHaveLength(1);
+  const real = fs.realpathSync.native(program).toLowerCase();
+  expect(fs.realpathSync.native(link.target).toLowerCase()).toBe(real);
+  expect(fs.realpathSync.native(link.icon).toLowerCase()).toBe(real);
   // Windows keeps an icon together with the app's window by this.
   expect(link.appUserModelId).toBe(brand.id);
 });

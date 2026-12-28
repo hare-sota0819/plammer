@@ -83,6 +83,17 @@ test('shortcuts to the program under its earlier name are pointed at the new one
   assert.deepEqual(run(), []);
 });
 
+test('a folder that has another way of writing it is still the same folder', () => {
+  const f = fixture();
+  fs.mkdirSync(path.dirname(f.program), { recursive: true });
+  // As C:\\Users\\RUNNER~1 and C:\\Users\\runneradmin are on Windows.
+  const other = path.join(path.dirname(path.dirname(f.program)), 'APP-WI~1');
+  fs.symlinkSync(path.dirname(f.program), other, 'junction');
+  const pinned = f.link(f.pinned, 'before.lnk', { target: path.join(other, 'before.exe') });
+  assert.deepEqual(repoint({ shell, ...f, earlier: ['before'] }), [pinned]);
+  assert.equal(shell.readShortcutLink(pinned).target, f.program);
+});
+
 test('with no earlier name, no such folders, or a shortcut that cannot be written, nothing breaks', () => {
   const f = fixture();
   assert.deepEqual(repoint({ shell, ...f, earlier: ['before'] }), []);
