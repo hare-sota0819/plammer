@@ -1,0 +1,372 @@
+/* The statistics: the sum, the period before it, the days as lines, and what the time went to. */
+.stats-view .page-side {
+  gap: 12px;
+}
+.stats-view .day-move {
+  margin: 0;
+}
+.stats-view .day-move button:disabled {
+  opacity: 0.3;
+}
+.stats-view .stats-lead {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  margin-top: 28px;
+}
+.stats-lead p {
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--text-2);
+}
+.stats-lead p b {
+  font-weight: 650;
+  color: var(--text);
+}
+.stats-lead strong {
+  display: block;
+  margin: 2px 0 4px;
+  font-size: 46px;
+  line-height: 54px;
+  font-weight: 750;
+  letter-spacing: -0.035em;
+  /* Its first figure lines up with the words above and below. */
+  font-variant-numeric: proportional-nums;
+  white-space: nowrap;
+}
+.stats-climb {
+  flex: 0 1 300px;
+  min-width: 160px;
+}
+.stats-climb p {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.stats-climb i {
+  width: 12px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--text);
+}
+.stats-climb i.then {
+  margin-left: 8px;
+  background: var(--rule-2);
+}
+.stats-rise {
+  display: block;
+  width: 100%;
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 3;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.stats-rise circle {
+  fill: var(--point);
+  stroke-width: 2.5;
+}
+.stats-rise .then {
+  stroke: var(--rule-2);
+  stroke-width: 2.5;
+}
+.stats-rise circle.then {
+  fill: var(--rule-2);
+  stroke: none;
+}
+
+/* ---- The days as lines ---- */
+.stats-days {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+}
+.stats-hours {
+  position: relative;
+  height: var(--h);
+}
+.stats-hours time {
+  position: absolute;
+  left: 0;
+  margin-top: -8px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-3);
+}
+/* The hours run on behind the days, as far as the last of them. */
+.stats-hours time::after {
+  content: '';
+  position: absolute;
+  left: 40px;
+  top: 8px;
+  width: calc(100cqw - 40px);
+  border-top: 1px solid var(--rule);
+}
+.stats-days {
+  container-type: inline-size;
+}
+.stats-lines {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+.stats-lines button,
+.stats-lines button:hover:not(:disabled) {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  padding: 0;
+  border-radius: 8px;
+  background: none;
+}
+.stats-lines button:hover::before {
+  content: '';
+  position: absolute;
+  inset: -6px 2px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+.stats-lines .line {
+  position: relative;
+  display: block;
+  width: 30px;
+  height: var(--h);
+}
+.stats-lines .line::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: var(--rule);
+}
+.stats-lines .line i {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  border-radius: 13px;
+  background: var(--c);
+  transition: opacity 0.18s;
+}
+.stats-lines .line i.dim {
+  opacity: 0.18;
+}
+.stats-lines .name {
+  height: 18px;
+  margin-top: 10px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.stats-lines .today .name {
+  padding: 0 7px;
+  border-radius: 9px;
+  background: var(--point);
+  color: var(--point-ink);
+  font-weight: 650;
+}
+.stats-lines b {
+  height: 20px;
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 650;
+}
+.stats-lines .met b {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--point);
+  color: var(--point-ink);
+}
+.many .line {
+  width: min(12px, 62%);
+}
+.many .line::before {
+  width: 2px;
+  margin-left: -1px;
+  background: var(--rule);
+}
+.many .line i {
+  border-radius: 6px;
+}
+.most .line {
+  width: min(7px, 78%);
+}
+.most .line::before {
+  width: 1px;
+  margin-left: -0.5px;
+}
+/* How much each day came to, under when it was. */
+.stats-lines .sum {
+  display: flex;
+  align-items: flex-end;
+  width: min(12px, 62%);
+  height: 40px;
+  margin-top: 14px;
+}
+.most .stats-lines .sum {
+  width: min(7px, 78%);
+}
+.stats-lines .sum u {
+  width: 100%;
+  border-radius: 3px 3px 0 0;
+  background: color-mix(in oklab, var(--text) 30%, var(--main));
+}
+.stats-lines .met .sum u {
+  background: var(--text);
+}
+.many .stats-lines button:hover::before {
+  inset: -6px 0;
+  border-radius: 5px;
+}
+
+/* ---- What the time went to ---- */
+.stats-view .stats-shares {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr) auto;
+  gap: 0 32px;
+  align-items: center;
+}
+.stats-shares h2 {
+  grid-column: 1 / 3;
+}
+.stats-shares .segmented {
+  justify-self: end;
+  margin-bottom: 16px;
+}
+.stats-shares .segmented > button {
+  height: 28px;
+  font-size: 13px;
+}
+/* The day's capsule grown large, filled from its floor by the period. */
+.stats-tank {
+  position: relative;
+  height: 220px;
+  overflow: hidden;
+  border-radius: 52px;
+  background: var(--sel);
+}
+.stats-rows {
+  grid-column: 2 / 4;
+  align-self: center;
+}
+.stats-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  border-bottom: 1px solid var(--rule);
+}
+.stats-row:last-child {
+  border-bottom: 0;
+}
+.stats-row > i {
+  flex: none;
+  width: 8px;
+  height: 20px;
+  border-radius: 4px;
+  background: var(--c);
+}
+.stats-row > i.none {
+  display: none;
+}
+.stats-row > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stats-row b {
+  flex: none;
+  font-weight: 600;
+}
+.stats-row em {
+  flex: none;
+  width: 40px;
+  font-style: normal;
+  text-align: right;
+  color: var(--text-2);
+}
+.stats-rest {
+  padding-top: 10px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+/* ---- In numbers ---- */
+.stats-view .stats-board {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 28px 24px;
+}
+.stats-board > div {
+  min-width: 0;
+  padding-top: 8px;
+  border-top: 1.5px solid var(--text);
+}
+.stats-board span,
+.stats-board small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--text-2);
+}
+.stats-board strong {
+  display: block;
+  font-size: 28px;
+  line-height: 38px;
+  font-weight: 720;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+
+@media (max-width: 1220px) {
+  .stats-lead strong {
+    font-size: 38px;
+    line-height: 46px;
+  }
+  .stats-board strong {
+    font-size: 24px;
+    line-height: 34px;
+  }
+}
+@media (max-width: 719px) {
+  .stats-climb {
+    display: none;
+  }
+  .stats-lines .line {
+    width: 16px;
+  }
+  .many .line {
+    width: min(9px, 72%);
+  }
+  .stats-lines b {
+    font-size: 12px;
+  }
+  .stats-view .stats-shares {
+    grid-template-columns: 64px minmax(0, 1fr) auto;
+    gap: 0 18px;
+  }
+  .stats-tank {
+    height: 180px;
+    border-radius: 32px;
+  }
+  .stats-view .stats-board {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

@@ -358,6 +358,64 @@ form > .form-hint:first-child,
 .modal[data-size='form'] .field + .form-hint {
   margin-bottom: 10px;
 }
+/* How long something is: numbers typed before their units, after a list of the usual ones. */
+.length-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  color: var(--text);
+}
+.field .length-field select {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.field .length-field input {
+  flex: none;
+  width: 52px;
+  padding: 0 8px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.length-field span {
+  flex: none;
+  font-size: 14px;
+  font-weight: 400;
+}
+.phone .modal .field .length-field input {
+  width: 64px;
+  text-align: center;
+}
+.phone .modal .field-rows .length-field input {
+  background: var(--main);
+}
+.phone .length-field span {
+  font-size: 16px;
+}
+/* Where a record that says only its length will be put. */
+.slot-note {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text-2);
+}
+/* What a form is about, when that is not for it to change. */
+.form-subject {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 14px;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.form-subject small {
+  flex: none;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-2);
+}
 /* What the times above add up to. */
 .manual-session-duration strong {
   height: 36px;

@@ -329,14 +329,6 @@ html[data-platform='web'] .welcome-step .welcome-bar {
     var(--point-body);
   vertical-align: -2px;
 }
-/* Statistics: the newest bar is today's (or this week's). */
-.stats-bars > div:last-child > span {
-  justify-self: center;
-  padding: 0 4px;
-  border-radius: 4px;
-  background: var(--point);
-  color: var(--point-ink);
-}
 
 /* ---- The timer: one mark at a time. Before it starts and while it waits, the button to press
    is the mark; while it runs, the mark is the time itself, and the button steps back. ---- */

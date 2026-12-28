@@ -1,6 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { eventOf, calendarOf, SCOPES } = require('../electron/google.cjs');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { GoogleCalendar, eventOf, calendarOf, SCOPES } = require('../electron/google.cjs');
+const { Store } = require('../electron/store.cjs');
 
 const calendar = { id: 'me@example.com', title: '내 캘린더' };
 
@@ -81,4 +85,55 @@ test('the app asks Google for the calendar list and for events, nothing broader'
     'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
     'https://www.googleapis.com/auth/calendar.events',
   ]);
+});
+
+test('a plan follows its event when that is moved in Google, and only then', async (t) => {
+  const store = new Store(':memory:'),
+    userData = fs.mkdtempSync(path.join(os.tmpdir(), 'archive-google-'));
+  t.after(() => {
+    store.close();
+    fs.rmSync(userData, { recursive: true, force: true });
+  });
+  const google = new GoogleCalendar(store, { userData, appPath: userData, testing: true });
+  const project = store.addProject({ name: 'Test' }),
+    task = store.addTask({ projectId: project.id, title: 'Task' });
+  const hour = 3600000,
+    at = Date.parse('2026-12-02T01:00:00Z');
+  google.api = async () => ({ id: 'ev-1' });
+  const made = store.addPlan({ taskId: task.id, startAt: at, endAt: at + hour }),
+    plan = store.linkPlan(made.id, await google.addPlan(made, task));
+  const event = (start, end, more = {}) => ({
+      id: 'google:me@example.com:ev-1',
+      planId: plan.id,
+      start,
+      end,
+      allDay: false,
+      ...more,
+    }),
+    times = () => {
+      const { startAt, endAt } = store.plan(plan.id);
+      return [startAt, endAt];
+    };
+  google.followPlans([event(at, at + hour)]);
+  assert.deepEqual(times(), [at, at + hour]);
+  // Moved in Google before the app looked for the first time.
+  google.followPlans([event(at + hour, at + 3 * hour)]);
+  assert.deepEqual(times(), [at + hour, at + 3 * hour]);
+  // Moved here while Google was out of reach: the event is the one behind.
+  store.movePlan(plan.id, { startAt: at + 5 * hour, endAt: at + 6 * hour });
+  google.followPlans([event(at + hour, at + 3 * hour)]);
+  google.followPlans([]);
+  google.followPlans([event(at + hour, at + 3 * hour)]);
+  assert.deepEqual(times(), [at + 5 * hour, at + 6 * hour]);
+  // Another event with the plan's mark (a copy, or the one before), a whole day, and a length no
+  // plan can have.
+  google.followPlans([event(at, at + hour, { id: 'google:me@example.com:ev-0' })]);
+  google.followPlans([event(at, at + 24 * hour, { allDay: true })]);
+  google.followPlans([event(at, at + 60000)]);
+  assert.deepEqual(times(), [at + 5 * hour, at + 6 * hour]);
+  google.followPlans([event(at + 7 * hour, at + 8 * hour)]);
+  assert.deepEqual(times(), [at + 7 * hour, at + 8 * hour]);
+  store.deletePlan(plan.id);
+  google.followPlans([event(at, at + hour)]);
+  assert.deepEqual(store.getSetting('googlePlanTimes'), {});
 });

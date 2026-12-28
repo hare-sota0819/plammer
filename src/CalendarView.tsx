@@ -3,11 +3,34 @@ import type { CalendarEvent, Plan, Task } from './types';
 import type { Ctx } from './ctx';
 import { isMac } from './platform';
 import ViewHead from './ViewHead';
-import { dayKey, fromDay, hm, recordDay, secondsInDay, segments, timeOf } from './utils';
+import Layers from './Layers';
+import { goalProgress } from './statistics';
+import {
+  completionDay,
+  dayKey,
+  dayRange,
+  fromDay,
+  hm,
+  recordDay,
+  secondsInDay,
+  segments,
+  span,
+  timeOf,
+} from './utils';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 // Lines a day shows before the rest fold into "+N".
 const LINES = 3;
+
+// The height a day's water is drawn at; it stretches to the cell's own.
+const WELL = 100,
+  // How far up the fullest day of the month comes, and the least a day with a record shows.
+  BRIM = 0.8,
+  FLOOR = 0.07,
+  // Below this the time is written above the surface: across it, neither reads.
+  SHALLOW = 0.24,
+  // A month whose fullest day is short is not drawn as if it were full.
+  FULL = 2 * 3600;
 
 // Things that belong to no project (calendar events, the goal) are marked in grey.
 const pc = (color = '#8a8a88') => ({ '--pc': color }) as CSSProperties;
@@ -37,16 +60,21 @@ const shiftDay = (key: string, by: number) => {
 
 /**
  * The month at a glance, for planning: each day's deadlines, time plans, calendar events and
- * the goal, under the focus time recorded that day. A day opens its timeline.
+ * the goal. The time recorded that day stands in its cell as water, from the floor up.
  */
 export default function CalendarView({
   ctx,
   tools,
   openDay,
+  search = '',
+  matches = () => true,
 }: {
   ctx: Ctx;
   tools: ReactNode;
   openDay: (day: string) => void;
+  /** What is typed into the search box, and whether a task answers to it. */
+  search?: string;
+  matches?: (task: Task) => boolean;
 }) {
   const { data, day, today, now } = ctx;
   const [month, setMonth] = useState(monthOf(day));
@@ -59,7 +87,9 @@ export default function CalendarView({
 
   // What sits on each day. Archived work and archived projects stay off the calendar.
   const live = new Set(data.projects.filter((project) => !project.archived).map((p) => p.id));
-  const tasks = data.tasks.filter((task) => !task.archived && live.has(task.projectId));
+  const tasks = data.tasks.filter(
+    (task) => !task.archived && live.has(task.projectId) && matches(task),
+  );
   const googleOn = !!settings.googleEnabled && data.google.connected;
   const events: CalendarEvent[] = [
     ...(isMac && settings.appleEnabled ? data.apple.events : []),
@@ -69,19 +99,21 @@ export default function CalendarView({
           (event) => !event.planId || !data.plans.some((plan) => plan.id === event.planId),
         )
       : []),
-  ];
+  ].filter((event) => !search || event.title.toLowerCase().includes(search.trim().toLowerCase()));
   const goalEnd = settings.goalEndDate || settings.goalDate || '';
   const itemsOf = (key: string): Item[] => {
     const items: Item[] = [];
     if (settings.goalName && settings.goalDate && key >= settings.goalDate && key <= goalEnd)
       items.push({ id: 'goal', kind: 'goal', label: settings.goalName });
-    const { start: from, end: to } = {
-      start: fromDay(key).getTime(),
-      end: fromDay(shiftDay(key, 1)).getTime(),
-    };
+    // An all-day event goes by the calendar's date; one with hours by the day as it is counted here.
+    const from = fromDay(key).getTime(),
+      to = fromDay(shiftDay(key, 1)).getTime(),
+      counted = dayRange(key);
     for (const event of events)
       if (
-        event.allDay ? event.start < to && event.end > from : dayKey(new Date(event.start)) === key
+        event.allDay
+          ? event.start < to && event.end > from
+          : event.start < counted.end && event.end > counted.start
       )
         items.push({
           id: event.id,
@@ -148,7 +180,35 @@ export default function CalendarView({
     days.map((key) => [key, [...spent.get(key)!.values()].reduce((sum, value) => sum + value, 0)]),
   );
   const inMonth = days.filter((key) => monthOf(key) === month);
-  const most = Math.max(1, ...days.map((key) => focus.get(key) || 0));
+  // How full a day is drawn: against the month's longest day, or the daily goal where one is set.
+  const goalSeconds = settings.dailyGoalType === 'time' ? settings.dailyGoalTarget * 60 : 0,
+    most = Math.max(FULL, goalSeconds, ...inMonth.map((key) => focus.get(key) || 0));
+  const amount = (seconds: number) => (seconds < 60 ? '1분 미만' : hm(seconds));
+  /** Whether the day met its goal, whatever the goal counts. */
+  const met = (key: string) => {
+    const { start: from, end: to } = dayRange(key);
+    return !!goalProgress(settings, {
+      seconds: focus.get(key) || 0,
+      sessions: data.sessions.filter((s) => s.startedAt >= from && s.startedAt < to).length,
+      tasksCompleted: data.tasks.filter((task) => completionDay(task) === key).length,
+    })?.reached;
+  };
+  /** What a day's time went to, task by task. */
+  const spentOn = (key: string) => {
+    const sums = new Map<string, number>();
+    for (const session of [...data.sessions, running]) {
+      const seconds = secondsInDay(session, key);
+      if (seconds) sums.set(session.taskId || '', (sums.get(session.taskId || '') || 0) + seconds);
+    }
+    return [...sums]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6)
+      .map(
+        ([id, seconds]) =>
+          `${data.tasks.find((task) => task.id === id)?.title || '보관한 업무'} ${span(seconds)}`,
+      )
+      .join('\n');
+  };
   const monthFocus = inMonth.reduce((sum, key) => sum + (focus.get(key) || 0), 0),
     monthDue = tasks.filter(
       (task) => task.dueDate && monthOf(task.dueDate) === month && !task.completed,
@@ -200,6 +260,8 @@ export default function CalendarView({
         tools={tools}
       >
         <p className="month-legend" aria-hidden="true">
+          <i className="month-mark well" />
+          집중한 시간{monthFocus > 0 && `(가장 높으면 ${hm(most)})`}
           <i className="month-mark due" />
           마감
           <i className="month-mark plan" />
@@ -222,35 +284,52 @@ export default function CalendarView({
               const date = fromDay(key),
                 items = itemsOf(key),
                 seconds = focus.get(key) || 0,
+                reached = seconds > 0 && met(key),
+                level = Math.max(FLOOR, Math.min(1, seconds / most) * BRIM),
                 shown = items.slice(0, items.length > LINES ? LINES - 1 : LINES);
               return (
                 <div
                   key={key}
                   role="gridcell"
-                  className={`month-day${monthOf(key) === month ? '' : ' other'}${key === today ? ' today' : ''}${key === day ? ' picked' : ''}`}
+                  className={`month-day${monthOf(key) === month ? '' : ' other'}${key === today ? ' today' : ''}${key === day ? ' picked' : ''}${seconds ? ' wet' : ''}`}
                   data-day={key}
                 >
                   <button
                     className="month-date"
-                    aria-label={`${date.getMonth() + 1}월 ${date.getDate()}일 ${WEEKDAYS[date.getDay()]}요일${seconds ? `, 집중 ${hm(seconds)}` : ''}${items.length ? `, ${items.length}개` : ''} · 타임라인 열기`}
+                    aria-label={`${date.getMonth() + 1}월 ${date.getDate()}일 ${WEEKDAYS[date.getDay()]}요일${seconds ? `, 집중 ${amount(seconds)}${reached ? ', 목표 채움' : ''}` : ''}${items.length ? `, ${items.length}개` : ''} · 타임라인 열기`}
                     title="이날 타임라인 열기"
                     onClick={() => openDay(key)}
                   >
                     <b>{date.getDate()}</b>
-                    {seconds > 0 && <span className="month-focus">{hm(seconds)}</span>}
                   </button>
-                  <span className="month-bars" aria-hidden="true">
-                    {data.projects.map((project) => {
-                      const part = spent.get(key)!.get(project.id);
-                      return part ? (
-                        <i
-                          key={project.id}
-                          className="pc"
-                          style={{ ...pc(project.color), width: `${(part / most) * 100}%` }}
-                        />
-                      ) : null;
-                    })}
-                  </span>
+                  {seconds > 0 && (
+                    <button
+                      className={`month-well${key === today && ctx.current?.status === 'running' ? ' stirs' : ''}`}
+                      tabIndex={-1}
+                      aria-hidden="true"
+                      title={spentOn(key)}
+                      onClick={() => openDay(key)}
+                    >
+                      <Layers
+                        height={WELL}
+                        share={level}
+                        layers={data.projects.flatMap((project) => {
+                          const part = spent.get(key)!.get(project.id);
+                          return part
+                            ? [{ id: project.id, color: project.color, seconds: part }]
+                            : [];
+                        })}
+                      />
+                      <span
+                        className={`month-focus${reached ? ' met' : ''}`}
+                        style={
+                          level < SHALLOW ? { bottom: `calc(${level * 100}% + 4px)` } : undefined
+                        }
+                      >
+                        {amount(seconds)}
+                      </span>
+                    </button>
+                  )}
                   <ul className="month-items">
                     {shown.map((item) => (
                       <li key={item.id}>

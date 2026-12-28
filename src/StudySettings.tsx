@@ -508,7 +508,7 @@ export default function StudySettings({
       <Section page="desktop" title="데스크톱">
         <Toggle
           label="데스크톱 알림"
-          hint="집중 완료 · 오늘 마감 · 지난 마감"
+          hint="집중과 휴식이 끝날 때, 계획한 시간, 마감을 알려요."
           checked={settings.notifications}
           onChange={(value) =>
             void api

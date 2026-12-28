@@ -12,7 +12,10 @@ import {
   dayRange,
   duration,
   fromDay,
+  notStarted,
   periodText,
+  shortDay,
+  span,
   timeOf,
 } from './utils';
 
@@ -123,6 +126,13 @@ export function TaskPanel({
       <div className="side-row">
         <span>{lead(<Clock size={20} />)}이 업무 누적</span>
         <b className="num">{duration(ctx.taskSeconds(task.id))}</b>
+        <button
+          aria-label="이 업무에 기록 추가"
+          title="타이머 없이 한 시간을 적어요"
+          onClick={() => ctx.open({ type: 'addSession', taskId: task.id })}
+        >
+          기록 추가
+        </button>
       </div>
       {isMac ? (
         <div className="side-row">
@@ -178,6 +188,7 @@ export function TaskPanel({
   );
 }
 
+const amount = (seconds: number) => (seconds < 60 ? duration(seconds) : span(seconds));
 /** "마감 내일", "마감 12월 30일": near and missed deadlines stand out. */
 function due(date: string, today: string): ReactNode {
   const left = daysBetween(today, date);
@@ -192,14 +203,19 @@ function due(date: string, today: string): ReactNode {
   );
 }
 
-/** Unfinished work with no time set on the day being looked at, the nearest deadline first. */
+/**
+ * Unfinished work with no time set on the day being looked at, the nearest deadline first and what
+ * is not to be started yet at the end. A day gone by says first what was done on it.
+ */
 export function Unscheduled({
   ctx,
   tasks,
+  matches,
   newTask,
 }: {
   ctx: Ctx;
   tasks: Task[];
+  matches: (task: Task) => boolean;
   newTask: () => void;
 }) {
   const range = dayRange(ctx.day),
@@ -209,50 +225,94 @@ export function Unscheduled({
       .filter((plan) => plan.endAt > range.start && plan.startAt < range.end)
       .map((plan) => plan.taskId),
   );
-  const list = tasks.filter((task) => !planned.has(task.id)).sort(compareDue);
+  // On a day ahead, work that starts by then can be given a time.
+  const from = ctx.day > calendarDay ? ctx.day : calendarDay,
+    waiting = (task: Task) => notStarted(task, from);
+  const list = tasks
+      .filter((task) => !planned.has(task.id))
+      .sort((a, b) => Number(waiting(a)) - Number(waiting(b)) || compareDue(a, b)),
+    count = list.filter((task) => !waiting(task)).length;
+  const worked =
+    ctx.day < ctx.today
+      ? ctx.data.tasks
+          .filter((task) => ctx.dayTaskSeconds(task.id) >= 1 && matches(task))
+          .sort((a, b) => ctx.dayTaskSeconds(b.id) - ctx.dayTaskSeconds(a.id))
+      : [];
   return (
-    <section className="unscheduled" aria-label="시간을 안 정한 업무">
-      <h2>
-        시간을 안 정한 업무<em className="num">{list.length}</em>
-      </h2>
-      {list.length > 0 && (
-        <p className="side-hint">
-          ＋를 누르면 {ctx.day === ctx.today ? '오늘' : '이날'} 시간표에 넣을 수 있어요
-        </p>
+    <>
+      {worked.length > 0 && (
+        <section className="unscheduled day-worked" aria-label="이날 한 일">
+          <h2>
+            이날 한 일<em className="num">{worked.length}</em>
+          </h2>
+          <ul>
+            {worked.map((task) => (
+              <li
+                key={task.id}
+                className={`pc${ctx.selectedId === task.id ? ' selected' : ''}`}
+                style={pc(ctx.project(task)?.color)}
+              >
+                <i />
+                <button className="un-open" title={task.title} onClick={() => ctx.selectTask(task)}>
+                  <b>{task.title}</b>
+                  <span>
+                    {ctx.projectName(task)}
+                    {task.completed && ' · 완료'}
+                  </span>
+                </button>
+                <b className="un-time num">{amount(ctx.dayTaskSeconds(task.id))}</b>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
-      <button className="new-task" onClick={newTask}>
-        새 업무 추가<span aria-hidden="true">＋</span>
-      </button>
-      <ul>
-        {list.map((task) => (
-          <li
-            key={task.id}
-            className={`pc${ctx.selectedId === task.id ? ' selected' : ''}`}
-            style={pc(ctx.project(task)?.color)}
-          >
-            <i />
-            <button className="un-open" title={task.title} onClick={() => ctx.selectTask(task)}>
-              <b>{task.title}</b>
-              <span>
-                {ctx.projectName(task)}
-                {task.dueDate && <> · {due(task.dueDate, calendarDay)}</>}
-              </span>
-            </button>
-            <button
-              className="un-add"
-              aria-label={`${task.title} 시간 정하기`}
-              title="시간 정하기"
-              onClick={() =>
-                ctx.open(isMac ? { type: 'schedule', task } : { type: 'plan', taskId: task.id })
-              }
+      <section className="unscheduled" aria-label="시간을 안 정한 업무">
+        <h2>
+          시간을 안 정한 업무<em className="num">{count}</em>
+        </h2>
+        {count > 0 && (
+          <p className="side-hint">
+            ＋를 누르면 {ctx.day === ctx.today ? '오늘' : '이날'} 시간표에 넣을 수 있어요
+          </p>
+        )}
+        <button className="new-task" onClick={newTask}>
+          새 업무 추가<span aria-hidden="true">＋</span>
+        </button>
+        <ul>
+          {list.map((task) => (
+            <li
+              key={task.id}
+              className={`pc${ctx.selectedId === task.id ? ' selected' : ''}`}
+              style={pc(ctx.project(task)?.color)}
             >
-              <svg viewBox="0 0 12 12" aria-hidden="true">
-                <path d="M6 1v10M1 6h10" />
-              </svg>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
+              <i />
+              <button className="un-open" title={task.title} onClick={() => ctx.selectTask(task)}>
+                <b>{task.title}</b>
+                <span>
+                  {ctx.projectName(task)}
+                  {waiting(task) ? (
+                    <> · {shortDay(task.startDate)}부터</>
+                  ) : (
+                    task.dueDate && <> · {due(task.dueDate, calendarDay)}</>
+                  )}
+                </span>
+              </button>
+              <button
+                className="un-add"
+                aria-label={`${task.title} 시간 정하기`}
+                title="시간 정하기"
+                onClick={() =>
+                  ctx.open(isMac ? { type: 'schedule', task } : { type: 'plan', taskId: task.id })
+                }
+              >
+                <svg viewBox="0 0 12 12" aria-hidden="true">
+                  <path d="M6 1v10M1 6h10" />
+                </svg>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </>
   );
 }

@@ -133,11 +133,22 @@
 .queue-heading em {
   font-style: normal;
 }
-.queue-row > button.text-button {
+.queue-acts > button.text-button {
   flex: none;
   display: inline-flex;
   white-space: nowrap;
 }
-.queue-row > button.text-button:hover {
+.queue-acts > button.text-button:hover {
   color: var(--text);
+}
+
+/* ---- What was done on a day gone by ---- */
+.day-worked {
+  margin-bottom: 28px;
+}
+.day-worked .un-time {
+  flex: none;
+  margin-left: auto;
+  font-size: 14px;
+  font-weight: 600;
 }

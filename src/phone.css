@@ -94,7 +94,6 @@ html[data-platform='web']
   font-weight: 500;
   color: var(--text-3);
 }
-.phone-tabs svg,
 .phone-add svg,
 .bar-close svg {
   display: block;
@@ -109,25 +108,6 @@ html[data-platform='web']
 .phone-tabs [aria-current='page'] {
   font-weight: 650;
   color: var(--text);
-}
-.phone-tabs [aria-current='page'] svg {
-  stroke-width: 1.9;
-}
-.phone-tabs [aria-current='page'] .f {
-  fill: currentColor;
-}
-.phone-tabs [aria-current='page'] .k {
-  stroke: var(--main);
-  stroke-width: 2;
-}
-.phone-tabs .solid,
-.phone-tabs [aria-current='page'] .line {
-  display: none;
-}
-.phone-tabs [aria-current='page'] .solid {
-  display: inline;
-  fill: currentColor;
-  stroke: none;
 }
 .phone-tabs button:active svg {
   transform: scale(0.92);

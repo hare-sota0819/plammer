@@ -32,7 +32,8 @@ export function dayList(from: string, to: string) {
 }
 export function formatDuration(seconds: number) {
   const minutes = Math.floor(Math.max(0, seconds) / 60);
-  return minutes >= 60 ? `${Math.floor(minutes / 60)}시간 ${minutes % 60}분` : `${minutes}분`;
+  if (minutes < 60) return `${minutes}분`;
+  return `${Math.floor(minutes / 60)}시간${minutes % 60 ? ` ${minutes % 60}분` : ''}`;
 }
 
 export type Source = { sessions: Session[]; tasks: Task[]; projects: Project[]; plans?: Plan[] };
@@ -138,6 +139,15 @@ export function summarize(source: Source, from: string, to: string, startHour = 
   };
 }
 
+/** The recorded seconds that lie between two moments. */
+export function secondsBetween(sessions: Session[], start: number, end: number) {
+  let sum = 0;
+  for (const session of sessions)
+    for (const segment of session.segments)
+      sum += Math.max(0, Math.min(segment.end, end) - Math.max(segment.start, start)) / 1000;
+  return sum;
+}
+
 /** Every study day that has at least one recorded second. */
 export function activeDays(sessions: Session[], startHour = 0) {
   const days = new Set<string>();
@@ -169,6 +179,12 @@ export type GoalProgress = {
   reached: boolean;
   text: string;
 };
+/** "3시간", "1시간 30분", "8세션", "4개": the goal, or its minimum, said by itself. */
+export function goalAmount(type: GoalProgress['type'], amount: number) {
+  return type === 'time'
+    ? formatDuration(amount * 60).replace(/ 0분$/, '')
+    : `${amount}${type === 'sessions' ? '세션' : '개'}`;
+}
 /** Progress toward the daily goal. Time goals are counted in minutes. */
 export function goalProgress(
   settings: Preferences,
@@ -363,7 +379,9 @@ export function aiSummary(source: Source, settings: Preferences, now: number) {
       .slice(0, 300)
       .map((task) => ({
         title: task.title,
-        project: projects.get(task.projectId)?.name || '',
+        project: projects.get(task.projectId)?.isInbox
+          ? '미분류'
+          : projects.get(task.projectId)?.name || '',
         tags: task.tags,
         startDate: task.startDate || null,
         dueDate: task.dueDate || null,
@@ -470,4 +488,47 @@ export function exportFiles(source: Source, settings: Preferences, now: number) 
     { name: `${__APP_FILE__}-summary.md`, content: aiMarkdown(source, settings, now) },
     { name: `${__APP_FILE__}-export-README.md`, content: EXPORT_README },
   ];
+}
+
+/** Changes with anything the files above say, so that they are written again only when they differ. */
+export function exportSignature(source: Source, settings: Preferences) {
+  // FNV-1a. A clash would only leave the files as they are until the next change.
+  let hash = 0x811c9dc5;
+  const add = (...values: unknown[]) => {
+    const text = values.join('\u0001');
+    for (let at = 0; at < text.length; at++)
+      hash = Math.imul(hash ^ text.charCodeAt(at), 0x01000193);
+    hash = Math.imul(hash ^ 0x0a, 0x01000193);
+  };
+  add(
+    settings.dayStartHour,
+    settings.useMode,
+    settings.dailyGoalType,
+    settings.dailyGoalTarget,
+    settings.dailyGoalMin,
+  );
+  for (const s of source.sessions)
+    add(s.id, s.taskId, s.mode, s.startedAt, s.endedAt, s.seconds, s.stepId, s.stepTitle);
+  for (const t of source.tasks)
+    add(
+      t.id,
+      t.projectId,
+      t.title,
+      t.tags,
+      t.startDate,
+      t.dueDate,
+      t.completed,
+      t.archived,
+      t.priority,
+      t.postponed,
+      t.stuck,
+      t.reviewCount,
+      t.progressDone,
+      t.progressTotal,
+      t.progressUnit,
+      ...t.steps.map((step) => `${step.title}${step.done}`),
+    );
+  for (const project of source.projects) add(project.id, project.name, project.isInbox);
+  for (const plan of source.plans ?? []) add(plan.id, plan.taskId, plan.startAt, plan.endAt);
+  return `${source.sessions.length}.${source.tasks.length}.${(hash >>> 0).toString(36)}`;
 }

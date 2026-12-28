@@ -116,6 +116,8 @@ else {
         safeStorage,
         testing,
         onChange: () => broadcast(),
+        // Through the extras, so that a plan moved in Google is announced at its new time.
+        movePlan: (id, times) => extras.movePlan(id, times),
         // Tests have no browser: they follow Google's redirect back to the app themselves.
         open: (url) =>
           testing && process.env.ARCHIVE_GOOGLE_BASE
@@ -935,7 +937,7 @@ function text(value, max = 500) {
 function taskInput(p) {
   if (!p || typeof p !== 'object') throw new Error('업무 정보를 확인해 주세요.');
   const title = text(p.title);
-  if (!store.projects().some((x) => x.id === p.projectId && !x.archived))
+  if (p.projectId !== 'inbox' && !store.projects().some((x) => x.id === p.projectId && !x.archived))
     throw new Error('프로젝트를 선택해 주세요.');
   const date = p.dueDate || '',
     start = p.startDate || '';
@@ -952,7 +954,7 @@ function taskInput(p) {
     throw new Error('메모와 태그를 확인해 주세요.');
   return {
     title,
-    projectId: p.projectId,
+    projectId: store.projectId(p.projectId),
     notes: p.notes,
     tags: [...new Set(p.tags.map((x) => x.trim()).filter(Boolean))],
     dueDate: date,
@@ -1041,7 +1043,8 @@ function setupIPC() {
           break;
         case 'widget:menu': {
           if (!widget || widget.isDestroyed()) break;
-          const active = timer.snapshot();
+          const active = timer.snapshot(),
+            resting = active ? {} : extras.snapshot();
           popupWidgetMenu([
             { label: '메인 앱 열기', click: showMain },
             { type: 'separator' },
@@ -1056,6 +1059,29 @@ function setupIPC() {
               enabled: active?.mode === 'pomo' && active.targetSeconds + 300 <= 14400,
               click: () => timer.extend(5),
             },
+            // A break that is running or waiting: only then is there one to start or leave out.
+            ...(resting.pendingRest
+              ? [
+                  {
+                    label: `${resting.pendingRest.long ? '긴 휴식' : '휴식'} ${Math.round(resting.pendingRest.seconds / 60)}분 시작`,
+                    click: () => {
+                      extras.startBreak();
+                      broadcast();
+                    },
+                  },
+                ]
+              : []),
+            ...(resting.rest || resting.pendingRest
+              ? [
+                  {
+                    label: '휴식 건너뛰기',
+                    click: () => {
+                      extras.clearBreak();
+                      broadcast();
+                    },
+                  },
+                ]
+              : []),
             {
               label: '다음 업무 시작',
               enabled: !!extras.nextQueued(),
@@ -1096,7 +1122,10 @@ function setupIPC() {
           popupWidgetMenu(
             project
               ? [
-                  { label: `${menuText(project.name)} · ${widgetHint()}`, enabled: false },
+                  {
+                    label: `${menuText(project.isInbox ? '미분류' : project.name)} · ${widgetHint()}`,
+                    enabled: false,
+                  },
                   { type: 'separator' },
                   ...widgetTasks(project.id),
                 ]

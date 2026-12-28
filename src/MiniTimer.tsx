@@ -172,14 +172,19 @@ export default function MiniTimer({ data, now, error, command, clearError }: Pro
       ? '00:00'
       : display === 'hidden'
         ? '· · ·'
-        : clock(seconds);
+        : // Past its goal, how far past: the goal itself is known.
+          timer.overtimeFrom
+          ? `+${clock(Math.max(0, measured - timer.overtimeFrom))}`
+          : clock(seconds);
   const timingLabel = !timer
     ? '준비'
     : timer.status === 'paused'
       ? '일시정지'
       : timer.mode === 'pomo' && display !== 'elapsed'
         ? '남은 시간'
-        : '경과 시간';
+        : timer.overtimeFrom
+          ? '목표를 넘긴 시간'
+          : '경과 시간';
 
   return (
     <div

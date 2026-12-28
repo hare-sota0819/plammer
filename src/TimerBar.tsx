@@ -3,6 +3,8 @@ import type { Ctx } from './ctx';
 import { isWeb, usePhone, usePullDown } from './phone';
 import type { Task } from './types';
 import { SWITCH } from './TaskPicker';
+import Fill from './Fill';
+import Slip from './Slip';
 import { clock, countdownStep, elapsed, span, timeOf } from './utils';
 
 /**
@@ -45,7 +47,8 @@ export default function TimerBar({
   const phone = usePhone(),
     open = phone && sheet;
   const bar = useRef<HTMLElement>(null),
-    grip = useRef<HTMLButtonElement>(null);
+    grip = useRef<HTMLButtonElement>(null),
+    ink = useRef<HTMLDivElement>(null);
   usePullDown(grip, bar, () => setSheet(false), open);
   const task = current ? data.tasks.find((t) => t.id === current.taskId) : selected,
     rest = current ? null : data.rest,
@@ -76,11 +79,13 @@ export default function TimerBar({
   // Past an hour the numerals are two more, and the phone's large ones are set smaller for it.
   const long = digits.length > 5 && !hidden ? ' long' : '';
   // How far a countdown has come, and what it counts toward.
-  const done = `${countdown ? (1 - step.fraction) * 100 : 0}%`,
-    goal = rest
-      ? `${Math.round(rest.seconds / 60)}분 휴식`
-      : countdown
-        ? `${Math.round(target / 60)}분 집중${breakAfter}`
+  const past = current?.overtimeFrom ? `+ ${span(spent - current.overtimeFrom)}` : '';
+  const goal = rest
+    ? `${Math.round(rest.seconds / 60)}분 휴식`
+    : countdown
+      ? `${Math.round(target / 60)}분 집중${breakAfter}`
+      : current?.overtimeFrom
+        ? `목표 ${span(current.overtimeFrom)} ${past}`
         : '경과 시간';
   /** What is going on, and after it the detail a one-line bar can do without. */
   const status = (): [string, string?] => {
@@ -131,6 +136,7 @@ export default function TimerBar({
             <i />
           </button>
         )}
+        {!open && <Slip ctx={ctx} />}
         <div
           className="bar-task pc"
           style={{ '--pc': ctx.project(task)?.color || 'var(--bar-2)' } as React.CSSProperties}
@@ -192,7 +198,6 @@ export default function TimerBar({
               show, so the whole block is lit for as long as the session runs. */}
           <div
             className={`bar-time${rest ? ' rest' : running ? ' on' : current ? ' held' : ''}${countdown ? '' : ' free'}`}
-            style={{ '--done': done } as React.CSSProperties}
           >
             {countdown && (
               <div
@@ -204,16 +209,17 @@ export default function TimerBar({
                 aria-valuenow={(rest ? rest.seconds : target) - step.remaining}
                 data-remaining-seconds={step.remaining}
               >
-                <b style={{ width: done }} />
+                <Fill dir="right" level={1 - step.fraction} running={running || !!rest} ink={ink} />
               </div>
             )}
             <div className="bar-face">
               <strong className={`timer-digits num${long}`}>{digits}</strong>
               <small className="num">{goal}</small>
+              {past && <small className="bar-past num">{past}</small>}
             </div>
             {/* The same again in ink, seen only where the mark has reached. */}
             {running && countdown && (
-              <div className="bar-face bar-ink" aria-hidden="true">
+              <div className="bar-face bar-ink" aria-hidden="true" ref={ink}>
                 <strong className={`num${long}`}>{digits}</strong>
                 <small className="num">{goal}</small>
               </div>

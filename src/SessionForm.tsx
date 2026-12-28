@@ -1,16 +1,55 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { Clock, Flag, Folder, Hourglass, ListChecks, LoaderCircle } from 'lucide-react';
+import {
+  CalendarDays,
+  Clock,
+  Flag,
+  Folder,
+  Hourglass,
+  ListChecks,
+  LoaderCircle,
+  PenLine,
+} from 'lucide-react';
 import type { Session, Snapshot } from './types';
-import { dayKey, duration, errors, recordDay } from './utils';
+import {
+  dayKey,
+  duration,
+  errors,
+  inboxId,
+  projectTitle,
+  recordDay,
+  recordSlot,
+  segments,
+  span,
+  timeOf,
+} from './utils';
 import { usePhone } from './phone';
-import { ChoiceRow, DateTimeRow } from './PhoneField';
+import { HoursMinutes } from './LengthField';
+import { ChoiceRow, DateRow, DateTimeRow } from './PhoneField';
 
-type SessionInput = { taskId: string; startedAt: number; endedAt: number };
+/** A record as the form gives it: for a task there is, or for one to be made along with it. */
+export type SessionInput = {
+  taskId?: string;
+  newTask?: { title: string; projectId: string };
+  startedAt: number;
+  endedAt: number;
+};
+/** Stands for a task that is still to be named, among the tasks to choose from. */
+const NEW = 'new';
+// By its start and end, or only by how long it was: the way used last comes back.
+type Way = 'times' | 'length';
+const WAY_KEY = 'archive:record-way';
+const lastWay = (): Way => {
+  try {
+    return localStorage.getItem(WAY_KEY) === 'length' ? 'length' : 'times';
+  } catch {
+    return 'times';
+  }
+};
 function localDateTime(date: Date) {
   return `${dayKey(date)}T${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 }
 
-// With `session`, the form corrects that record's start and end instead of adding a new one.
+// With `session`, the form corrects that record's task, start and end instead of adding a new one.
 export default function SessionForm({
   data,
   day,
@@ -35,8 +74,24 @@ export default function SessionForm({
         data.projects.some((project) => project.id === task.projectId && !project.archived),
     ) ||
     data.tasks[0];
-  const [projectId, setProjectId] = useState(initialTask?.projectId || data.projects[0]?.id || '');
-  const [selectedTaskId, setSelectedTaskId] = useState(initialTask?.id || '');
+  // Work that is in no project has one of its own, made when something is first put in it.
+  const inbox = inboxId(data.projects),
+    projects = [
+      ...data.projects.map((project) => ({
+        id: project.id,
+        name: projectTitle(project),
+        color: project.color,
+        archived: project.archived,
+      })),
+      ...(inbox === 'inbox' && !session
+        ? [{ id: inbox, name: '미분류', color: '', archived: false }]
+        : []),
+    ];
+  const tasksOf = (id: string) => data.tasks.filter((task) => task.projectId === id);
+  const [projectId, setProjectId] = useState(initialTask?.projectId || inbox);
+  const [selectedTaskId, setSelectedTaskId] = useState(initialTask?.id || NEW);
+  const [title, setTitle] = useState('');
+  const [way, setWay] = useState<Way>(() => (session ? 'times' : lastWay()));
   const [initialEnd] = useState(() =>
     session
       ? new Date(session.endedAt)
@@ -49,36 +104,87 @@ export default function SessionForm({
   );
   const [start, setStart] = useState(initialStart);
   const [end, setEnd] = useState(() => localDateTime(initialEnd));
+  const today = recordDay(Date.now());
+  const [date, setDate] = useState(day > today ? today : day),
+    [length, setLength] = useState({ hours: '1', minutes: '' });
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const saving = useRef(false);
+  // The length alone finds its own place among the day's records.
+  const seconds = (Number(length.hours) || 0) * 3600 + (Number(length.minutes) || 0) * 60,
+    place =
+      way === 'length' && date && date <= today
+        ? recordSlot(
+            [
+              ...data.sessions.flatMap((item) => item.segments),
+              ...segments(data.timer, Date.now()),
+            ],
+            date,
+            Math.max(1, seconds) * 1000,
+            Date.now(),
+          )
+        : null;
   // The fields hold minutes; an untouched field keeps the record's exact second so it cannot drift into a neighbour.
   const startedAt =
-      session && start === initialStart ? session.startedAt : new Date(start).getTime(),
+      way === 'length'
+        ? (place?.slot?.start ?? NaN)
+        : session && start === initialStart
+          ? session.startedAt
+          : new Date(start).getTime(),
     endedAt =
-      session && end === localDateTime(initialEnd) ? session.endedAt : new Date(end).getTime();
+      way === 'length'
+        ? (place?.slot?.end ?? NaN)
+        : session && end === localDateTime(initialEnd)
+          ? session.endedAt
+          : new Date(end).getTime();
   const validDates =
     Number.isFinite(startedAt) &&
     Number.isFinite(endedAt) &&
     localDateTime(new Date(startedAt)) === start &&
     localDateTime(new Date(endedAt)) === end;
-  const validation = !validDates
-    ? '시작과 종료 일시를 입력해 주세요.'
-    : endedAt <= startedAt
-      ? '종료 일시는 시작보다 뒤여야 해요.'
-      : endedAt > Date.now()
-        ? '아직 지나지 않은 시간은 기록할 수 없어요.'
-        : '';
-  const hasTask = data.tasks.some(
-    (task) => task.id === selectedTaskId && task.projectId === projectId,
-  );
+  const lengthProblem = () => {
+    if (!date) return '날짜를 정해 주세요.';
+    if (date > today) return '아직 지나지 않은 날에는 기록할 수 없어요.';
+    if (!seconds) return '얼마나 했는지 적어 주세요.';
+    if (place?.slot) return '';
+    const room = Math.floor((place?.longest || 0) / 60000);
+    return room
+      ? `${date === today ? '오늘' : '이날'}은 비어 있는 시간이 모자라요. 한 번에 ${span(room * 60)}까지 넣을 수 있어요.`
+      : `${date === today ? '오늘' : '이날'}은 비어 있는 시간이 없어요.`;
+  };
+  const validation =
+    way === 'length'
+      ? lengthProblem()
+      : !validDates
+        ? '시작과 종료 일시를 입력해 주세요.'
+        : endedAt <= startedAt
+          ? '종료 일시는 시작보다 뒤여야 해요.'
+          : endedAt > Date.now()
+            ? '아직 지나지 않은 시간은 기록할 수 없어요.'
+            : '';
+  // A task can be named here when there is none to choose, or none that fits.
+  const canName =
+      !session && !projects.find((project) => project.id === projectId && project.archived),
+    naming = canName && selectedTaskId === NEW;
+  const hasTask = naming
+    ? !!title.trim()
+    : data.tasks.some((task) => task.id === selectedTaskId && task.projectId === projectId);
   function changeProject(id: string) {
     setProjectId(id);
-    const tasks = data.tasks.filter((task) => task.projectId === id);
+    const tasks = tasksOf(id);
     setSelectedTaskId(
-      (tasks.find((task) => !task.completed && !task.archived) || tasks[0])?.id || '',
+      (tasks.find((task) => !task.completed && !task.archived) || tasks[0])?.id || NEW,
     );
     setError('');
+  }
+  function changeWay(next: Way) {
+    setWay(next);
+    setError('');
+    try {
+      localStorage.setItem(WAY_KEY, next);
+    } catch {
+      /* the other way simply comes first next time */
+    }
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -87,7 +193,11 @@ export default function SessionForm({
     setBusy(true);
     setError('');
     try {
-      await onSave({ taskId: selectedTaskId, startedAt, endedAt });
+      await onSave({
+        ...(naming ? { newTask: { title: title.trim(), projectId } } : { taskId: selectedTaskId }),
+        startedAt,
+        endedAt,
+      });
     } catch (error) {
       setError(errors(error));
     } finally {
@@ -96,179 +206,304 @@ export default function SessionForm({
     }
   }
   const phone = usePhone();
-  const fields = phone ? (
-    <div className="field-rows">
-      <ChoiceRow
-        label="프로젝트"
-        title="프로젝트"
-        icon={<Folder size={20} />}
-        required
-        disabled={busy || !!session}
-        empty="프로젝트 없음"
-        value={projectId}
-        onChange={changeProject}
-        options={data.projects.map((project) => ({
-          value: project.id,
-          label: project.isInbox ? '미분류' : project.name,
-          color: project.color,
-          note: project.archived ? '보관됨' : '',
-        }))}
-      />
-      <ChoiceRow
-        label="업무"
-        title="업무"
-        icon={<ListChecks size={20} />}
-        required
-        disabled={busy || !!session || !data.tasks.some((task) => task.projectId === projectId)}
-        empty="업무 없음"
-        value={selectedTaskId}
-        onChange={(value) => {
-          setSelectedTaskId(value);
-          setError('');
-        }}
-        options={data.tasks
-          .filter((task) => task.projectId === projectId)
-          .map((task) => ({
-            value: task.id,
-            label: task.title,
-            note: task.archived ? '보관됨' : task.completed ? '완료' : '',
-          }))}
-      />
-      <DateTimeRow
-        label="시작"
-        title="시작 일시"
-        icon={<Clock size={20} />}
-        required
-        disabled={busy}
-        max={localDateTime(new Date())}
-        value={start}
-        onChange={(value) => {
-          setStart(value);
-          setError('');
-        }}
-      />
-      <DateTimeRow
-        label="종료"
-        title="종료 일시"
-        icon={<Flag size={20} />}
-        required
-        disabled={busy}
-        max={localDateTime(new Date())}
-        value={end}
-        onChange={(value) => {
-          setEnd(value);
-          setError('');
-        }}
-      />
-      <div className="field manual-session-duration" aria-live="polite">
-        <span>
+  // With nothing made yet there is nothing to choose between: only the name is asked for.
+  const bare = !data.projects.length;
+  const taskOptions = [
+    ...tasksOf(projectId).map((task) => ({
+      value: task.id,
+      label: task.title,
+      note: task.archived ? '보관됨' : task.completed ? '완료' : '',
+    })),
+    ...(canName ? [{ value: NEW, label: '새 업무 이름 적기', note: '' }] : []),
+  ];
+  const nameField = naming && (
+    <label className="field">
+      <span>
+        {phone && (
           <i className="field-row-icon" aria-hidden="true">
-            <Hourglass size={20} />
+            <PenLine size={20} />
           </i>
-          집중 시간
-        </span>
-        <strong>
-          {validDates && endedAt > startedAt ? duration((endedAt - startedAt) / 1000) : '—'}
-        </strong>
+        )}
+        업무 이름
+      </span>
+      <input
+        value={title}
+        maxLength={500}
+        required
+        disabled={busy}
+        placeholder="무엇을 했나요?"
+        onChange={(event) => {
+          setTitle(event.target.value);
+          setError('');
+        }}
+      />
+    </label>
+  );
+  const ways = !session && (
+    <div className="field">
+      <div className="segmented" role="group" aria-label="적는 방법">
+        <button type="button" aria-pressed={way === 'length'} onClick={() => changeWay('length')}>
+          길이로 적기
+        </button>
+        <button type="button" aria-pressed={way === 'times'} onClick={() => changeWay('times')}>
+          시각으로 적기
+        </button>
       </div>
     </div>
+  );
+  const slotNote = way === 'length' && !validation && (
+    <p className="slot-note num" aria-live="polite">
+      {timeOf(startedAt)}–{timeOf(endedAt)}에 넣어요
+    </p>
+  );
+  const lengthInput = (
+    <HoursMinutes
+      {...length}
+      disabled={busy}
+      onChange={(next) => {
+        setLength(next);
+        setError('');
+      }}
+    />
+  );
+  const fields = phone ? (
+    <>
+      {bare && nameField}
+      {ways}
+      <div className="field-rows">
+        {!bare && (
+          <ChoiceRow
+            label="프로젝트"
+            title="프로젝트"
+            icon={<Folder size={20} />}
+            required
+            disabled={busy}
+            empty="프로젝트 없음"
+            value={projectId}
+            onChange={changeProject}
+            options={projects.map((project) => ({
+              value: project.id,
+              label: project.name,
+              color: project.color,
+              note: project.archived ? '보관됨' : '',
+            }))}
+          />
+        )}
+        {!bare && (
+          <ChoiceRow
+            label="업무"
+            title="업무"
+            icon={<ListChecks size={20} />}
+            required
+            disabled={busy || !taskOptions.length}
+            empty="업무 없음"
+            value={selectedTaskId}
+            onChange={(value) => {
+              setSelectedTaskId(value);
+              setError('');
+            }}
+            options={taskOptions}
+          />
+        )}
+        {!bare && nameField}
+        {way === 'length' ? (
+          <>
+            <DateRow
+              label="날짜"
+              title="기록할 날"
+              icon={<CalendarDays size={20} />}
+              required
+              disabled={busy}
+              max={today}
+              value={date}
+              onChange={(value) => {
+                setDate(value);
+                setError('');
+              }}
+            />
+            <div className="field">
+              <span>
+                <i className="field-row-icon" aria-hidden="true">
+                  <Hourglass size={20} />
+                </i>
+                길이
+              </span>
+              {lengthInput}
+            </div>
+          </>
+        ) : (
+          <>
+            <DateTimeRow
+              label="시작"
+              title="시작 일시"
+              icon={<Clock size={20} />}
+              required
+              disabled={busy}
+              max={localDateTime(new Date())}
+              value={start}
+              onChange={(value) => {
+                setStart(value);
+                setError('');
+              }}
+            />
+            <DateTimeRow
+              label="종료"
+              title="종료 일시"
+              icon={<Flag size={20} />}
+              required
+              disabled={busy}
+              max={localDateTime(new Date())}
+              value={end}
+              onChange={(value) => {
+                setEnd(value);
+                setError('');
+              }}
+            />
+            <div className="field manual-session-duration" aria-live="polite">
+              <span>
+                <i className="field-row-icon" aria-hidden="true">
+                  <Hourglass size={20} />
+                </i>
+                집중 시간
+              </span>
+              <strong>
+                {validDates && endedAt > startedAt ? duration((endedAt - startedAt) / 1000) : '—'}
+              </strong>
+            </div>
+          </>
+        )}
+      </div>
+      {slotNote}
+    </>
   ) : null;
   return (
     <form className="manual-session-form" onSubmit={(event) => void submit(event)}>
       {fields}
       {!phone && (
         <>
-          <label className="field">
-            <span>프로젝트</span>
-            <select
-              aria-label="프로젝트"
-              required
-              value={projectId}
-              disabled={busy || !!session}
-              onChange={(event) => changeProject(event.target.value)}
-            >
-              {!data.projects.length && <option value="">프로젝트 없음</option>}
-              {data.projects.map((project) => (
-                <option key={project.id} value={project.id}>
-                  {project.isInbox ? '미분류' : project.name}
-                  {project.archived ? ' · 보관됨' : ''}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            <span>업무</span>
-            <select
-              aria-label="업무"
-              required
-              value={selectedTaskId}
-              disabled={
-                busy || !!session || !data.tasks.some((task) => task.projectId === projectId)
-              }
-              onChange={(event) => {
-                setSelectedTaskId(event.target.value);
-                setError('');
-              }}
-            >
-              {!data.tasks.some((task) => task.projectId === projectId) && (
-                <option value="">업무 없음</option>
-              )}
-              {data.tasks
-                .filter((task) => task.projectId === projectId)
-                .map((task) => (
-                  <option key={task.id} value={task.id}>
-                    {task.title}
-                    {task.archived ? ' · 보관됨' : task.completed ? ' · 완료' : ''}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <div className="form-grid">
-            <label className="field">
-              <span>시작 일시</span>
-              <input
-                type="datetime-local"
-                required
-                min="1970-01-01T00:00"
-                max={localDateTime(new Date())}
-                value={start}
-                disabled={busy}
-                onChange={(event) => {
-                  setStart(event.target.value);
-                  setError('');
-                }}
-              />
-            </label>
-            <label className="field">
-              <span>종료 일시</span>
-              <input
-                type="datetime-local"
-                required
-                min="1970-01-01T00:00"
-                max={localDateTime(new Date())}
-                value={end}
-                disabled={busy}
-                onChange={(event) => {
-                  setEnd(event.target.value);
-                  setError('');
-                }}
-              />
-            </label>
-          </div>
-          <div className="field manual-session-duration" aria-live="polite">
-            <span>집중 시간</span>
-            <strong>
-              {validDates && endedAt > startedAt ? duration((endedAt - startedAt) / 1000) : '—'}
-            </strong>
-          </div>
+          {!bare && (
+            <div className="form-grid">
+              <label className="field">
+                <span>프로젝트</span>
+                <select
+                  aria-label="프로젝트"
+                  required
+                  value={projectId}
+                  disabled={busy}
+                  onChange={(event) => changeProject(event.target.value)}
+                >
+                  {projects.map((project) => (
+                    <option key={project.id} value={project.id}>
+                      {project.name}
+                      {project.archived ? ' · 보관됨' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                <span>업무</span>
+                <select
+                  aria-label="업무"
+                  required
+                  value={selectedTaskId}
+                  disabled={busy || !taskOptions.length}
+                  onChange={(event) => {
+                    setSelectedTaskId(event.target.value);
+                    setError('');
+                  }}
+                >
+                  {!taskOptions.length && <option value={NEW}>업무 없음</option>}
+                  {taskOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                      {option.note ? ` · ${option.note}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
+          {nameField}
+          {ways}
+          {way === 'length' ? (
+            <>
+              <div className="form-grid">
+                <label className="field">
+                  <span>날짜</span>
+                  <input
+                    type="date"
+                    aria-label="기록할 날"
+                    required
+                    max={today}
+                    value={date}
+                    disabled={busy}
+                    onChange={(event) => {
+                      setDate(event.target.value);
+                      setError('');
+                    }}
+                  />
+                </label>
+                <div className="field">
+                  <span>길이</span>
+                  {lengthInput}
+                </div>
+              </div>
+              {slotNote}
+            </>
+          ) : (
+            <>
+              <div className="form-grid">
+                <label className="field">
+                  <span>시작 일시</span>
+                  <input
+                    type="datetime-local"
+                    required
+                    min="1970-01-01T00:00"
+                    max={localDateTime(new Date())}
+                    value={start}
+                    disabled={busy}
+                    onChange={(event) => {
+                      setStart(event.target.value);
+                      setError('');
+                    }}
+                  />
+                </label>
+                <label className="field">
+                  <span>종료 일시</span>
+                  <input
+                    type="datetime-local"
+                    required
+                    min="1970-01-01T00:00"
+                    max={localDateTime(new Date())}
+                    value={end}
+                    disabled={busy}
+                    onChange={(event) => {
+                      setEnd(event.target.value);
+                      setError('');
+                    }}
+                  />
+                </label>
+              </div>
+              <div className="field manual-session-duration" aria-live="polite">
+                <span>집중 시간</span>
+                <strong>
+                  {validDates && endedAt > startedAt ? duration((endedAt - startedAt) / 1000) : '—'}
+                </strong>
+              </div>
+            </>
+          )}
         </>
       )}
       <p className="form-hint">
         {session
-          ? '끄는 걸 잊었거나 늦게 켠 기록의 시작·종료 시각을 고쳐 주세요. 고친 기록은 일시정지 구간 없이 한 구간으로 저장돼요.'
-          : '타이머를 켜지 못했던 시간을 기록해 주세요. 자정을 넘긴 기록은 날짜별로 나눠 집계돼요.'}
+          ? '업무를 잘못 골랐거나, 끄는 걸 잊었거나 늦게 켠 기록을 고쳐 주세요. 시각을 고치면 일시정지 구간 없이 한 구간으로 저장돼요.'
+          : way === 'length'
+            ? '언제 했는지 몰라도 돼요. 다른 기록과 겹치지 않는 자리를 찾아 넣고, 시각은 나중에 고칠 수 있어요.'
+            : '타이머를 켜지 못했던 시간을 기록해 주세요. 자정을 넘긴 기록은 날짜별로 나눠 집계돼요.'}
       </p>
-      {!hasTask && <p className="field-error">이 프로젝트에 업무를 먼저 추가해 주세요.</p>}
+      {!hasTask && !naming && (
+        <p className="field-error">이 프로젝트에는 업무가 없어요. 다른 프로젝트를 골라 주세요.</p>
+      )}
       {(error || validation) && (
         <p className="field-error" role="alert">
           {error || validation}

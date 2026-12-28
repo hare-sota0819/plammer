@@ -481,7 +481,7 @@ test('daily goals report progress against a minimum and a target', async () => {
   assert.equal(time.ratio, 0.5);
   assert.equal(time.reachedMin, true);
   assert.equal(time.reached, false);
-  assert.equal(time.text, '1시간 30분 / 3시간 0분');
+  assert.equal(time.text, '1시간 30분 / 3시간');
   const sessions = goalProgress(
     { dailyGoalType: 'sessions', dailyGoalTarget: 3, dailyGoalMin: 0 },
     day,
@@ -1411,4 +1411,59 @@ test('a colour code is read with or without its #, in three digits or six', asyn
   assert.equal(colourCode('#fd0'), '#ffdd00');
   for (const wrong of ['', '#', '#ffd4', 'ffd40', 'red', '#ggg000'])
     assert.equal(colourCode(wrong), '');
+});
+
+test('a plan of a project that was put away does not announce itself', () => {
+  const f = extrasFixture();
+  f.store.addPlan({ taskId: f.task.id, startAt: f.now(), endAt: f.now() + 3600000 });
+  f.store.archiveProject(f.project.id, true);
+  f.advance(1000);
+  f.extras.tick();
+  assert.deepEqual(
+    f.log.filter((entry) => entry[0] !== 'broadcast'),
+    [],
+  );
+  f.store.close();
+});
+
+test('the automatic export notices whatever its files would say differently', async () => {
+  const { exportSignature } = await import('../src/statistics.ts');
+  const f = fixture();
+  const now = 10000000,
+    session = f.store.addManualSession(
+      { taskId: f.task.id, startedAt: 1000000, endedAt: 1600000 },
+      { now },
+    ),
+    plan = f.store.addPlan({ taskId: f.task.id, startAt: 2000000, endAt: 5000000 });
+  let last = '';
+  const settings = withDefaults({}),
+    differs = (what) => {
+      const next = exportSignature(f.store.snapshot(), settings);
+      assert.notEqual(next, last, what);
+      assert.equal(exportSignature(f.store.snapshot(), settings), next, 'the same twice');
+      last = next;
+    };
+  differs('first');
+  f.store.updateSession(session.id, { startedAt: 1100000, endedAt: 1600000 }, { now });
+  differs('a record at other times');
+  f.store.updateTask(f.task.id, { title: 'Renamed' });
+  differs('a task renamed');
+  f.store.updateTask(f.task.id, { tags: ['new'] });
+  differs('its tags');
+  f.store.updateTaskExtras(f.task.id, { priority: 2 });
+  differs('its importance');
+  f.store.updateProject(f.project.id, { name: 'Other name', color: '' });
+  differs('its project renamed');
+  f.store.movePlan(plan.id, { startAt: 3000000, endAt: 6000000 });
+  differs('a plan moved');
+  f.store.close();
+});
+
+test('the goal and its minimum are said without empty minutes', async () => {
+  const { goalAmount } = await import('../src/statistics.ts');
+  assert.equal(goalAmount('time', 180), '3시간');
+  assert.equal(goalAmount('time', 90), '1시간 30분');
+  assert.equal(goalAmount('time', 45), '45분');
+  assert.equal(goalAmount('sessions', 8), '8세션');
+  assert.equal(goalAmount('tasks', 4), '4개');
 });
