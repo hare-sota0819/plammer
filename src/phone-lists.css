@@ -164,9 +164,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.phone .insights .priority {
-  font-size: 13px;
-  font-weight: 600;
+.phone .priority {
+  font-size: 12px;
+  line-height: 19px;
 }
 /* A row held and carried to another place in the queue: it rides as a card, the rest step aside. */
 .phone .insights .queue-row[data-hold] {
@@ -231,6 +231,7 @@
   min-height: 60px;
   padding: 0;
   border-top: 1px solid var(--rule);
+  border-bottom: 0;
 }
 .phone .unscheduled li:first-child {
   border-top: 0;
@@ -1015,4 +1016,67 @@ b.more-tile {
   font-size: 14px;
   font-weight: 550;
   color: var(--text);
+}
+/* ---- Where a page goes on under the timer: it fades there, and is not cut through its letters ---- */
+.phone-tabs::before {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--mini-h) + 12px);
+  left: 0;
+  height: 24px;
+  background: linear-gradient(transparent, var(--main));
+  pointer-events: none;
+}
+.phone .main-content {
+  padding-bottom: 32px;
+}
+.phone .sidebar,
+.phone.sidebar-open .sidebar {
+  padding-bottom: 36px;
+}
+/* A month and a stretch of statistics are turned by their arrows as well as by a finger; the way
+   back to this month is there once it has been left. */
+.phone :is(.month-view, .stats-view) .day-move {
+  gap: 8px;
+}
+.phone :is(.month-view, .stats-view) .day-move button[aria-label] {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--sel);
+  color: var(--text);
+}
+.phone :is(.month-view, .stats-view) .day-move button[aria-label]:disabled {
+  opacity: 0.4;
+}
+.phone .month-view .day-move button:not([aria-label], .here) {
+  order: -1;
+  height: 36px;
+  border-radius: 18px;
+}
+.phone .stats-view .page-side {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.phone .stats-view .page-side .day-move {
+  order: 2;
+}
+.phone .month-grid {
+  border-bottom: 1px solid var(--rule);
+}
+.phone .empty .empty-first {
+  max-width: none;
+  margin-top: 4px;
+}
+.phone .empty .empty-first li {
+  min-height: 0;
+}
+.phone .empty-first button {
+  height: 60px;
+  font-size: 16px;
 }

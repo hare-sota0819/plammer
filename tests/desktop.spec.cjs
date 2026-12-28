@@ -756,7 +756,7 @@ test('new users set their own name and goal, read the guide, and start with an e
     }
     // The user's name is the app's: it is shown, and changed, in the menu under the space's name.
     await win.locator('.space-button').click();
-    await expect(win.getByRole('menu', { name: '워크스페이스' })).toContainText('@새 사용자');
+    await expect(win.getByRole('menu', { name: '워크스페이스' })).toContainText('새 사용자님');
     await win.keyboard.press('Escape');
     await expect(win.locator('.goal-button')).toContainText('책 한 권 읽기');
     await expect(win.getByRole('button', { name: /첫 프로젝트 만들기/ })).toBeVisible();
@@ -778,7 +778,7 @@ test('new users set their own name and goal, read the guide, and start with an e
     await expect(guide).toContainText('집중 기록 옮기기');
     await guide.getByRole('button', { name: '닫기' }).click();
     await win.locator('.space-button').click();
-    await win.getByRole('menuitem', { name: '이름 바꾸기' }).click();
+    await win.getByRole('menuitem', { name: '내 이름 바꾸기' }).click();
     await win.getByLabel('이름', { exact: true }).fill('새 이름');
     await win.getByRole('button', { name: '저장', exact: true }).click();
     await expect
@@ -789,7 +789,7 @@ test('new users set their own name and goal, read the guide, and start with an e
     win = await welcome.firstWindow();
     await win.waitForLoadState('domcontentloaded');
     await win.locator('.space-button').click();
-    await expect(win.getByRole('menu', { name: '워크스페이스' })).toContainText('@새 이름');
+    await expect(win.getByRole('menu', { name: '워크스페이스' })).toContainText('새 이름님');
     await win.keyboard.press('Escape');
     await expect(win.locator('.goal-button')).toContainText('책 한 권 읽기');
     await expect(win.locator('.onboarding-shell')).toHaveCount(0);
@@ -1136,7 +1136,7 @@ test('study options, timer extras, the day queue, session edits, statistics and 
       .getByRole('group', { name: '중요도' })
       .getByRole('button', { name: '꼭', exact: true })
       .click();
-    await expect(plan.locator('.queue-heading')).toContainText('꼭 0/1 · 전체 0/1');
+    await expect(plan.locator('.queue-heading')).toContainText('꼭 할 일 0/1 · 전체 0/1');
     await expect(plan.locator('.queue-row .priority')).toHaveText('꼭');
     await panel.getByRole('button', { name: '단계 나누기' }).click();
     const step = panel.getByLabel('단계 추가');
@@ -3230,7 +3230,7 @@ test('spaces: a new one starts empty while the old one stays, statistics count t
       'aria-checked',
       'true',
     );
-    await expect(menu).toContainText('@Test User');
+    await expect(menu).toContainText('Test User님');
     await item('새 워크스페이스…').click();
     const fresh = win.getByRole('dialog', { name: '새 워크스페이스' });
     await expect(fresh).toContainText('측정 중인 세션은 지금 워크스페이스에 저장하고 넘어가요.');

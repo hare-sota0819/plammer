@@ -293,7 +293,8 @@ export type SettingsPage =
   | 'about';
 /** The window opened over the workspace, if any. */
 export type DialogState =
-  | { type: 'task'; task?: Task; projectId?: string }
+  // `title`: a name to begin with.
+  | { type: 'task'; task?: Task; projectId?: string; title?: string }
   | { type: 'project'; project?: Project }
   // `taskId`: the task it is for; the selected one when left out.
   | { type: 'addSession'; taskId?: string }

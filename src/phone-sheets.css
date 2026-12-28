@@ -14,8 +14,9 @@
 }
 .sheet {
   width: 100%;
-  max-height: calc(100% - var(--safe-t) - 24px);
-  padding: 0 16px calc(20px + var(--safe-b));
+  /* High enough that a tall one covers the title behind it instead of cutting through it. */
+  max-height: calc(100% - var(--safe-t) - 10px);
+  padding: 0 20px calc(20px + var(--safe-b));
   overflow-y: auto;
   overscroll-behavior: contain;
   border-radius: 20px 20px 0 0;
@@ -326,12 +327,12 @@
 .task-sheet .task-panel .step-row {
   align-items: center;
   gap: 6px;
-  min-height: 44px;
-  margin: 0 -8px;
-  padding: 0 4px;
-  border-radius: 10px;
+  min-height: 48px;
+  margin: 0;
+  padding: 0;
+  border-radius: 12px;
 }
-.task-sheet .task-panel :is(.step-tick, .steps-editor .box.ghost) {
+.task-sheet .task-panel :is(.step-tick, .step-plus) {
   width: 40px;
   height: 40px;
   margin: 0;
@@ -347,10 +348,9 @@
   height: 13px;
   stroke-width: 3;
 }
-.task-sheet .task-panel .steps-editor .box.ghost {
+.task-sheet .step-plus svg {
   width: 20px;
   height: 20px;
-  margin: 0 8px;
 }
 .task-sheet .task-panel .step-row textarea {
   padding: 6px 0;
@@ -699,7 +699,7 @@
 .phone .modal-backdrop {
   align-items: flex-end;
   /* Above the keyboard, when there is one. */
-  padding: calc(var(--safe-t) + 24px) 0 var(--kb, 0px);
+  padding: calc(var(--safe-t) + 10px) 0 var(--kb, 0px);
   animation: sheet-fade 0.2s;
 }
 .phone .modal {
@@ -710,7 +710,7 @@
   animation: sheet-up 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .phone .modal > header {
-  padding: 22px 16px 6px 20px;
+  padding: 22px 20px 6px;
   touch-action: none;
 }
 .phone .modal > header::before {
@@ -865,7 +865,7 @@
   align-items: center;
   min-height: 40px;
 }
-.phone .modal :is(.step-tick, .steps-editor .box.ghost) {
+.phone .modal :is(.step-tick, .step-plus) {
   margin: 0 2px;
 }
 .phone .modal .step-remove {
@@ -970,7 +970,7 @@
   height: auto;
   max-width: none;
   max-height: calc(100dvh - 96px);
-  padding: 8px 16px calc(16px + var(--safe-b));
+  padding: 8px 20px calc(16px + var(--safe-b));
   overflow-y: auto;
   border-radius: 20px 20px 0 0;
   background: var(--main);
@@ -995,7 +995,7 @@
 }
 .phone .menu-title {
   display: block;
-  margin: 4px 4px 2px;
+  margin: 4px 0 2px;
   overflow: hidden;
   font-size: 19px;
   line-height: 26px;

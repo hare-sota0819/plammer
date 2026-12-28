@@ -18,7 +18,7 @@ const desktopPages = [
       ],
       [
         '시간 정하기',
-        '오른쪽 목록에서 ＋를 누르면 시간표에 캡슐로 놓여요. 끌어서 다른 시각으로 옮길 수 있어요.',
+        '오른쪽 목록에서 + 버튼을 누르면 시간표에 캡슐로 놓여요. 끌어서 다른 시각으로 옮길 수 있어요.',
       ],
       [
         '끝내고 치우기',
@@ -166,7 +166,7 @@ export default function UsageGuide() {
       </nav>
       <GuidePage index={page} key={page} />
       {page < guidePages.length - 1 && (
-        <button type="button" className="secondary guide-next" onClick={() => setPage(page + 1)}>
+        <button type="button" className="primary guide-next" onClick={() => setPage(page + 1)}>
           다음: {guidePages[page + 1].short}
         </button>
       )}

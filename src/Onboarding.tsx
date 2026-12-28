@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { ArrowLeft, Check, LoaderCircle, Target, X } from 'lucide-react';
 import type { Snapshot } from './types';
 import { errors, dayKey, goalCountdown } from './utils';
@@ -60,6 +60,7 @@ function GoalDays({ goal }: { goal: string }) {
         ) : (
           <p key={week}>
             {Array.from({ length: 7 }, (_, index) => {
+              // The month is said where one begins, and where the weeks between were left out.
               const date = new Date(first.getTime() + (week * 7 + index) * DAY),
                 key = dayKey(date);
               const marked = to ? key >= from && key <= to : key === from;
@@ -68,7 +69,12 @@ function GoalDays({ goal }: { goal: string }) {
                   key={key}
                   className={`${marked ? 'on' : ''}${key === from ? ' from' : ''}${key === (to || from) ? ' to' : ''}`}
                 >
-                  <b>{date.getDate()}</b>
+                  <b>
+                    {date.getDate() === 1 ||
+                    (index === 0 && (week === 0 || (shown[2] < 0 && week > 1)))
+                      ? `${date.getMonth() + 1}/${date.getDate()}`
+                      : date.getDate()}
+                  </b>
                 </span>
               );
             })}
@@ -85,7 +91,7 @@ const FEATURES: Partial<Record<Step, { title: string; mark: string; words: strin
   day: {
     title: '하루가 캡슐로 놓여요',
     mark: '캡슐',
-    words: '할 일에 시간을 정해 두면 차례로 놓여요. 오래 할 일일수록 길쭉해요.',
+    words: '할 일에 시간을 정해 두면 차례로 놓여요. 오래 걸리는 일일수록 길어요.',
   },
   water: {
     title: '집중한 만큼 물이 차요',
@@ -101,7 +107,7 @@ const FEATURES: Partial<Record<Step, { title: string; mark: string; words: strin
     title: '홈 화면에 두면 앱이 돼요',
     mark: '앱',
     words:
-      '브라우저의 공유 메뉴에서 ‘홈 화면에 추가’를 골라 주세요. 기록은 지금 연 곳에만 저장되니, 먼저 옮겨 두고 시작하는 편이 좋아요.',
+      '공유 메뉴에서 ‘홈 화면에 추가’를 골라 주세요. 기록은 연 곳에만 남으니 먼저 옮겨 두세요.',
   },
   away: {
     title: '창을 닫아도 시간은 가요',
@@ -109,6 +115,16 @@ const FEATURES: Partial<Record<Step, { title: string; mark: string; words: strin
     words: `작은 타이머가 다른 창 위에 남아 있어요. 기록은 이 ${deviceName} 안에만 저장돼요.`,
   },
 };
+/** Each sentence is kept in one piece where it fits, so that none is broken off at its last word. */
+const Sentences = ({ text }: { text: string }) => (
+  <>
+    {text.split(/(?<=\.) /).map((sentence) => (
+      <Fragment key={sentence}>
+        <span>{sentence}</span>{' '}
+      </Fragment>
+    ))}
+  </>
+);
 /** Whether there is a side to the words to put a drawing on. */
 const WIDE = '(min-width: 900px)';
 function useWide() {
@@ -399,7 +415,7 @@ export default function Onboarding({
                   ))}
                 </div>
               )}
-              <div className={phone ? 'field-rows' : undefined}>
+              <div className={phone ? 'field-rows' : 'goal-when'}>
                 <DateRow
                   label="목표 날짜"
                   title="언제인가요?"
@@ -409,8 +425,13 @@ export default function Onboarding({
                   value={goalDate}
                   onChange={setGoalDate}
                 />
+                {!phone && goalName.trim() && goalDate && (
+                  <b className="goal-left">
+                    {goalCountdown(goalDate, dayKey(new Date()), goalEnd)}
+                  </b>
+                )}
               </div>
-              {goalName.trim() && goalDate ? (
+              {phone && goalName.trim() && goalDate ? (
                 <div className="goal-preview">
                   <strong>{goalName.trim()}</strong>
                   <b>{goalCountdown(goalDate, dayKey(new Date()), goalEnd)}</b>
@@ -483,7 +504,9 @@ export default function Onboarding({
                   <Marked text={feature.title} word={feature.mark} />
                 </h1>
                 <p aria-live="polite">
-                  {step === 'water' && tried ? '30분을 3초 만에 끝내셨네요.' : feature.words}
+                  <Sentences
+                    text={step === 'water' && tried ? '30분을 3초 만에 끝내셨네요.' : feature.words}
+                  />
                 </p>
               </section>
             )

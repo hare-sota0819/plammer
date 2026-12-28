@@ -21,7 +21,9 @@ const room = (ms: number) => Math.round(Math.min(84, 44 + (ms / MINUTE / 60) * 1
 const NEAR = 20;
 /** A capsule's width here. */
 const CAP = 48;
-const until = (ms: number) => (ms < MINUTE ? '곧' : `${span(ms / 1000)} 뒤에`);
+const until = (ms: number) =>
+  // The clock leaves the seconds out, so what is left of the minute counts as one.
+  ms < MINUTE ? '곧' : `${span(Math.ceil(ms / MINUTE) * 60)} 뒤에`;
 // A plan carried by a finger moves five minutes for every few pixels: about a row for an hour.
 const STEP = 5 * MINUTE,
   PX_PER_STEP = 7;
@@ -175,7 +177,6 @@ export default function PhoneLine({
             <time className="pd-here num" ref={setHere}>
               {timeOf(now)}
             </time>
-            <span>지금부터는 비어 있어요</span>
           </div>
         )}
         <button

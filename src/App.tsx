@@ -556,9 +556,10 @@ export default function App() {
   }
   const openSettings = () => setDialog({ type: 'settings' });
   // Without a project the task goes in 미분류, so that the first day can begin with a task.
-  const newTask = () =>
+  const newTask = (title?: string) =>
     setDialog({
       type: 'task',
+      title,
       projectId:
         (!project?.isInbox ? project?.id : undefined) ||
         activeProjects[0]?.id ||
@@ -580,7 +581,11 @@ export default function App() {
       );
   };
   // The day screen has its own row of tools; the other views share this one.
-  const newTaskTool = <button onClick={newTask}>새 업무</button>;
+  const newTaskTool = (
+    <button onClick={() => newTask()}>
+      <Plus className="tool-icon" />새 업무
+    </button>
+  );
   const viewTools = (
     <>
       {newTaskTool}
@@ -829,7 +834,14 @@ export default function App() {
       },
     ]);
   };
-  const taskMenu = (event: MouseEvent, p: Project, task: Task, first: MenuEntry[] = []) => {
+  const taskMenu = (
+    event: MouseEvent,
+    p: Project,
+    task: Task,
+    first: MenuEntry[] = [],
+    // On a day tasks stand by their times: there is no place in a list to move them to.
+    listedHere = true,
+  ) => {
     const open = listed(p).filter((t) => !t.completed),
       at = open.findIndex((t) => t.id === task.id),
       queued = queue.some((t) => t.id === task.id);
@@ -852,7 +864,7 @@ export default function App() {
       label: task.completed ? '완료 취소' : '업무 완료',
       onSelect: () => void run('task:complete', { id: task.id, completed: !task.completed }),
     });
-    if (!task.completed && at >= 0)
+    if (listedHere && !task.completed && at >= 0)
       entries.push(
         null,
         {
@@ -913,8 +925,8 @@ export default function App() {
         onSelect: () => ctx.open({ type: 'settings', page: 'spaces' }),
       },
       null,
-      { heading: `@${data.settings.username || __APP_NAME__}` },
-      { label: '이름 바꾸기', onSelect: () => ctx.open({ type: 'profile' }) },
+      { heading: data.settings.username ? `${data.settings.username}님` : __APP_NAME__ },
+      { label: '내 이름 바꾸기', onSelect: () => ctx.open({ type: 'profile' }) },
     ],
   };
   // The lists beside a screen that shows no day of its own are today's.
@@ -1270,7 +1282,7 @@ export default function App() {
               events={calendarEvents}
               taskMenu={(event, task, first) => {
                 const p = projectOf(task);
-                if (p) taskMenu(event, p, task, first);
+                if (p) taskMenu(event, p, task, first, false);
               }}
               startSelected={() => void toggleTimer()}
               newTask={newTask}
@@ -1308,7 +1320,7 @@ export default function App() {
                   data.projects.some((project) => project.archived && view === 'archive') ||
                   search
                     ? viewTools
-                    : newTaskTool
+                    : null
                 }
                 back={phone ? { label: '더보기', onClick: () => setSidebar('pinned') } : undefined}
               >
@@ -1461,7 +1473,7 @@ export default function App() {
           onMore={() => toggleSidebar()}
           onAdd={(event) =>
             ctx.menu(event, '추가', [
-              { label: '새 업무', onSelect: newTask },
+              { label: '새 업무', onSelect: () => newTask() },
               { label: '시간 계획 추가', onSelect: () => setDialog({ type: 'plan' }) },
               { label: '집중 기록 추가', onSelect: () => setDialog({ type: 'addSession' }) },
               null,
@@ -1683,6 +1695,7 @@ export default function App() {
           key={dialog.task?.id || 'new'}
           task={dialog.task}
           projectId={dialog.projectId}
+          title={dialog.title}
           data={data}
           close={() => setDialog(null)}
           notify={setToast}
@@ -1975,6 +1988,7 @@ type TaskForm = {
 function TaskDialog({
   task,
   projectId,
+  title = '',
   data,
   close,
   notify,
@@ -1984,6 +1998,8 @@ function TaskDialog({
 }: {
   task?: Task;
   projectId?: string;
+  /** What a new one is called to begin with. */
+  title?: string;
   data: Snapshot;
   close: () => void;
   notify: (message: string) => void;
@@ -1994,26 +2010,29 @@ function TaskDialog({
 }) {
   const study = data.settings.useMode !== 'work';
   const inbox = inboxId(data.projects);
-  const draft = useDraft<TaskForm>(task ? `task:${task.id}` : 'task:new', {
-    title: task?.title || '',
-    project:
-      task?.projectId ||
-      projectId ||
-      data.projects.find((p) => !p.archived && !p.isInbox)?.id ||
-      inbox,
-    notes: task?.notes || '',
-    tags: task?.tags.join(', ') || '',
-    due: task?.dueDate || '',
-    start: task?.startDate || '',
-    priority: task?.priority ?? 1,
-    done: String(task?.progressDone || ''),
-    total: String(task?.progressTotal || ''),
-    unit: task?.progressUnit || '',
-    review: task?.reviewCount || 0,
-    stuck: task?.stuck || false,
-    // Steps already saved keep their id; the ones typed here get one when the task is saved.
-    steps: (task?.steps || []).map(({ id, title, done }) => ({ id, title, done })),
-  });
+  const draft = useDraft<TaskForm>(
+    task ? `task:${task.id}` : title ? `task:new:${title}` : 'task:new',
+    {
+      title: task?.title || title,
+      project:
+        task?.projectId ||
+        projectId ||
+        data.projects.find((p) => !p.archived && !p.isInbox)?.id ||
+        inbox,
+      notes: task?.notes || '',
+      tags: task?.tags.join(', ') || '',
+      due: task?.dueDate || '',
+      start: task?.startDate || '',
+      priority: task?.priority ?? 1,
+      done: String(task?.progressDone || ''),
+      total: String(task?.progressTotal || ''),
+      unit: task?.progressUnit || '',
+      review: task?.reviewCount || 0,
+      stuck: task?.stuck || false,
+      // Steps already saved keep their id; the ones typed here get one when the task is saved.
+      steps: (task?.steps || []).map(({ id, title, done }) => ({ id, title, done })),
+    },
+  );
   const form = draft.value,
     set = draft.set;
   const [error, setError] = useState('');
@@ -2506,7 +2525,7 @@ function ProjectBoard({
   data: Snapshot;
   /** What is being looked for, to say so when it is not here. */
   search: string;
-  newTask: () => void;
+  newTask: (title?: string) => void;
   archived: boolean;
   sort: Preferences['taskSort'];
   matching: (t: Task) => boolean;
@@ -2548,7 +2567,12 @@ function ProjectBoard({
           <header className={`board-head${p.isInbox ? ' inbox' : ''}`}>
             <i />
             <h2>{p.isInbox ? '미분류 업무' : p.name}</h2>
-            <span>{tasks.length}개</span>
+            {/* What is left of it, as the project list counts it. */}
+            <span>
+              {archived || tasks.some((task) => !task.completed)
+                ? `${archived ? tasks.length : tasks.filter((task) => !task.completed).length}개`
+                : '다 끝냄'}
+            </span>
             {p.archived && <span className="archive-badge">보관됨</span>}
             {p.archived && (
               <button
@@ -2644,21 +2668,20 @@ function ProjectBoard({
             업무 이름, 태그, 프로젝트 이름으로 찾아요.
           </Empty>
         ) : archived ? (
-          <Empty title="아직 치워 둔 게 없어요">
+          <Empty title="아직 치워 둔 게 없어요" caps={['책', '회로', '밤식빵']}>
             다 쓴 프로젝트나 업무를 보관하면 여기로 와요. 쌓은 시간은 그대로 남아요.
           </Empty>
         ) : data.tasks.some((task) => !task.archived) ? (
-          <Empty title="남은 일이 없어요" action="새 업무" onAction={newTask}>
+          <Empty title="남은 일이 없어요" action="새 업무" onAction={() => newTask()}>
             다 끝내셨네요. 끝낸 업무는 ‘지난 완료 업무 포함’을 켜면 보여요.
           </Empty>
         ) : (
           <Empty
-            title="할 일이 없는 건가요, 아직 안 적은 건가요?"
-            action="새 업무"
-            onAction={newTask}
-            rows={3}
+            title="머릿속에 있는 일부터 적어 볼까요?"
+            first={study ? 'study' : 'work'}
+            onFirst={newTask}
           >
-            하나만 적어 두면 여기에 쌓이기 시작해요.
+            적어 두면 잠깐 잊고 있어도 돼요.
           </Empty>
         ))}
     </div>

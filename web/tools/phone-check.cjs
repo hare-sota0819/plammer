@@ -81,6 +81,17 @@ async function check(page, url) {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(400);
   }
+
+  // Another month can be come to, and this one gone back to.
+  const go = (name) => page.getByRole('button', { name, exact: true }).click();
+  await go('달력');
+  const title = () => page.locator('.month-title').textContent();
+  const now = await title();
+  await go('이전 달');
+  assert.notEqual(await title(), now, 'the month did not turn');
+  await wide('the calendar');
+  await go('이번 달');
+  assert.equal(await title(), now);
 }
 
 module.exports = { check };

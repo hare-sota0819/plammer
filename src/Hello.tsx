@@ -10,11 +10,13 @@ export function Pen({ className = '' }: { className?: string }) {
   return (
     <svg className={`pen ${className}`} viewBox="-30 -84 60 96" aria-hidden="true">
       <g transform="rotate(40)">
-        <rect className="pen-body" x="-12" y="-80" width="24" height="56" rx="6.5" />
-        <rect className="pen-seam" x="-12" y="-66" width="24" height="1.6" />
-        <rect className="pen-band" x="-12" y="-39" width="24" height="9.5" />
-        <path className="pen-body" d="M-12-26h24l-4.5 14h-15z" />
-        <path className="pen-tip" d="M-6.5-12h13v9.5l-13 6z" />
+        <path
+          className="pen-body"
+          d="M-12-73.5a6.5 6.5 0 0 1 6.5-6.5h11a6.5 6.5 0 0 1 6.5 6.5V-28L7-12H-7l-5-16z"
+        />
+        <rect className="pen-seam" x="-12" y="-64" width="24" height="1.6" />
+        <rect className="pen-band" x="-12" y="-40" width="24" height="9" />
+        <path className="pen-tip" d="M-5.6-12H5.6v8.4L-5.6 2z" />
       </g>
     </svg>
   );
@@ -58,7 +60,7 @@ export default function Hello({
       );
       // The pen is about two full-sized letters across, whatever size the name is written at.
       const size = parseFloat(getComputedStyle(box.current!.parentElement!).fontSize),
-        end = full * Math.max(scale, LEAST) + size * 1.9;
+        end = word.getBoundingClientRect().width * Math.max(scale, LEAST) + size * 1.95;
       pen.current?.style.setProperty('--in', `${Math.max(0, Math.round(end - room))}px`);
     };
     measure();
@@ -104,11 +106,11 @@ export default function Hello({
         >
           {said.word}
         </mark>
-        <span className="hello-tail" key={said.tail}>
-          {said.tail}
-        </span>
         <span className="hello-pen" ref={pen}>
           <Pen />
+        </span>
+        <span className="hello-tail" key={said.tail}>
+          {said.tail}
         </span>
       </span>
       <span className="hello-second" key={said.line} aria-hidden="true">

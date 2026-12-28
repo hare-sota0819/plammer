@@ -180,10 +180,16 @@ export default function TaskPicker({
       const below = innerHeight - edge - top,
         room = rect && below < 168 ? Math.max(below, rect.top - 60) : below;
       panel.style.maxHeight = `${Math.max(168, Math.min(440, room))}px`;
+      // Over the timer's bar, not across it.
+      const bar = shown?.closest('.timer-bar')?.getBoundingClientRect().top;
       const at = placeInWindow(
         { width, height: panel.offsetHeight },
-        rect && outer
-          ? { left: outer.left + pad, top: rect.top, bottom: rect.bottom }
+        rect
+          ? {
+              left: outer ? outer.left + pad : rect.left,
+              top: bar === undefined ? rect.top : bar - 4,
+              bottom: rect.bottom,
+            }
           : { left: (innerWidth - width) / 2, top },
       );
       panel.style.left = `${at.left}px`;

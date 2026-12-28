@@ -177,7 +177,7 @@ mark.pt.first {
   background: var(--point);
   color: var(--point-ink);
 }
-.pd-gap.now::after {
+.pd-gap:is(.now, .lead)::after {
   box-sizing: border-box;
   left: calc(var(--time) + var(--cap) / 2 - 8.5px);
   top: calc(var(--now, 0px) - 8.5px);

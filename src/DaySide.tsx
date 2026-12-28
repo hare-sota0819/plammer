@@ -237,7 +237,7 @@ export function Unscheduled({
   ctx: Ctx;
   tasks: Task[];
   matches: (task: Task) => boolean;
-  newTask: () => void;
+  newTask: (title?: string) => void;
 }) {
   const phone = usePhone(),
     range = dayRange(ctx.day),
@@ -297,10 +297,10 @@ export function Unscheduled({
         )}
         {count > 0 && (
           <p className="side-hint">
-            ＋를 누르면 {ctx.day === ctx.today ? '오늘' : '이날'} 시간표에 넣을 수 있어요
+            <b>+</b> 버튼을 누르면 {ctx.day === ctx.today ? '오늘' : '이날'} 시간표에 넣을 수 있어요
           </p>
         )}
-        <button className="new-task" onClick={newTask}>
+        <button className="new-task" onClick={() => newTask()}>
           새 업무 추가<span aria-hidden="true">＋</span>
         </button>
         {!list.length &&
@@ -311,13 +311,12 @@ export function Unscheduled({
           ) : (
             <Empty
               small={!phone}
-              title={phone ? '할 일이 없는 건가요, 아직 안 적은 건가요?' : '아직 적어 둔 게 없어요'}
-              action={phone ? '새 업무' : undefined}
-              onAction={newTask}
-              rows={phone ? 3 : 0}
+              title={phone ? '머릿속에 있는 일부터 적어 볼까요?' : '아직 적어 둔 게 없어요'}
+              first={!phone ? undefined : ctx.data.settings.useMode === 'work' ? 'work' : 'study'}
+              onFirst={newTask}
             >
               {phone
-                ? '하나만 적어 두면 여기에 쌓이기 시작해요.'
+                ? '적어 두면 잠깐 잊고 있어도 돼요.'
                 : '하나만 적어도 바로 시작하거나 시간표에 놓을 수 있어요.'}
             </Empty>
           ))}

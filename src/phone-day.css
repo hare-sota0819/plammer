@@ -287,7 +287,12 @@
   bottom: auto;
   background: var(--track-past);
 }
-.pd-gap.now::after {
+.pd-gap:is(.now, .lead) > span {
+  /* Beside the moment it speaks of. */
+  align-self: start;
+  margin-top: calc(var(--now, 0px) - 9px);
+}
+.pd-gap:is(.now, .lead)::after {
   content: '';
   position: absolute;
   left: calc(var(--time) + var(--cap) / 2 - 5px);
@@ -495,8 +500,14 @@ button.pd-text:active {
   height: 11px;
   border-radius: 6px;
 }
-.pd-pale:nth-of-type(even) s + s {
-  width: 104px;
+.pd-pale[style*='--i: 1'] s + s {
+  width: 96px;
+}
+.pd-pale[style*='--i: 2'] s + s {
+  width: 168px;
+}
+.pd-line.blank .pd-gap.lead {
+  height: 40px;
 }
 /* ---- What is under the line ---- */
 .phone .day-finished,

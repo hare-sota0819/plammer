@@ -786,7 +786,7 @@ test('exports carry importance, steps and how often a task was postponed', async
   assert.deepEqual(lines, [
     '- 꼭 할 일 (수학): 0분, 꼭, 단계 1/2',
     '- 보통 일 (수학): 0분',
-    '- 나중에 (수학): 0분, 여유되면, 3번 미룸',
+    '- 나중에 (수학): 0분, 여유 되면, 3번 미룸',
   ]);
 });
 

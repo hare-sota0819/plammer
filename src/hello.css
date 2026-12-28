@@ -76,11 +76,12 @@
 }
 .hello-pen .pen {
   position: absolute;
-  /* It never lies past the edge: against it, it waits over the mark's end instead. */
-  left: calc(-0.5em - var(--in, 0px));
-  bottom: -0.28em;
-  width: calc(1.75em / var(--fit, 1));
-  height: calc(2.8em / var(--fit, 1));
+  /* Its tip is on the mark's upper corner, where the line was drawn to. It never lies past the
+     edge: against it, it waits over the mark instead. */
+  left: calc(-0.7em - var(--in, 0px));
+  bottom: -0.42em;
+  width: calc(1.75em * var(--pen, 1) / var(--fit, 1));
+  height: calc(2.8em * var(--pen, 1) / var(--fit, 1));
   overflow: visible;
 }
 .hello.wraps .hello-pen {
