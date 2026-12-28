@@ -502,6 +502,8 @@
   padding: 6px 8px 0;
 }
 .phone .timer-bar.open .bar-face strong {
+  /* So large, they need only a short way to roll in, and not over the line under them. */
+  --roll: 0.14em;
   font-size: 104px;
   line-height: 112px;
   letter-spacing: -0.04em;

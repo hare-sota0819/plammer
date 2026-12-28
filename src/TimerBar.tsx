@@ -48,8 +48,7 @@ export default function TimerBar({
   const phone = usePhone(),
     open = phone && sheet;
   const bar = useRef<HTMLElement>(null),
-    grip = useRef<HTMLButtonElement>(null),
-    ink = useRef<HTMLDivElement>(null);
+    grip = useRef<HTMLButtonElement>(null);
   usePullDown(grip, bar, () => setSheet(false), open);
   const task = current ? data.tasks.find((t) => t.id === current.taskId) : selected,
     rest = current ? null : data.rest,
@@ -198,10 +197,10 @@ export default function TimerBar({
               <path d={running ? 'M10 1L14 1L14 15L10 15Z' : 'M9 4.25L15 8L15 8L9 11.75Z'} />
             </svg>
           </button>
-          {/* The time, on a block that is marked as far as the session has come: lit while it
-              runs, dim while it waits, grey for a break. Without a goal there is no share to
-              show, so the whole block is lit for as long as the session runs. */}
+          {/* The time, over water that has risen as far as the session has come: bright while it
+              runs, dim and still while it waits, grey for a break. */}
           <div
+            data-vessel=""
             className={`bar-time${rest ? ' rest' : running ? ' on' : current ? ' held' : ''}${countdown ? '' : ' free'}`}
           >
             {countdown && (
@@ -214,11 +213,25 @@ export default function TimerBar({
                 aria-valuenow={(rest ? rest.seconds : target) - step.remaining}
                 data-remaining-seconds={step.remaining}
               >
-                <Fill dir="right" level={1 - step.fraction} running={running || !!rest} ink={ink} />
+                <Fill
+                  glass
+                  level={1 - step.fraction}
+                  running={running || !!rest}
+                  counting={!!current || !!rest}
+                  knock={Math.floor(step.remaining / 60)}
+                />
               </div>
             )}
-            {/* Nothing to count towards: all of it, and still in motion. */}
-            {!countdown && current && <Fill dir="right" level={1} running={running} />}
+            {/* Nothing to count towards: it stands high, and still in motion. */}
+            {!countdown && (
+              <Fill
+                glass
+                level={current ? 0.9 : 0}
+                running={running}
+                counting={!!current}
+                knock={Math.floor(spent / 60)}
+              />
+            )}
             <div className="bar-face">
               <Digits
                 className={`timer-digits num${long}`}
@@ -228,17 +241,6 @@ export default function TimerBar({
               <small className="num">{goal}</small>
               {past && <small className="bar-past num">{past}</small>}
             </div>
-            {/* The same again in ink, seen only where the mark has reached. */}
-            {running && countdown && (
-              <div className="bar-face bar-ink" aria-hidden="true" ref={ink}>
-                <Digits
-                  className={`num${long}`}
-                  text={digits}
-                  seconds={countdown ? step.remaining : spent}
-                />
-                <small className="num">{goal}</small>
-              </div>
-            )}
           </div>
         </div>
         {open && task && current && (

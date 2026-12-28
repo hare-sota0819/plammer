@@ -160,16 +160,14 @@ export default function MiniTimer({ data, now, error, command, clearError }: Pro
       ? countdownStep(timer.targetSeconds - measured, timer.targetSeconds).fraction
       : 0;
   // How far the pomodoro or the break has come. Without a goal there is no share to show, and the
-  // block is full for as long as the session is there.
-  const counts = !!rest || timer?.mode === 'pomo',
-    done = rest
-      ? 1 - restSeconds / Math.max(1, rest.seconds)
-      : timer?.mode === 'pomo'
-        ? 1 - remainingFraction
-        : timer
-          ? 1
-          : 0;
-  const ink = useRef<HTMLElement>(null);
+  // water stands high for as long as the session is there.
+  const done = rest
+    ? 1 - restSeconds / Math.max(1, rest.seconds)
+    : timer?.mode === 'pomo'
+      ? 1 - remainingFraction
+      : timer
+        ? 0.9
+        : 0;
   const tone = rest ? ' rest' : running ? ' on' : timer ? ' held' : '';
   const digits = rest
     ? clock(restSeconds)
@@ -262,17 +260,16 @@ export default function MiniTimer({ data, now, error, command, clearError }: Pro
             command('widget:tasks');
           }}
         >
-          {/* The time, on a block marked as far as it has come, as in the main window's bar. */}
-          <span className={`mini-time${tone}${counts ? '' : ' free'}`}>
-            {(rest || timer) && (
-              <Fill dir="right" level={done} running={running || !!rest} ink={ink} />
-            )}
+          {/* The time, over water that has risen as far as it has come, as in the main window. */}
+          <span className={`mini-time${tone}`} data-vessel="">
+            <Fill
+              glass
+              level={done}
+              running={running || !!rest}
+              counting={!!timer || !!rest}
+              knock={digits.slice(0, -3)}
+            />
             <strong className="mini-session-time">{digits}</strong>
-            {running && counts && (
-              <strong className="mini-ink" aria-hidden="true" ref={ink}>
-                {digits}
-              </strong>
-            )}
           </span>
           <span className="mini-task-line">
             <span className="mini-task-name">

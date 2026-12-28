@@ -1,76 +1,86 @@
-import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Water, type WaterDir } from './water';
 import './water.css';
 
 /**
- * Something filling up like water, laid over the box it is put in. `level` is the share that is
- * filled and `running` keeps the surface moving. Moving the pointer into the box knocks it, and so
- * does `knock` when it changes.
+ * Something filling up with water, laid over the box it is put in (or the nearest one marked with
+ * data-vessel, where words stand between it and the pointer). `level` is the share that is
+ * filled, and while it is `running` the water is never quite still. A pointer drawn through the box
+ * moves the water, a press strikes it, and so does `knock` when it changes.
  */
 export default function Fill({
   level,
-  dir,
+  dir = 'up',
   running,
-  ink,
+  counting = running,
+  glass = false,
   turn = 0.4,
   knock,
 }: {
   level: number;
-  dir: WaterDir;
+  dir?: WaterDir;
   running: boolean;
-  /** A copy of what is written on the box, seen only where the fill has reached. */
-  ink?: RefObject<HTMLElement | null>;
-  /** 0 to 1: which water this is, so that no two beside each other look cut from one sheet. */
+  /** Time is being counted towards an end, or waits in the middle of it. */
+  counting?: boolean;
+  /** It is a timer's dark block, with white words over it. */
+  glass?: boolean;
+  /** 0 to 1: which water this is, so that no two beside each other move as one. */
   turn?: number;
   knock?: unknown;
 }) {
-  const host = useRef<HTMLSpanElement>(null),
-    front = useRef<HTMLElement>(null),
-    back = useRef<HTMLElement>(null),
-    mid = useRef<HTMLElement>(null),
-    deep = useRef<HTMLElement>(null),
+  const canvas = useRef<HTMLCanvasElement>(null),
     water = useRef<Water>(null);
   useLayoutEffect(() => {
-    const box = host.current!,
-      layers = {
-        front: front.current!,
-        back: back.current!,
-        mid: mid.current!,
-        deep: deep.current!,
-        ink: () => ink?.current || null,
-      },
-      made = new Water(box, dir, layers, turn);
+    const box = canvas.current!,
+      vessel = box.closest<HTMLElement>('[data-vessel]') || box.parentElement!,
+      made = new Water(box, { dir, glass, turn, vessel });
     water.current = made;
-    const touch = (event: PointerEvent) => {
-      const { left, width, top, height } = box.getBoundingClientRect();
-      made.poke(
-        0.7,
-        (dir === 'right' ? event.clientY - top > height / 2 : event.clientX - left > width / 2)
-          ? 1
-          : -1,
-      );
+    let from = { x: 0, at: 0 };
+    const share = (event: PointerEvent) => {
+      const { left, width } = box.getBoundingClientRect();
+      return (event.clientX - left) / width;
     };
-    const parent = box.parentElement!;
-    parent.addEventListener('pointerenter', touch);
+    const enter = (event: PointerEvent) => (from = { x: event.clientX, at: event.timeStamp });
+    // A small vessel is crossed in a moment, and should still be seen to answer.
+    const narrow = () => Math.max(1, Math.min(2, 115 / box.clientWidth));
+    // As fast as the pointer goes, so deep is the furrow.
+    const move = (event: PointerEvent) => {
+      const time = Math.max(4, event.timeStamp - from.at),
+        speed = Math.abs(event.clientX - from.x) / time;
+      if (time < 90) {
+        made.dent(share(event), 1.9, Math.min(0.42, speed * 0.5) * narrow());
+        // and it takes some of the water along.
+        const drawn = ((event.clientX - from.x) / time) * 26 * narrow();
+        made.shove(-Math.max(-40, Math.min(40, drawn)));
+      }
+      from = { x: event.clientX, at: event.timeStamp };
+    };
+    const press = (event: PointerEvent) =>
+      made.dent(share(event), 1.1 * Math.sqrt(narrow()), 1.2 * narrow());
+    const tint = () => made.tint();
+    vessel.addEventListener('pointerenter', enter);
+    vessel.addEventListener('pointermove', move);
+    vessel.addEventListener('pointerdown', press);
+    for (const kind of ['transitionrun', 'transitionend'] as const)
+      box.addEventListener(kind, tint);
     return () => {
-      parent.removeEventListener('pointerenter', touch);
+      vessel.removeEventListener('pointerenter', enter);
+      vessel.removeEventListener('pointermove', move);
+      vessel.removeEventListener('pointerdown', press);
       made.stop();
     };
-  }, [dir, turn]);
-  // Before the first paint: the observer in Water then draws it once everything is in place.
-  useLayoutEffect(() => water.current?.set(level, running), [level, running, dir, turn]);
+  }, [dir, glass, turn]);
+  useLayoutEffect(
+    () => water.current?.set(level, running, counting),
+    [level, running, counting, dir, glass, turn],
+  );
   const seen = useRef(knock);
   useEffect(() => {
-    if (seen.current !== knock) water.current?.poke(1);
+    // Over a timer it is only a minute that went by: a low wave, from one wall to the other.
+    if (seen.current !== knock)
+      if (glass) water.current?.dent(Math.random() < 0.5 ? 0.06 : 0.94, 2.4, 0.5);
+      else water.current?.dent(0.3, 1.2, 1.1);
     seen.current = knock;
-  }, [knock]);
-  return (
-    <span className={`water ${dir}`} ref={host} aria-hidden="true">
-      <i className="w-back" ref={back} />
-      <i className="w-front" ref={front}>
-        <i className="w-mid" ref={mid} />
-        <i className="w-deep" ref={deep} />
-      </i>
-    </span>
-  );
+  }, [knock, glass]);
+  return <canvas className="water" ref={canvas} aria-hidden="true" />;
 }

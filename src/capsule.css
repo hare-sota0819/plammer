@@ -60,7 +60,7 @@
   bottom: 0;
   margin-top: -1px;
   border-top: 2.5px solid var(--main);
-  background: var(--wd);
+  background: oklch(from var(--wc) calc(l - 0.05) c h);
 }
 
 /* The day's round check: it fills from the middle, then the tick is drawn. None of it runs when a

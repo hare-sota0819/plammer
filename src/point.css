@@ -23,6 +23,9 @@
   --bar-rail: color-mix(in oklab, var(--bar-text) 11%, var(--bar));
   --point-dim: color-mix(in oklab, var(--point) 34%, var(--bar));
   --bar-rest: color-mix(in oklab, var(--bar-text) 30%, var(--bar));
+  /* Water with its light off, and a break's, which is plain water. */
+  --water-dim: oklch(from var(--point) calc(l * 0.68) calc(c * 0.7) h);
+  --water-rest: oklch(0.7 0.035 235);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -78,7 +81,7 @@ html[data-point='own'] :is(.timer-bar, .mini-timer-bar, .guide-bar, .point-look 
   --point: oklch(from var(--point-own) clamp(0.58, l, 0.93) c h);
   --point-ink: oklch(from var(--point) clamp(0.2, (0.63 - l) * 100000, 1) 0 0);
   --point-dim: color-mix(in oklab, var(--point) 34%, var(--bar));
-  --point-soft: 86%;
+  --water-dim: oklch(from var(--point) calc(l * 0.68) calc(c * 0.7) h);
 }
 ::selection {
   background: var(--point);

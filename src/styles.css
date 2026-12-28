@@ -889,19 +889,15 @@ body:has(.mini-timer-window) {
   border-radius: 12px;
   background: var(--bar-rail);
 }
-/* What fills it (water.css): the mark while it runs, the mark with its light off, a break's grey. */
+/* What fills it (Fill): the mark while it runs, the mark with its light off, a break's grey. */
 .mini-time {
   --wc: var(--point);
-  --wb: var(--bar-rail);
 }
 .mini-time.held {
-  --wc: var(--point-dim);
+  --wc: var(--water-dim);
 }
 .mini-time.rest {
-  --wc: var(--bar-rest);
-}
-.mini-time.free.on {
-  color: var(--point-ink);
+  --wc: var(--water-rest);
 }
 .mini-time strong {
   position: relative;
@@ -910,13 +906,6 @@ body:has(.mini-timer-window) {
   font-weight: 600;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
-}
-/* The same numerals in ink, cut off where the mark ends. */
-.mini-time .mini-ink {
-  position: absolute;
-  inset: 0;
-  text-align: center;
-  color: var(--point-ink);
 }
 .mini-task-line {
   flex: 1;

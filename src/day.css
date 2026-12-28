@@ -1844,7 +1844,7 @@
 @keyframes roll-in {
   from {
     opacity: 0;
-    transform: translateY(0.55em);
+    transform: translateY(var(--roll, 0.55em));
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1856,7 +1856,7 @@
     animation: none;
   }
 }
-/* The time, on a block that is marked as far as the session has come. */
+/* The time, in a vessel that fills with water as the session goes on (Fill). */
 .bar-time {
   position: relative;
   flex: none;
@@ -1872,21 +1872,13 @@
 }
 .bar-time {
   --wc: var(--point);
-  --wb: var(--bar-rail);
 }
-/* Waiting: the mark is still there, with its light off. A break is marked in grey. */
+/* Waiting: the water is still there, with its light off. A break's is grey. */
 .bar-time.held {
-  --wc: var(--point-dim);
-}
-.bar-time.free.held {
-  background: var(--point-dim);
+  --wc: var(--water-dim);
 }
 .bar-time.rest {
-  --wc: var(--bar-rest);
-}
-.bar-time.free.on {
-  background: var(--point);
-  color: var(--point-ink);
+  --wc: var(--water-rest);
 }
 .bar-face {
   position: relative;
@@ -1910,16 +1902,9 @@
   line-height: 16px;
   color: var(--bar-2);
 }
-/* The same face in ink, cut off where the mark ends (Fill keeps it there). */
-.bar-ink {
-  position: absolute;
-  inset: 0;
-  color: var(--point-ink);
-  clip-path: inset(0 100% 0 0);
-}
-.bar-ink small,
-.bar-time.free.on small {
-  color: color-mix(in oklab, var(--point-ink) var(--point-soft, 68%), var(--point));
+/* Over water a line of small print needs more than its usual grey. */
+.bar-time:is(.on, .held, .rest) small {
+  color: color-mix(in oklab, var(--bar-text) 95%, var(--bar));
 }
 .bar-options {
   justify-self: end;

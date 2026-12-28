@@ -79,12 +79,13 @@ export function pictureSpot(height: number, at: number, size = 20) {
   const middle = height / 2,
     half = size / 2;
   if (at <= 0 || at >= height) return middle;
-  // Over the surface comes the paler wave behind it (wave.ts), which would cross the picture too;
-  // a low capsule may only have the room to keep clear of the surface itself.
-  for (const over of [half + 15, half + 4]) {
-    if (middle >= at + half + 4 || middle <= at - over) return middle;
-    const spots = [at - over, at + half + 4].filter((y) => y - half >= 6 && y + half <= height - 6);
-    if (spots.length) return spots.sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle))[0];
+  // Past the surface its face still shows, and the water rocks. A low capsule may only have the
+  // room to keep clear of the surface itself.
+  for (const spare of [8, 4]) {
+    const spots = [at - half - spare, at + half + spare];
+    if (middle <= spots[0] || middle >= spots[1]) return middle;
+    const fits = spots.filter((y) => y - half >= 6 && y + half <= height - 6);
+    if (fits.length) return fits.sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle))[0];
   }
   return middle;
 }
