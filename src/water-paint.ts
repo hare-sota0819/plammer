@@ -152,7 +152,8 @@ void main() {
 }`;
 
 type Kit = {
-  canvas: OffscreenCanvas;
+  /** Safari before 17 has no WebGL off the page, so there it is a canvas never put on one. */
+  canvas: OffscreenCanvas | HTMLCanvasElement;
   gl: WebGL2RenderingContext;
   spots: Record<string, WebGLUniformLocation | null>;
 };
@@ -163,16 +164,23 @@ let lost = () => {};
 export const whenLost = (redraw: () => void) => (lost = redraw);
 
 function build(): Kit | null {
-  if (typeof OffscreenCanvas === 'undefined') return null;
-  const canvas = new OffscreenCanvas(1, 1),
-    gl = canvas.getContext('webgl2', {
-      alpha: true,
-      antialias: false,
-      depth: false,
-      powerPreference: 'low-power',
-      // Without a graphics chip the plainer drawing is the lighter one.
-      failIfMajorPerformanceCaveat: true,
-    });
+  const how: WebGLContextAttributes = {
+    alpha: true,
+    antialias: false,
+    depth: false,
+    powerPreference: 'low-power',
+    // Without a graphics chip the plainer drawing is the lighter one.
+    failIfMajorPerformanceCaveat: true,
+  };
+  let canvas: Kit['canvas'] =
+    typeof OffscreenCanvas === 'undefined'
+      ? document.createElement('canvas')
+      : new OffscreenCanvas(1, 1);
+  let gl = canvas.getContext('webgl2', how) as WebGL2RenderingContext | null;
+  if (!gl && !(canvas instanceof HTMLCanvasElement)) {
+    canvas = document.createElement('canvas');
+    gl = canvas.getContext('webgl2', how);
+  }
   if (!gl) return null;
   const program = gl.createProgram();
   for (const [kind, source] of [
@@ -232,7 +240,6 @@ function shade({ canvas, gl, spots }: Kit, s: Scene) {
   gl.uniform3fv(spots.cLine, s.tones.line);
   gl.uniform4fv(spots['uWords[0]'], s.words);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
-  return canvas.transferToImageBitmap();
 }
 
 const css = ([l, a, b]: Lab) => `oklab(${l} ${a} ${b})`;
@@ -271,15 +278,25 @@ function plain(ink: CanvasRenderingContext2D, s: Scene) {
 /** Draws a vessel on its canvas. */
 export function paint(canvas: HTMLCanvasElement, scene: Scene) {
   if (kit === undefined) kit = build();
-  // A canvas keeps the kind of drawing it began with.
-  const shown = kit && canvas.getContext('bitmaprenderer');
+  const from = kit?.canvas;
   if (canvas.width !== scene.w) canvas.width = scene.w;
   if (canvas.height !== scene.h) canvas.height = scene.h;
-  if (kit && shown) return shown.transferFromImageBitmap(shade(kit, scene));
+  if (kit) shade(kit, scene);
+  // Handed over where that can be, copied elsewhere. A canvas keeps the kind it began with.
+  if (from && 'transferToImageBitmap' in from) {
+    const shown = canvas.getContext('bitmaprenderer');
+    if (shown) return shown.transferFromImageBitmap(from.transferToImageBitmap());
+  }
   const ink = canvas.getContext('2d');
-  if (ink) return plain(ink, scene);
-  // It began with a graphics card that is gone for good.
-  const sheet = new OffscreenCanvas(scene.w, scene.h);
-  plain(sheet.getContext('2d') as unknown as CanvasRenderingContext2D, scene);
-  canvas.getContext('bitmaprenderer')?.transferFromImageBitmap(sheet.transferToImageBitmap());
+  if (ink && from) {
+    ink.setTransform(1, 0, 0, 1, 0, 0);
+    ink.clearRect(0, 0, scene.w, scene.h);
+    ink.drawImage(from, 0, 0);
+  } else if (ink) plain(ink, scene);
+  else {
+    // It began with a graphics card that is gone for good.
+    const sheet = new OffscreenCanvas(scene.w, scene.h);
+    plain(sheet.getContext('2d') as unknown as CanvasRenderingContext2D, scene);
+    canvas.getContext('bitmaprenderer')?.transferFromImageBitmap(sheet.transferToImageBitmap());
+  }
 }
