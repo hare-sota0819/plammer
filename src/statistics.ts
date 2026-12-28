@@ -32,7 +32,8 @@ export function dayList(from: string, to: string) {
 }
 export function formatDuration(seconds: number) {
   const minutes = Math.floor(Math.max(0, seconds) / 60);
-  return minutes >= 60 ? `${Math.floor(minutes / 60)}시간 ${minutes % 60}분` : `${minutes}분`;
+  if (minutes < 60) return `${minutes}분`;
+  return `${Math.floor(minutes / 60)}시간${minutes % 60 ? ` ${minutes % 60}분` : ''}`;
 }
 
 export type Source = { sessions: Session[]; tasks: Task[]; projects: Project[]; plans?: Plan[] };

@@ -390,8 +390,8 @@
   stroke-linejoin: round;
 }
 .day-meter {
-  flex: 0 1 248px;
-  min-width: 0;
+  flex: 0 0 auto;
+  min-width: 248px;
   margin-left: auto;
   padding-bottom: 8px;
 }

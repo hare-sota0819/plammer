@@ -217,14 +217,19 @@ export default function DayView({
     }));
   // Focus belongs to the plan of the same task it shares the most time with. Sitting down a few
   // minutes early, or once more right after, still counts as working on that plan.
+  let liveHome: (typeof drafts)[number] | undefined;
   for (const part of parts.filter((p) => shown(p.task)).sort((a, b) => a.start - b.start)) {
     const shared = (item: (typeof drafts)[number]) =>
       Math.min(item.end, part.end) - Math.max(item.start, part.start);
-    const home = drafts
+    let home = drafts
       .filter(
         (item) => item.kind === 'plan' && item.task?.id === part.task?.id && shared(item) > -EARLY,
       )
       .sort((a, b) => shared(b) - shared(a))[0];
+    // Taking the running session up again between two plans of one task goes on with the first.
+    if (part.running && liveHome && (!home || shared(home) <= 0) && shared(liveHome) > -EARLY)
+      home = liveHome;
+    if (part.running) liveHome = home;
     const before = drafts.at(-1);
     if (home) home.parts.push(part);
     // Unplanned stretches too close together for a line of text each share one.
@@ -448,7 +453,7 @@ export default function DayView({
   const row = (item: Item) => {
     const { task, plan } = item,
       seconds = item.parts.reduce((sum, part) => sum + (part.end - part.start) / 1000, 0),
-      isLive = item.parts.some((part) => part.running),
+      isLive = item.parts.some((part) => part.key === `live:${live.length - 1}`),
       selected = item.kind === 'plan' && task?.id === selectedId;
     const lines = linesOf(item),
       whole = plan

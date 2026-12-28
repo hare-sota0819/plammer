@@ -31,6 +31,8 @@
   line-height: 54px;
   font-weight: 750;
   letter-spacing: -0.035em;
+  /* Its first figure lines up with the words above and below. */
+  font-variant-numeric: proportional-nums;
   white-space: nowrap;
 }
 .stats-rise {

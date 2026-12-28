@@ -41,7 +41,10 @@ export function clock(seconds: number) {
 export function duration(seconds: number) {
   const s = Math.max(0, Math.floor(seconds));
   if (s < 60) return `${s}초`;
-  return (s >= 3600 ? `${Math.floor(s / 3600)}시간 ` : '') + `${Math.floor((s % 3600) / 60)}분`;
+  const hours = Math.floor(s / 3600),
+    minutes = Math.floor((s % 3600) / 60);
+  if (!hours) return `${minutes}분`;
+  return minutes ? `${hours}시간 ${minutes}분` : `${hours}시간`;
 }
 export function shortDuration(seconds: number) {
   const m = Math.floor(seconds / 60);

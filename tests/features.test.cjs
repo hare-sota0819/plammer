@@ -481,7 +481,7 @@ test('daily goals report progress against a minimum and a target', async () => {
   assert.equal(time.ratio, 0.5);
   assert.equal(time.reachedMin, true);
   assert.equal(time.reached, false);
-  assert.equal(time.text, '1시간 30분 / 3시간 0분');
+  assert.equal(time.text, '1시간 30분 / 3시간');
   const sessions = goalProgress(
     { dailyGoalType: 'sessions', dailyGoalTarget: 3, dailyGoalMin: 0 },
     day,
