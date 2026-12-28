@@ -160,6 +160,8 @@ export default function TimerBar({
                   {detail && <em>{detail}</em>}
                 </small>
               </span>
+              {/* Another task is being looked at: the way back to the one being timed. */}
+              {!phone && current && task.id !== ctx.selectedId && <u>열기</u>}
             </button>
           ) : (
             <button
@@ -185,7 +187,7 @@ export default function TimerBar({
           <button
             className={`bar-play${running ? ' on' : ''}`}
             aria-label={running ? '일시정지' : '시작'}
-            title={running ? '일시정지' : '시작'}
+            title={running ? '일시정지' : current ? '계속하기' : '시작'}
             disabled={blocked}
             onClick={onToggle}
           >

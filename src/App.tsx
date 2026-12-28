@@ -485,23 +485,21 @@ export default function App() {
   const left = selected ? planLeft(selected.id) : null,
     offered = selected && left ? (typed[selected.id] ?? String(left)) : minutes;
   const validMinutes =
-    Number.isInteger(Number(offered)) && Number(offered) >= 1 && Number(offered) <= 240;
-  async function selectTask(t: Task) {
+      Number.isInteger(Number(offered)) && Number(offered) >= 1 && Number(offered) <= 240,
+    // A length half typed for this task must not cost the session that is stopped for it.
+    startMinutes = validMinutes ? Number(offered) : data?.settings.defaultMinutes || 30,
+    startLength = mode === 'pomo' ? `${startMinutes}분` : '자율 측정';
+  function selectTask(t: Task) {
     if (t.archived || data?.projects.find((p) => p.id === t.projectId)?.archived) {
       setView('archive');
       return;
     }
-    await act(async () => {
-      if (current && current.taskId !== t.id && !t.completed) {
-        await api.command('timer:stop');
-        setToast('이전 업무의 집중 기록을 저장했어요.');
-      }
-      setSelectedId(t.id);
-      setShowTimer(true);
-      // A phone shows the task as a sheet over whatever page is open, 더보기 included.
-      if (!phone) setSidebar(false);
-      setOpenFolders((old) => new Set([...old, t.projectId]));
-    });
+    // Only looked at: a session being timed goes on with its own task.
+    setSelectedId(t.id);
+    setShowTimer(true);
+    // A phone shows the task as a sheet over whatever page is open, 더보기 included.
+    if (!phone) setSidebar(false);
+    setOpenFolders((old) => new Set([...old, t.projectId]));
   }
   // "바로 시작" in a menu: open the task and start it with the default mode and length.
   async function startTask(t: Task) {
@@ -544,8 +542,11 @@ export default function App() {
       if (current?.taskId === selectedId)
         await api.command(current.status === 'running' ? 'timer:pause' : 'timer:resume');
       else if (selected && !selected.completed) {
-        if (current) await api.command('timer:stop');
-        await api.command('timer:start', { taskId: selected.id, mode, minutes: Number(offered) });
+        if (current) {
+          await api.command('timer:stop');
+          setToast('이전 업무의 집중 기록을 저장했어요.');
+        }
+        await api.command('timer:start', { taskId: selected.id, mode, minutes: startMinutes });
       }
     });
   }
@@ -687,7 +688,7 @@ export default function App() {
       const found = projectOf(task);
       return projectTitle(found).replace('[Coursework] ', '');
     },
-    selectTask: (task) => void selectTask(task),
+    selectTask,
     startTask: (task) => void startTask(task),
     open: (next) => {
       setSidebar(false);
@@ -1149,7 +1150,7 @@ export default function App() {
                           className={`task-tree-row ${selectedId === t.id ? 'selected' : ''} ${t.completed ? 'completed' : ''}${waiting ? ' upcoming' : ''}${dropClass(t.id)}`}
                           key={t.id}
                           draggable={!t.completed}
-                          onClick={() => void selectTask(t)}
+                          onClick={() => selectTask(t)}
                           onContextMenu={(event) => taskMenu(event, p, t)}
                           onDragStart={(event) => {
                             event.stopPropagation();
@@ -1179,7 +1180,9 @@ export default function App() {
                           <span title={t.title}>{t.title}</span>
                           <small>
                             {current?.taskId === t.id ? (
-                              <b>{current.status === 'running' ? '집중 중' : '멈춤'}</b>
+                              <b className={current.status === 'running' ? 'on' : ''}>
+                                {current.status === 'running' ? '집중 중' : '멈춤'}
+                              </b>
                             ) : waiting ? (
                               `${shortDay(t.startDate)}부터`
                             ) : t.dueDate ? (
@@ -1333,7 +1336,7 @@ export default function App() {
                     completionDay(t) === recordDay(now))
                 }
                 taskSeconds={taskSeconds}
-                selectTask={(t) => void selectTask(t)}
+                selectTask={selectTask}
                 editProject={(p) => setDialog({ type: 'project', project: p })}
                 editTask={(t) => setDialog({ type: 'task', task: t })}
                 command={(name, payload) => void run(name, payload)}
@@ -1350,6 +1353,8 @@ export default function App() {
               onNext={() => void startNext()}
               onFold={() => setShowTimer(false)}
               onTag={setSearch}
+              onStart={() => void toggleTimer()}
+              length={startLength}
             />
           ) : (
             selected && (
@@ -1370,7 +1375,7 @@ export default function App() {
             sessions={
               sessionsOn(panelDay).filter((s) => recordDay(s.startedAt) === panelDay).length
             }
-            onOpen={(t) => void selectTask(t)}
+            onOpen={selectTask}
             run={run}
             menu={phone ? ctx.menu : undefined}
           />
@@ -1494,10 +1499,7 @@ export default function App() {
               })
             : void toggleTimer()
         }
-        onOpen={(task) => {
-          setSelectedId(task.id);
-          setShowTimer(true);
-        }}
+        onOpen={selectTask}
         sheet={timerSheet}
         setSheet={setTimerSheet}
       />
@@ -1516,6 +1518,8 @@ export default function App() {
               setSearch(tag);
               setShowTimer(false);
             }}
+            onStart={() => void toggleTimer()}
+            length={startLength}
             onFocus={() => {
               // Its own session is opened; anything else is started with the bar's settings.
               if (current?.taskId !== selected.id) void toggleTimer();
@@ -1654,7 +1658,7 @@ export default function App() {
             onOpen={() => {
               const task = data.tasks.find((t) => t.id === dialog.plan.taskId);
               setDialog(null);
-              if (task) void selectTask(task);
+              if (task) selectTask(task);
             }}
           />
         </Modal>
