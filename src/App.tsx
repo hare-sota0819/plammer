@@ -1602,6 +1602,7 @@ export default function App() {
             data={data}
             day={panelDay}
             taskId={dialog.taskId || selectedId || undefined}
+            startAt={dialog.startAt}
             close={() => setDialog(null)}
             onSave={async (fields) => {
               const plan = await api.command<Plan & { googleError?: string }>('plan:add', fields);

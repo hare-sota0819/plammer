@@ -466,33 +466,8 @@
   font-variant-numeric: tabular-nums;
   color: var(--text-3);
 }
-/* The capsule: grey until worked on, the colour down from the top as far as the work has come,
-   with its letter clear of the colour's edge. */
-.wd-row i {
-  position: relative;
-  display: grid;
-  place-items: center;
+.wd-row > .cap {
   height: 84px;
-  overflow: hidden;
-  border-radius: 22px;
-  background: color-mix(in srgb, var(--text) 9%, var(--main));
-  font-style: normal;
-}
-.wd-row i b {
-  position: relative;
-  font-size: 15px;
-  font-weight: 700;
-  color: color-mix(in srgb, var(--c) 70%, var(--text));
-}
-.wd-row i b.over {
-  color: var(--on);
-}
-.wd-row i u {
-  position: absolute;
-  inset: 0 0 auto;
-  height: var(--done);
-  background: var(--c);
-  text-decoration: none;
 }
 .wd-row p {
   display: grid;
@@ -558,12 +533,13 @@
   place-items: center;
   width: 24px;
   height: 24px;
-  border: 2px solid var(--c);
+  border: 1.75px solid color-mix(in srgb, var(--c) 52%, var(--main));
   border-radius: 50%;
   text-decoration: none;
   color: var(--on);
 }
 .wd-row.done s {
+  border-color: var(--c);
   background: var(--c);
 }
 
@@ -643,9 +619,8 @@
   }
   /* The day fills the window down to the screen's edge, whatever the screen's height. */
   .welcome-window .welcome-day {
-    --tall: clamp(84px, 11.5vh, 128px);
     display: grid;
-    gap: clamp(16px, 2.8vh, 32px);
+    gap: clamp(16px, 4.6vh, 60px);
     margin-top: 22px;
     padding-top: 26px;
     border-top: 1px solid var(--rule);
@@ -653,15 +628,8 @@
     mask-image: linear-gradient(#000 66%, transparent 97%);
   }
   .welcome-window .wd-row {
-    grid-template-columns: 44px 48px minmax(0, 1fr) 28px;
+    grid-template-columns: 44px 44px minmax(0, 1fr) 28px;
     column-gap: 16px;
-  }
-  .welcome-window .wd-row i {
-    height: var(--tall);
-    border-radius: 24px;
-  }
-  .welcome-window .wd-row i u:last-child b {
-    height: var(--tall);
   }
   .welcome-window .wd-row strong {
     font-size: 18px;

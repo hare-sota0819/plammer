@@ -3,6 +3,7 @@ import type { Ctx } from './ctx';
 import { isWeb, usePhone, usePullDown } from './phone';
 import type { Task } from './types';
 import { SWITCH } from './TaskPicker';
+import Digits from './Digits';
 import Fill from './Fill';
 import Slip from './Slip';
 import { clock, countdownStep, elapsed, span, timeOf } from './utils';
@@ -192,7 +193,9 @@ export default function TimerBar({
             onClick={onToggle}
           >
             <svg viewBox="0 0 16 16" aria-hidden="true">
-              {running ? <path d="M2 1h4v14H2zM10 1h4v14h-4z" /> : <path d="M3 0.5v15l12-7.5z" />}
+              {/* The triangle is two halves, which draw apart into the two bars. */}
+              <path d={running ? 'M2 1L6 1L6 15L2 15Z' : 'M3 0.5L9.2 4.4L9.2 11.6L3 15.5Z'} />
+              <path d={running ? 'M10 1L14 1L14 15L10 15Z' : 'M9 4.25L15 8L15 8L9 11.75Z'} />
             </svg>
           </button>
           {/* The time, on a block that is marked as far as the session has come: lit while it
@@ -214,15 +217,25 @@ export default function TimerBar({
                 <Fill dir="right" level={1 - step.fraction} running={running || !!rest} ink={ink} />
               </div>
             )}
+            {/* Nothing to count towards: all of it, and still in motion. */}
+            {!countdown && current && <Fill dir="right" level={1} running={running} />}
             <div className="bar-face">
-              <strong className={`timer-digits num${long}`}>{digits}</strong>
+              <Digits
+                className={`timer-digits num${long}`}
+                text={digits}
+                seconds={countdown ? step.remaining : spent}
+              />
               <small className="num">{goal}</small>
               {past && <small className="bar-past num">{past}</small>}
             </div>
             {/* The same again in ink, seen only where the mark has reached. */}
             {running && countdown && (
               <div className="bar-face bar-ink" aria-hidden="true" ref={ink}>
-                <strong className={`num${long}`}>{digits}</strong>
+                <Digits
+                  className={`num${long}`}
+                  text={digits}
+                  seconds={countdown ? step.remaining : spent}
+                />
                 <small className="num">{goal}</small>
               </div>
             )}

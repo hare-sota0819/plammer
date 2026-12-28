@@ -7,6 +7,8 @@ import { GoogleConnect } from './GoogleSettings';
 import { isMac } from './platform';
 import { usePhone } from './phone';
 import { DateRow } from './PhoneField';
+import Capsule, { turnOf } from './Capsule';
+import { guessPicture, Picture } from './pictures';
 import './onboarding.css';
 
 const api = window.focusdesk;
@@ -42,27 +44,41 @@ function Pen() {
  */
 function WelcomeDay() {
   const rows = [
-    ['09:00', '밤', '#d79127', 100, '09:00 – 10:00 · 1시간', '거래처 견적 정리', '50분 집중'],
-    ['10:30', '공', '#4f83cc', 33, '10:30 – 11:30 · 1시간', '라플라스 변환 3장 문제', '20분 집중'],
-    ['15:00', '회', '#2d9c75', 0, '15:00 – 16:00 · 1시간', 'RLC 회로 과제', ''],
-    ['16:30', '밤', '#d79127', 0, '16:30 – 17:30 · 1시간', '납품 계약서 검토', ''],
+    ['09:00', '밤식빵', '#d79127', 1, '09:00 – 10:00 · 1시간', '거래처 견적 정리', '1시간 집중'],
+    [
+      '10:30',
+      '수학',
+      '#4f83cc',
+      0.4,
+      '10:30 – 11:30 · 1시간',
+      '라플라스 변환 3장 문제',
+      '24분 집중',
+    ],
+    ['15:00', '회로', '#2d9c75', 0, '15:00 – 16:00 · 1시간', 'RLC 회로 과제', ''],
+    ['16:30', '밤식빵', '#d79127', 0, '16:30 – 17:30 · 1시간', '납품 계약서 검토', ''],
   ] as const;
   return (
     <div className="welcome-day" aria-hidden="true">
-      {rows.map(([at, letter, color, done, when, title, focus]) => (
+      {rows.map(([at, project, color, done, when, title, focus]) => (
         <div
-          className={`wd-row pc${done === 100 ? ' done' : ''}`}
+          className={`wd-row pc${done === 1 ? ' done' : ''}`}
           key={at}
-          style={{ '--pc': color, '--done': `${done}%` } as React.CSSProperties}
+          style={{ '--pc': color } as React.CSSProperties}
         >
           <time>{at}</time>
-          <i>
-            <u />
-            <b className={done === 100 ? 'over' : undefined}>{letter}</b>
-          </i>
+          <span className="cap">
+            <Capsule
+              share={done}
+              height={84}
+              live={done > 0 && done < 1}
+              running={done > 0 && done < 1}
+              turn={turnOf(at)}
+              picture={<Picture name={guessPicture(project)} size={20} />}
+            />
+          </span>
           <p>
             <small>{when}</small>
-            {done > 0 && done < 100 ? (
+            {done > 0 && done < 1 ? (
               <strong>
                 <mark className="pt">{title}</mark>
                 <Pen />
@@ -72,7 +88,7 @@ function WelcomeDay() {
             )}
             {focus && <em>{focus}</em>}
           </p>
-          <s>{done === 100 && <Check size={14} strokeWidth={3} />}</s>
+          <s>{done === 1 && <Check size={14} strokeWidth={3} />}</s>
         </div>
       ))}
     </div>

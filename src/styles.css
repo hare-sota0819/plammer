@@ -889,20 +889,18 @@ body:has(.mini-timer-window) {
   border-radius: 12px;
   background: var(--bar-rail);
 }
-.mini-time b {
-  position: absolute;
-  inset: 0 auto 0 0;
-  background: var(--point);
+/* What fills it (water.css): the mark while it runs, the mark with its light off, a break's grey. */
+.mini-time {
+  --wc: var(--point);
+  --wb: var(--bar-rail);
 }
-.mini-time.held b,
-.mini-time.free.held {
-  background: var(--point-dim);
+.mini-time.held {
+  --wc: var(--point-dim);
 }
-.mini-time.rest b {
-  background: var(--bar-rest);
+.mini-time.rest {
+  --wc: var(--bar-rest);
 }
 .mini-time.free.on {
-  background: var(--point);
   color: var(--point-ink);
 }
 .mini-time strong {
@@ -919,7 +917,6 @@ body:has(.mini-timer-window) {
   inset: 0;
   text-align: center;
   color: var(--point-ink);
-  clip-path: inset(0 calc(100% - var(--done)) 0 0);
 }
 .mini-task-line {
   flex: 1;

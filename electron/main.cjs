@@ -231,6 +231,7 @@ else {
         timer.tick();
         extras.tick();
         updateTray();
+        updateTaskbar();
         checkDue();
       }, 1000);
       syncHandle = setInterval(() => {
@@ -308,6 +309,20 @@ function broadcast() {
   for (const win of BrowserWindow.getAllWindows())
     if (!win.isDestroyed()) win.webContents.send('focusdesk:state', state);
   updateTray();
+  updateTaskbar();
+}
+// How far the session has come, under the app's icon in the taskbar: it can be read there while
+// another app is in front. A session without an aim has nothing to show there.
+let barShown = '';
+function updateTaskbar() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const t = timer.snapshot(),
+    share = t?.targetSeconds > 0 ? Math.min(1, t.elapsedSeconds / t.targetSeconds) : -1,
+    mode = t?.status === 'paused' ? 'paused' : 'normal',
+    step = `${mode} ${Math.round(share * 200)}`;
+  if (step === barShown) return;
+  barShown = step;
+  mainWindow.setProgressBar(share, { mode });
 }
 function notice(message) {
   for (const win of BrowserWindow.getAllWindows())
@@ -430,6 +445,7 @@ function createMain() {
       )
       ? { x: saved.x, y: saved.y, width: saved.width, height: saved.height }
       : {};
+  barShown = '';
   mainWindow = new BrowserWindow({
     ...frame,
     ...restored,

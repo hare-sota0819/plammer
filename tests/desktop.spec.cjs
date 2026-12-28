@@ -188,7 +188,7 @@ test('create project/task, time a session, sync widget, persist after restart', 
   await page.getByRole('button', { name: '시작', exact: true }).click();
   await expect(page.locator('.timer-digits')).toHaveText(/00:|01:/);
   // Opened, the pomodoro is marked along the time; its ring is kept for the folded mark.
-  await expect(widget.locator('.mini-time b')).toBeVisible();
+  await expect(widget.locator('.mini-time .w-front')).toBeVisible();
   await expect(widget.locator('.mini-pomo-circle')).toHaveCount(1);
   await widget.screenshot({ path: 'test-results/focusdesk-widget-pomodoro.png' });
   await page.getByRole('button', { name: '세션 종료', exact: true }).click();
@@ -305,9 +305,8 @@ test('delete a saved focus session updates history without stopping the active t
   expect(after.sessions.some((s) => s.id === removed.id)).toBe(false);
   expect(after.tasks).toEqual(before.tasks);
   expect(after.timer.status).toBe('running');
-  await expect(page.locator('.day-act:not(.running)')).toHaveCount(
-    after.sessions.reduce((sum, s) => sum + s.segments.length, 0),
-  );
+  // What is being timed is on the line, with water in its capsule.
+  await expect(page.locator('.day-item.live .water')).toHaveCount(1);
   await page.getByRole('button', { name: '세션 종료', exact: true }).click();
   await page.screenshot({ path: 'test-results/focusdesk-session-delete.png' });
 });
@@ -645,7 +644,8 @@ test('manual focus records update daily totals, validate overlaps, cross midnigh
     await expect(win.locator('.day-record')).toHaveCount(1);
     await expect(win.locator('.day-record')).toContainText('직접 추가');
     await expect(win.locator('.day-line')).toContainText('Sample task');
-    await expect(win.locator('.day-act:not(.running)')).toHaveCount(1);
+    await expect(win.locator('.day-item.loose')).toHaveCount(1);
+    await expect(win.locator('.day-item.loose')).toContainText('09:00 – 10:30');
     await expect(win.locator('.day-week button[aria-pressed="true"] u')).toHaveCount(1);
     const saved = await win.evaluate(() => window.focusdesk.command('snapshot'));
     expect(saved.sessions[0].seconds).toBe(5400);
@@ -2403,7 +2403,7 @@ test('the mini timer folds to a mark while the pointer is away and opens when it
     await launched.close();
   }
 });
-test('the timeline places focus by its times, side by side only when times overlap', async () => {
+test('the timeline keeps every record whole, however short and however close to the next', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archive-lane-'));
   testWorkspace(dir);
   const past = new Date();
@@ -2436,25 +2436,35 @@ test('the timeline places focus by its times, side by side only when times overl
     await win
       .getByLabel('기록 날짜', { exact: true })
       .fill(`${past.getFullYear()}-${pad(past.getMonth() + 1)}-${pad(past.getDate())}`);
-    const blocks = win.locator('.day-act');
-    await expect(blocks).toHaveCount(5);
-    const boxes = await blocks.evaluateAll((elements) =>
-      elements.map((element) => {
-        const box = element.getBoundingClientRect();
-        return { title: element.title, x: box.x, y: box.y, right: box.right, bottom: box.bottom };
-      }),
-    );
-    const find = (time) => boxes.find((box) => box.title.includes(time));
-    // None of these sessions share a minute, so all of them stay in the first lane, 40px wide.
-    for (const box of boxes) {
-      expect(Math.round(box.x)).toBe(Math.round(boxes[0].x));
-      expect(Math.round(box.right - box.x)).toBe(40);
+    // Stretches with no more than a break between them are one thing: 18:03 with 19:58, and the
+    // two of a minute each.
+    const items = win.locator('.day-item.loose');
+    await expect(items).toHaveCount(3);
+    await expect(items.nth(0)).toContainText('11:23 – 11:48');
+    await expect(items.nth(1)).toContainText('18:03 – 20:04');
+    await expect(items.nth(1)).toContainText('1시간 49분');
+    await expect(items.nth(1)).toContainText('2번에 나눠');
+    await expect(items.nth(2)).toContainText('20:30 – 20:33');
+    await expect(items.nth(2).locator('.day-sum strong')).toHaveText('2분');
+    // Each has a capsule at least as tall as it is wide, a gap to the next, and words of its own.
+    const boxes = (selector) =>
+      win.locator(selector).evaluateAll((elements) =>
+        elements.map((element) => {
+          const { x, y, right, bottom } = element.getBoundingClientRect();
+          return { x, y, right, bottom };
+        }),
+      );
+    const caps = await boxes('.day-cap'),
+      words = await boxes('.day-item .day-open');
+    for (const [i, box] of caps.entries()) {
+      expect(Math.round(box.right - box.x)).toBe(44);
+      expect(Math.round(box.bottom - box.y)).toBeGreaterThanOrEqual(44);
+      if (!i) continue;
+      expect(box.y - caps[i - 1].bottom).toBeGreaterThanOrEqual(9.5);
+      expect(words[i].y).toBeGreaterThanOrEqual(words[i - 1].bottom);
     }
-    // Each starts where its time says: an hour is 62px, so two minutes are just over 2px.
-    expect(find('20:32').y - find('20:30').y).toBeCloseTo((2 / 60) * 62, 0);
-    expect(find('19:58').y - find('18:03').y).toBeCloseTo((115 / 60) * 62, 0);
-    // A block is at least 4px tall, whatever its length.
-    expect(find('20:30').bottom - find('20:30').y).toBeCloseTo(4, 0);
+    // The longest is the tallest.
+    expect(caps[1].bottom - caps[1].y).toBeGreaterThan(caps[0].bottom - caps[0].y + 40);
     await win.screenshot({ path: 'test-results/archive-timeline-short.png' });
   } finally {
     await launched.close();
@@ -2488,15 +2498,18 @@ test('the day shows plans with the focus spent on them: start, finish and give a
     const item = win.locator('.day-item.plan', { hasText: 'Sample task' }),
       other = win.locator('.day-item.plan', { hasText: 'Another task' });
     await expect(win.locator('.day-meter')).toContainText('계획 1시간 30분 중 0분 집중');
-    // Two plans at once stand side by side.
-    const x = async (locator) => (await locator.locator('.day-cap').boundingBox()).x;
-    expect((await x(other)) - (await x(item))).toBeCloseTo(48, 0);
+    // Two plans at once follow one another, and the line between them says so.
+    const cap = (locator) => locator.locator('.day-cap').boundingBox();
+    const [one, two] = [await cap(item), await cap(other)];
+    expect(two.x).toBeCloseTo(one.x, 0);
+    expect(two.y).toBeGreaterThan(one.y + one.height + 9);
+    await expect(win.locator('.day-join.clash')).toHaveText('09:00 계획과 30분 겹쳐요');
     // Both have a time, so the list beside the day is empty; it fills on a day without plans.
     const list = win.getByRole('region', { name: '시간을 안 정한 업무' });
     await expect(list.locator('li')).toHaveCount(0);
     await win.getByRole('button', { name: '이전 날', exact: true }).click();
     await expect(win.locator('.day-week button[aria-pressed="true"] u')).toHaveCount(1);
-    await expect(win.locator('.day-item.loose')).toContainText('30분 집중');
+    await expect(win.locator('.day-item.loose .day-sum strong')).toHaveText('30분');
     await expect(list.locator('li')).toHaveCount(2);
     // Its + opens the form for that task on the day being looked at.
     await list.getByRole('button', { name: 'Another task 시간 정하기' }).click();
@@ -2506,7 +2519,7 @@ test('the day shows plans with the focus spent on them: start, finish and give a
     );
     await form.getByRole('button', { name: '계획 저장' }).click();
     await expect(list.locator('li')).toHaveCount(1);
-    await expect(other).toContainText('30분 집중');
+    await expect(other.locator('.day-sum strong')).toHaveText('30분');
     // Choosing a plan brings its start button; the round check finishes and reopens the task.
     await win.locator('.day-head').getByRole('button', { name: '오늘', exact: true }).click();
     await item.locator('.day-open').click();
@@ -2519,6 +2532,95 @@ test('the day shows plans with the focus spent on them: start, finish and give a
     expect((await snapshot()).tasks.find((t) => t.id === sample.id).completed).toBe(true);
     await check.click();
     await expect(check).not.toBeChecked();
+  } finally {
+    await launched.close();
+  }
+});
+test('a plan is carried and drawn out by its capsule, and an empty stretch takes a new one', async () => {
+  test.skip(isMac, 'Time plans are made in Apple’s calendar on a Mac');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archive-carry-'));
+  testWorkspace(dir);
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const at = (hour, minute = 0) => new Date(tomorrow).setHours(hour, minute, 0, 0);
+  const store = new Store(path.join(dir, 'focusdesk.sqlite'));
+  const task = store.tasks().find((t) => t.title === 'Sample task');
+  store.addPlan({ taskId: task.id, startAt: at(9), endAt: at(10) });
+  store.close();
+  const launched = await electron.launch({
+    args: [path.resolve('.')],
+    env: { ...process.env, FOCUSDESK_TEST: '1', FOCUSDESK_DATA_DIR: dir },
+  });
+  try {
+    const win = await launched.firstWindow();
+    await win.waitForLoadState('domcontentloaded');
+    const plan = async () =>
+      (await win.evaluate(() => window.focusdesk.command('snapshot'))).plans[0];
+    await win.getByRole('button', { name: '다음 날', exact: true }).click();
+    const item = win.locator('.day-item.plan'),
+      middle = async (selector) => {
+        const box = await item.locator(selector).boundingBox();
+        return [box.x + box.width / 2, box.y + box.height / 2];
+      };
+    await expect(item).toContainText('09:00 – 10:00');
+    // Carried, it rides with the pointer while the day stands still, and lands at the time its top
+    // is beside.
+    const clock = async (time) => {
+      const box = await win.locator('.day-line > time.soft', { hasText: time }).boundingBox();
+      return box.y + box.height / 2;
+    };
+    const top = async () => (await item.locator('.day-cap').boundingBox()).y;
+    let [x, y] = await middle('.day-cap');
+    const noon = y + (await clock('12:00')) - (await top());
+    await win.mouse.move(x, y);
+    await win.mouse.down();
+    await win.mouse.move(x, y + 30, { steps: 5 });
+    await expect(item).toHaveClass(/lifted/);
+    await expect(item).toContainText('09:00 – 10:00');
+    await expect(win.locator('.day-ride .day-cap')).toBeVisible();
+    await win.mouse.move(x, noon, { steps: 5 });
+    await expect(win.locator('.day-pill')).toHaveText('12:00 – 13:00');
+    await expect(win.locator('.day-land')).toHaveText('12:00');
+    await win.mouse.up();
+    await expect(item).toContainText('12:00 – 13:00');
+    await expect(win.locator('.day-ride')).toHaveCount(0);
+    await expect.poll(async () => (await plan()).startAt).toBe(at(12));
+    expect((await plan()).endAt).toBe(at(13));
+    // Letting go was not a click on it.
+    await expect(item).not.toHaveClass(/selected/);
+    // Escape leaves it where it was.
+    [x, y] = await middle('.day-cap');
+    await win.mouse.move(x, y);
+    await win.mouse.down();
+    await win.mouse.move(x, y + 145, { steps: 5 });
+    await expect(win.locator('.day-ride')).toHaveCount(1);
+    await win.keyboard.press('Escape');
+    await expect(win.locator('.day-ride')).toHaveCount(0);
+    await win.mouse.up();
+    await expect(item).toContainText('12:00 – 13:00');
+    expect((await plan()).startAt).toBe(at(12));
+    // Its lower end makes it longer: it grows with the pointer, and says its length.
+    [x, y] = await middle('.day-grip');
+    await win.mouse.move(x, y);
+    await win.mouse.down();
+    await win.mouse.move(x, y + 33, { steps: 5 });
+    await expect(win.locator('.day-pill')).toHaveText('12:00 – 13:40 1시간 40분');
+    await win.mouse.up();
+    await expect(item).toContainText('12:00 – 13:40 · 1시간 40분');
+    await expect.poll(async () => (await plan()).endAt).toBe(at(13, 40));
+    // A press on the empty hours after it opens the form at that time.
+    const free = win.locator('.day-free').last(),
+      box = await free.boundingBox();
+    await win.mouse.move(box.x + 200, box.y + 80);
+    const offered = await win.locator('.day-ghost').textContent();
+    expect(offered).toMatch(/^1[1-7]:(00|15|30|45)에 계획 넣기$/);
+    await win.mouse.click(box.x + 200, box.y + 80);
+    const form = win.getByRole('dialog', { name: '시간 계획 추가' });
+    await expect(form.getByLabel('시작 시각')).toHaveValue(offered.slice(0, 5));
+    await form.getByRole('button', { name: '취소' }).click();
+    // Picking a menu or pressing it still works as before.
+    await item.locator('.day-open').click();
+    await expect(win.locator('.task-name')).toContainText('Sample task');
   } finally {
     await launched.close();
   }
@@ -4077,7 +4179,7 @@ test('looking at another task leaves the timer with its own, and only starting t
       list: () => tree('Looked at').click(),
       queue: () => win.locator('.queue-row', { hasText: 'Looked at' }).locator('strong').click(),
       timeline: () =>
-        win.locator('.day-item', { hasText: 'Looked at' }).locator('.day-open').click(),
+        win.locator('.day-item.plan', { hasText: 'Looked at' }).locator('.day-open').click(),
       picker: async () => {
         await win.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+p`);
         const found = win.locator('.task-picker [role="option"]');

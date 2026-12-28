@@ -297,7 +297,7 @@ export type DialogState =
   | { type: 'project'; project?: Project }
   // `taskId`: the task it is for; the selected one when left out.
   | { type: 'addSession'; taskId?: string }
-  | { type: 'plan'; taskId?: string }
+  | { type: 'plan'; taskId?: string; startAt?: number }
   | { type: 'planDetail'; plan: Plan }
   | { type: 'editSession'; session: Session }
   | { type: 'deleteSession'; session: Session }
