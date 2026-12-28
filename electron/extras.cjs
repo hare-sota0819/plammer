@@ -108,6 +108,12 @@ function createExtras({
     rest = { ...pending, startedAt: now(), endsAt: now() + pending.seconds * 1000 };
     pending = null;
   }
+  /** Puts a plan at other times. At its new time it is announced again. */
+  function movePlan(id, times) {
+    const plan = store.movePlan(id, times);
+    announcedPlans.delete(plan.id);
+    return plan;
+  }
   function clearBreak() {
     rest = null;
     pending = null;
@@ -138,6 +144,7 @@ function createExtras({
       announcedPlans.add(plan.id);
       const task = store.task(plan.taskId);
       if (!task || task.completed || task.archived || timer.state?.taskId === plan.taskId) continue;
+      if (store.projects().find((project) => project.id === task.projectId)?.archived) continue;
       notify('계획한 시간', `${task.title} · ${hhmm(plan.startAt)}–${hhmm(plan.endAt)}`);
       play('plan');
       notice(`계획한 시간이에요: ${task.title}`);
@@ -260,7 +267,13 @@ function createExtras({
       case 'queue:next':
         return { result: startNext(String(p.skip || '')) };
       case 'session:update':
-        return { result: store.updateSessionTimes(String(p.id || ''), p.startedAt, p.endedAt) };
+        return {
+          result: store.updateSession(String(p.id || ''), {
+            taskId: p.taskId,
+            startedAt: p.startedAt,
+            endedAt: p.endedAt,
+          }),
+        };
       case 'task:extras': {
         const result = store.updateTaskExtras(String(p.id || ''), p);
         // Choosing a step while this task is being timed relabels the session that is running.
@@ -277,12 +290,10 @@ function createExtras({
             endAt: p.endAt,
           }),
         };
-      case 'plan:move': {
-        const result = store.movePlan(String(p.id || ''), { startAt: p.startAt, endAt: p.endAt });
-        // At its new time it is announced again.
-        announcedPlans.delete(result.id);
-        return { result };
-      }
+      case 'plan:move':
+        return {
+          result: movePlan(String(p.id || ''), { startAt: p.startAt, endAt: p.endAt }),
+        };
       case 'plan:delete':
         store.deletePlan(String(p.id || ''));
         return { result: null };
@@ -341,7 +352,9 @@ function createExtras({
   return {
     prefs,
     onSessionEnd,
+    startBreak,
     clearBreak,
+    movePlan,
     tick,
     snapshot,
     applyPrefs,

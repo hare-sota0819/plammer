@@ -202,7 +202,10 @@ function createHost({
   function taskInput(p) {
     if (!p || typeof p !== 'object') throw new Error('업무 정보를 확인해 주세요.');
     const title = text(p.title);
-    if (!store.projects().some((x) => x.id === p.projectId && !x.archived))
+    if (
+      p.projectId !== 'inbox' &&
+      !store.projects().some((x) => x.id === p.projectId && !x.archived)
+    )
       throw new Error('프로젝트를 선택해 주세요.');
     const date = p.dueDate || '',
       start = p.startDate || '';
@@ -219,7 +222,7 @@ function createHost({
       throw new Error('메모와 태그를 확인해 주세요.');
     return {
       title,
-      projectId: p.projectId,
+      projectId: store.projectId(p.projectId),
       notes: p.notes,
       tags: [...new Set(p.tags.map((x) => x.trim()).filter(Boolean))],
       dueDate: date,

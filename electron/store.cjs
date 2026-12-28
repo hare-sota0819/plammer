@@ -286,6 +286,21 @@ class Store {
       );
     return project;
   }
+  /**
+   * The project for work that was put in none (미분류), made the first time something needs it.
+   * Apple's default reminder list feeds the same one.
+   */
+  ensureInbox() {
+    const found = this.projects().find((project) => project.isInbox && !project.archived);
+    if (found) return found;
+    const project = this.addProject({ name: '미분류', mark: 'squareOutline' });
+    this.setSetting('reminderProjectId', project.id);
+    return { ...project, isInbox: true };
+  }
+  /** A project as a form names it: 'inbox' stands for the one above, there yet or not. */
+  projectId(value) {
+    return value === 'inbox' ? this.ensureInbox().id : value;
+  }
   updateProject(id, { name, color, mark }) {
     const old = this.projects().find((p) => p.id === id);
     this.db
@@ -603,10 +618,11 @@ class Store {
         .prepare('INSERT OR REPLACE INTO session_steps(sessionId,stepId,stepTitle) VALUES(?,?,?)')
         .run(s.id, stepId, stepTitle);
   }
-  addManualSession(input, { now = Date.now() } = {}) {
-    const { taskId, startedAt, endedAt } = input || {};
-    if (typeof taskId !== 'string' || !this.task(taskId))
-      throw new Error('기록을 연결할 업무를 선택해 주세요.');
+  /**
+   * Refuses times a record written by hand cannot have: none at all, still ahead, or already
+   * taken by another record or by the session being timed.
+   */
+  checkRecordTimes(startedAt, endedAt, now, except = '') {
     if (
       ![startedAt, endedAt].every(
         (value) => Number.isFinite(value) && value >= 0 && value <= 8640000000000000,
@@ -614,27 +630,45 @@ class Store {
     )
       throw new Error('시작과 종료 일시를 확인해 주세요.');
     if (endedAt - startedAt < 1000) throw new Error('종료 일시는 시작보다 최소 1초 뒤여야 해요.');
-    if (endedAt > now) throw new Error('아직 지나지 않은 시간은 집중 기록으로 추가할 수 없어요.');
+    if (endedAt > now) throw new Error('아직 지나지 않은 시간은 집중 기록으로 남길 수 없어요.');
     const overlaps = (part) => part.start < endedAt && part.end > startedAt;
-    const saved = this.db
-      .prepare('SELECT segments FROM sessions WHERE startedAt < ? AND endedAt > ?')
-      .all(endedAt, startedAt);
-    if (saved.some((session) => JSON.parse(session.segments).some(overlaps)))
+    const others = this.db
+      .prepare('SELECT segments FROM sessions WHERE id<>? AND startedAt < ? AND endedAt > ?')
+      .all(except, endedAt, startedAt);
+    if (others.some((other) => JSON.parse(other.segments).some(overlaps)))
       throw new Error('기존 집중 기록과 시간이 겹쳐요. 시작과 종료 일시를 조정해 주세요.');
     const active = this.getSetting('activeTimer');
-    if (active) {
-      const parts = [...active.segments];
-      if (active.status === 'running' && active.segmentStart !== null) {
-        const past = parts.reduce((sum, part) => sum + (part.end - part.start) / 1000, 0);
-        const end =
-          active.mode === 'pomo'
-            ? Math.min(now, active.segmentStart + Math.max(0, active.targetSeconds - past) * 1000)
-            : now;
-        if (end > active.segmentStart) parts.push({ start: active.segmentStart, end });
-      }
-      if (parts.some(overlaps))
-        throw new Error('현재 타이머의 집중 시간과 겹쳐요. 다른 시간대로 기록해 주세요.');
+    if (!active) return;
+    const parts = [...active.segments];
+    if (active.status === 'running' && active.segmentStart !== null) {
+      const past = parts.reduce((sum, part) => sum + (part.end - part.start) / 1000, 0);
+      const end =
+        active.mode === 'pomo'
+          ? Math.min(now, active.segmentStart + Math.max(0, active.targetSeconds - past) * 1000)
+          : now;
+      if (end > active.segmentStart) parts.push({ start: active.segmentStart, end });
     }
+    if (parts.some(overlaps))
+      throw new Error('현재 타이머의 집중 시간과 겹쳐요. 다른 시간대로 기록해 주세요.');
+  }
+  /** Adds a record by hand, for a task there is or for `newTask`, which is made along with it. */
+  addManualSession(input, { now = Date.now() } = {}) {
+    const { startedAt, endedAt, newTask } = input || {};
+    let taskId = input?.taskId;
+    const title = typeof newTask?.title === 'string' ? newTask.title.trim() : '';
+    if (newTask) {
+      if (!title || title.length > 500) throw new Error('업무 이름을 적어 주세요.');
+      if (
+        newTask.projectId !== 'inbox' &&
+        !this.projects().some((project) => project.id === newTask.projectId && !project.archived)
+      )
+        throw new Error('프로젝트를 선택해 주세요.');
+    } else if (typeof taskId !== 'string' || !this.task(taskId))
+      throw new Error('기록을 연결할 업무를 선택해 주세요.');
+    this.checkRecordTimes(startedAt, endedAt, now);
+    // Only once the record itself can be kept, so a refused one leaves no task behind.
+    if (newTask)
+      taskId = this.addLocalTask({ title, projectId: this.projectId(newTask.projectId) }).id;
     const session = {
       id: randomUUID(),
       taskId,
@@ -851,44 +885,44 @@ class Store {
       );
     return this.task(id);
   }
-  // Correcting a record replaces its pauses with one continuous block, so it is stored like a manual entry.
-  updateSessionTimes(id, startedAt, endedAt, { now = Date.now() } = {}) {
+  /**
+   * Corrects a record: which task it was for, and when it was. New times replace its pauses with
+   * one continuous block, so it is stored like a manual entry; a record whose times stay as they
+   * were keeps the way it was measured.
+   */
+  updateSession(id, { taskId, startedAt, endedAt }, { now = Date.now() } = {}) {
     const session = this.db.prepare('SELECT * FROM sessions WHERE id=?').get(id);
     if (!session) throw new Error('집중 기록을 찾을 수 없어요.');
-    if (
-      ![startedAt, endedAt].every(
-        (value) => Number.isFinite(value) && value >= 0 && value <= 8640000000000000,
-      )
-    )
-      throw new Error('시작과 종료 일시를 확인해 주세요.');
-    if (endedAt - startedAt < 1000) throw new Error('종료 일시는 시작보다 최소 1초 뒤여야 해요.');
-    if (endedAt > now) throw new Error('아직 지나지 않은 시간은 집중 기록으로 남길 수 없어요.');
-    const overlaps = (part) => part.start < endedAt && part.end > startedAt;
-    const others = this.db
-      .prepare('SELECT segments FROM sessions WHERE id<>? AND startedAt < ? AND endedAt > ?')
-      .all(id, endedAt, startedAt);
-    if (others.some((other) => JSON.parse(other.segments).some(overlaps)))
-      throw new Error('기존 집중 기록과 시간이 겹쳐요. 시작과 종료 일시를 조정해 주세요.');
-    const active = this.getSetting('activeTimer');
-    if (active) {
-      const parts = [...active.segments];
-      if (active.status === 'running' && active.segmentStart !== null)
-        parts.push({ start: active.segmentStart, end: now });
-      if (parts.some(overlaps))
-        throw new Error('현재 타이머의 집중 시간과 겹쳐요. 다른 시간대로 기록해 주세요.');
+    const moved =
+      (startedAt !== undefined && startedAt !== session.startedAt) ||
+      (endedAt !== undefined && endedAt !== session.endedAt);
+    if (taskId !== undefined && (typeof taskId !== 'string' || !this.task(taskId)))
+      throw new Error('기록을 연결할 업무를 선택해 주세요.');
+    const from = startedAt ?? session.startedAt,
+      to = endedAt ?? session.endedAt;
+    if (moved) this.checkRecordTimes(from, to, now, id);
+    this.db.exec('BEGIN');
+    try {
+      if (moved)
+        this.db
+          .prepare(
+            "UPDATE sessions SET mode='manual', targetSeconds=0, startedAt=?, endedAt=?, seconds=?, segments=? WHERE id=?",
+          )
+          .run(from, to, (to - from) / 1000, JSON.stringify([{ start: from, end: to }]), id);
+      if (taskId !== undefined && taskId !== session.taskId) {
+        this.db.prepare('UPDATE sessions SET taskId=? WHERE id=?').run(taskId, id);
+        // The step it was spent on was one of the other task's.
+        this.db.prepare('DELETE FROM session_steps WHERE sessionId=?').run(id);
+      }
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
     }
-    this.db
-      .prepare(
-        "UPDATE sessions SET mode='manual', targetSeconds=0, startedAt=?, endedAt=?, seconds=?, segments=? WHERE id=?",
-      )
-      .run(
-        startedAt,
-        endedAt,
-        (endedAt - startedAt) / 1000,
-        JSON.stringify([{ start: startedAt, end: endedAt }]),
-        id,
-      );
     return this.sessions().find((item) => item.id === id);
+  }
+  updateSessionTimes(id, startedAt, endedAt, options) {
+    return this.updateSession(id, { startedAt, endedAt }, options);
   }
   sessions() {
     return this.db

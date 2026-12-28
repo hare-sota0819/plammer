@@ -264,3 +264,36 @@ test('the other made-up days: a crowded one with two plans at once, and one with
   assert.equal(empty.sessions.filter((session) => session.startedAt >= midnight).length, 0);
   assert.ok(empty.projects.length >= 4);
 });
+
+test('with no project yet, a task and a record go in 미분류', async (t) => {
+  const w = workspace(t);
+  await w.host.command('onboarding:done', { username: 'Test', goalName: '', goalDate: '' });
+  await assert.rejects(
+    w.host.command('task:add', { projectId: 'inbox', title: '', notes: '', tags: [] }),
+  );
+  assert.equal(w.host.snapshot().projects.length, 0, 'nothing is made for a refused task');
+  const task = await w.host.command('task:add', {
+    projectId: 'inbox',
+    title: 'First',
+    notes: '',
+    tags: [],
+  });
+  const record = await w.host.command('session:add', {
+    newTask: { title: 'Second', projectId: 'inbox' },
+    startedAt: w.now() - 60 * MIN,
+    endedAt: w.now(),
+  });
+  const { projects, tasks } = w.host.snapshot();
+  assert.deepEqual(
+    projects.map((project) => [project.name, project.isInbox]),
+    [['미분류', true]],
+  );
+  assert.deepEqual(new Set(tasks.map((item) => item.projectId)), new Set([task.projectId]));
+  const changed = await w.host.command('session:update', {
+    id: record.id,
+    taskId: task.id,
+    startedAt: record.startedAt,
+    endedAt: record.endedAt,
+  });
+  assert.equal(changed.taskId, task.id);
+});
