@@ -39,21 +39,17 @@ import {
   type MouseEvent,
 } from 'react';
 import {
-  Archive,
-  BookOpen,
   CalendarArrowUp,
   CalendarDays,
   ChevronRight,
   Flag,
   Folder,
   LayoutTemplate,
-  ListChecks,
   LoaderCircle,
   MoreHorizontal,
   PanelLeft,
   Pencil,
   Plus,
-  Settings,
   Target,
   X,
 } from 'lucide-react';
@@ -71,6 +67,7 @@ import type {
 } from './types';
 import type { Ctx } from './ctx';
 import { isMac, deviceName, keyLabel, settingsLabel } from './platform';
+import { Icon } from './icons';
 import { ProjectColourPicker } from './ProjectColour';
 import { applyPoint } from './Point';
 import {
@@ -903,6 +900,7 @@ export default function App() {
                 setDay(recordDay(Date.now()));
               }}
             >
+              {!phone && <Icon name="today" />}
               오늘
             </button>
             <button
@@ -910,13 +908,16 @@ export default function App() {
               data-nav="calendar"
               onClick={() => setView('calendar')}
             >
+              {!phone && <Icon name="calendar" />}
               달력
             </button>
             <button className={view === 'tasks' ? 'active' : ''} onClick={() => setView('tasks')}>
-              {phone && (
+              {phone ? (
                 <i className="more-tile" aria-hidden="true">
-                  <ListChecks size={18} />
+                  <Icon name="tasks" />
                 </i>
+              ) : (
+                <Icon name="tasks" />
               )}
               모든 업무<span>{pendingTasks.length}</span>
               {phone && <ChevronRight className="more-go" size={18} aria-hidden="true" />}
@@ -926,16 +927,19 @@ export default function App() {
               data-nav="stats"
               onClick={() => setView('stats')}
             >
+              {!phone && <Icon name="stats" />}
               통계
             </button>
             <button
               className={view === 'archive' ? 'active' : ''}
               onClick={() => setView('archive')}
             >
-              {phone && (
+              {phone ? (
                 <i className="more-tile" aria-hidden="true">
-                  <Archive size={18} />
+                  <Icon name="archive" />
                 </i>
+              ) : (
+                <Icon name="archive" />
               )}
               아카이브
               {phone && <ChevronRight className="more-go" size={18} aria-hidden="true" />}
@@ -1114,19 +1118,23 @@ export default function App() {
               </button>
             )}
             <button onClick={() => setDialog({ type: 'guide' })}>
-              {phone && (
+              {phone ? (
                 <i className="more-tile" aria-hidden="true">
-                  <BookOpen size={18} />
+                  <Icon name="guide" />
                 </i>
+              ) : (
+                <Icon name="guide" lit={false} />
               )}
               사용 안내
               {phone && <ChevronRight className="more-go" size={18} aria-hidden="true" />}
             </button>
             <button onClick={openSettings}>
-              {phone && (
+              {phone ? (
                 <i className="more-tile" aria-hidden="true">
-                  <Settings size={18} />
+                  <Icon name="settings" />
                 </i>
+              ) : (
+                <Icon name="settings" lit={false} />
               )}
               {settingsLabel}
               {phone && <ChevronRight className="more-go" size={18} aria-hidden="true" />}
@@ -2219,9 +2227,7 @@ function ProjectDialog({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void onSave({ name, color, mark: project?.mark || '', template }).then(
-              (saved) => saved && draft.clear(),
-            );
+            void onSave({ name, color, mark: project?.mark || '', template }).then((saved) => saved && draft.clear());
           }}
         >
           {draft.restored && <DraftNote reset={draft.reset} />}

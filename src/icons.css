@@ -1,0 +1,52 @@
+/* ---- The app's own icons (icons.tsx) and the pictures of projects (pictures.tsx) ----
+   Loaded before styles.css, so a rule here that restates one of the later files says its place too. */
+.icon {
+  flex: none;
+  display: block;
+  color: var(--text);
+}
+.icon-body {
+  fill: currentColor;
+}
+.icon-spot {
+  fill: var(--icon-point, var(--point));
+}
+/* A colour of the person's own choosing lies on the ink body here, never on the page. */
+html[data-point='own'] .icon {
+  --icon-point: oklch(from var(--point-own) clamp(0.66, l, 0.95) c h);
+}
+@media (prefers-color-scheme: dark) {
+  /* White would drown so light a mark: the body steps back to a grey, as the app's own sign does. */
+  .icon {
+    color: #868684;
+  }
+  html[data-point='own'] .icon {
+    --icon-point: oklch(from var(--point-own) clamp(0.8, l, 0.95) c h);
+  }
+}
+.sidebar .main-nav button {
+  justify-content: flex-start;
+  gap: 10px;
+}
+/* Under the list the app's own pages stay as quiet as their words. */
+.side-foot button > .icon {
+  color: inherit;
+}
+.sidebar .side-foot button:has(> .icon) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+/* Along a phone's bottom the screen being looked at is in ink, and the others in the grey of their words. */
+.phone-tabs .icon {
+  color: inherit;
+}
+@media (prefers-color-scheme: dark) {
+  /* In the dark it is the tab itself that is marked: on so light a body the mark would not show. */
+  .phone-tabs .icon-spot {
+    fill: var(--main);
+  }
+  .phone-tabs [aria-current='page'] .icon-body {
+    fill: var(--point);
+  }
+}
