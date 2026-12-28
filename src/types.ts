@@ -295,7 +295,8 @@ export type SettingsPage =
 export type DialogState =
   | { type: 'task'; task?: Task; projectId?: string }
   | { type: 'project'; project?: Project }
-  | { type: 'addSession' }
+  // `taskId`: the task it is for; the selected one when left out.
+  | { type: 'addSession'; taskId?: string }
   | { type: 'plan'; taskId?: string }
   | { type: 'planDetail'; plan: Plan }
   | { type: 'editSession'; session: Session }
