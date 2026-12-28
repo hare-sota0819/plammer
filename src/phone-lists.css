@@ -179,7 +179,7 @@
   box-shadow: var(--raised-shadow);
 }
 /* One button opens what the four small ones did. */
-.phone .insights .queue-row > :is(.icon-button, .text-button) {
+.phone .insights .queue-acts {
   display: none;
 }
 .phone .insights .queue-row > button.queue-more {

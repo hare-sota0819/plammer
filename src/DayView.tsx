@@ -223,7 +223,12 @@ export default function DayView({
       Math.min(item.end, part.end) - Math.max(item.start, part.start);
     let home = drafts
       .filter(
-        (item) => item.kind === 'plan' && item.task?.id === part.task?.id && shared(item) > -EARLY,
+        (item) =>
+          item.kind === 'plan' &&
+          item.task?.id === part.task?.id &&
+          // A stretch that was over before the plan began is work of its own.
+          (part.running || part.end > item.start) &&
+          shared(item) > -EARLY,
       )
       .sort((a, b) => shared(b) - shared(a))[0];
     // Taking the running session up again between two plans of one task goes on with the first.

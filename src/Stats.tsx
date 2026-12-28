@@ -378,7 +378,16 @@ export default function Stats({
           </p>
         </div>
         {total >= 60 && current.activeDays > 1 && (
-          <Rise now={soFar.slice(skipped)} before={compared ? before.slice(skipped) : []} />
+          <div className="stats-climb">
+            <Rise now={soFar.slice(skipped)} before={compared ? before.slice(skipped) : []} />
+            {compared && (
+              <p aria-hidden="true">
+                <i />
+                {back ? '이 기간' : period}
+                <i className="then" />그 앞 {RANGES.find((r) => r.days === range)?.label}
+              </p>
+            )}
+          </div>
         )}
       </section>
       <section aria-label="하루하루">
@@ -433,7 +442,7 @@ export default function Stats({
               <Layers
                 height={220}
                 size={3.4}
-                share={0.93}
+                share={1.03}
                 lit={lit}
                 layers={current.byProject.map((item) => ({
                   id: item.id,

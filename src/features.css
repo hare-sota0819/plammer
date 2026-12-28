@@ -133,12 +133,12 @@
 .queue-heading em {
   font-style: normal;
 }
-.queue-row > button.text-button {
+.queue-acts > button.text-button {
   flex: none;
   display: inline-flex;
   white-space: nowrap;
 }
-.queue-row > button.text-button:hover {
+.queue-acts > button.text-button:hover {
   color: var(--text);
 }
 

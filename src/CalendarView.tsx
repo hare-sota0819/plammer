@@ -27,6 +27,8 @@ const WELL = 100,
   // How far up the fullest day of the month comes, and the least a day with a record shows.
   BRIM = 0.8,
   FLOOR = 0.07,
+  // Below this the time is written above the surface: across it, neither reads.
+  SHALLOW = 0.24,
   // A month whose fullest day is short is not drawn as if it were full.
   FULL = 2 * 3600;
 
@@ -259,7 +261,7 @@ export default function CalendarView({
       >
         <p className="month-legend" aria-hidden="true">
           <i className="month-mark well" />
-          집중한 시간
+          집중한 시간{monthFocus > 0 && `(가장 높으면 ${hm(most)})`}
           <i className="month-mark due" />
           마감
           <i className="month-mark plan" />
@@ -283,6 +285,7 @@ export default function CalendarView({
                 items = itemsOf(key),
                 seconds = focus.get(key) || 0,
                 reached = seconds > 0 && met(key),
+                level = Math.max(FLOOR, Math.min(1, seconds / most) * BRIM),
                 shown = items.slice(0, items.length > LINES ? LINES - 1 : LINES);
               return (
                 <div
@@ -309,7 +312,7 @@ export default function CalendarView({
                     >
                       <Layers
                         height={WELL}
-                        share={Math.max(FLOOR, Math.min(1, seconds / most) * BRIM)}
+                        share={level}
                         layers={data.projects.flatMap((project) => {
                           const part = spent.get(key)!.get(project.id);
                           return part
@@ -317,7 +320,12 @@ export default function CalendarView({
                             : [];
                         })}
                       />
-                      <span className={`month-focus${reached ? ' met' : ''}`}>
+                      <span
+                        className={`month-focus${reached ? ' met' : ''}`}
+                        style={
+                          level < SHALLOW ? { bottom: `calc(${level * 100}% + 4px)` } : undefined
+                        }
+                      >
                         {amount(seconds)}
                       </span>
                     </button>

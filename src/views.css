@@ -242,6 +242,11 @@
 .month-well path {
   --layer: color-mix(in oklab, var(--c) 30%, var(--main));
 }
+@media (prefers-color-scheme: dark) {
+  .month-well path {
+    --layer: color-mix(in oklab, var(--c) 46%, var(--main));
+  }
+}
 .month-focus {
   position: absolute;
   left: 8px;
@@ -266,7 +271,7 @@
   width: 11px;
   height: 11px;
   border-radius: 2px;
-  background: linear-gradient(0deg, var(--rule-2) 62%, var(--sel) 0);
+  background: linear-gradient(0deg, var(--rule-2) 70%, var(--sel) 0);
 }
 .month-items {
   display: grid;

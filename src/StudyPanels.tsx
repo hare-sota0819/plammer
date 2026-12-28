@@ -579,38 +579,6 @@ export function DayPlan({
                     {task.postponed ? ` · ${task.postponed}번 미룸` : ''}
                   </small>
                 </button>
-                {day === today && queue.length > 1 && (
-                  <>
-                    <button
-                      className="icon-button"
-                      aria-label={`${task.title} 위로`}
-                      title="위로"
-                      disabled={index === 0}
-                      onClick={() => move(index, -1)}
-                    >
-                      <ArrowUp />
-                    </button>
-                    <button
-                      className="icon-button"
-                      aria-label={`${task.title} 아래로`}
-                      title="아래로"
-                      disabled={index === queue.length - 1}
-                      onClick={() => move(index, 1)}
-                    >
-                      <ArrowDown />
-                    </button>
-                  </>
-                )}
-                {day === today && !task.completed && (
-                  <button
-                    className="text-button"
-                    aria-label={`${task.title} 내일로 미루기`}
-                    title="내일 큐로 미루기"
-                    onClick={() => postpone(task)}
-                  >
-                    내일로
-                  </button>
-                )}
                 {menu && (
                   <button
                     className="queue-more"
@@ -626,14 +594,48 @@ export function DayPlan({
                     </svg>
                   </button>
                 )}
-                <button
-                  className="icon-button"
-                  aria-label={`${task.title} 큐에서 빼기`}
-                  title="큐에서 빼기"
-                  onClick={() => void run('task:extras', { id: task.id, queueDay: '' })}
-                >
-                  <X />
-                </button>
+                <div className="queue-acts">
+                  {day === today && queue.length > 1 && (
+                    <>
+                      <button
+                        className="icon-button"
+                        aria-label={`${task.title} 위로`}
+                        title="위로"
+                        disabled={index === 0}
+                        onClick={() => move(index, -1)}
+                      >
+                        <ArrowUp />
+                      </button>
+                      <button
+                        className="icon-button"
+                        aria-label={`${task.title} 아래로`}
+                        title="아래로"
+                        disabled={index === queue.length - 1}
+                        onClick={() => move(index, 1)}
+                      >
+                        <ArrowDown />
+                      </button>
+                    </>
+                  )}
+                  {day === today && !task.completed && (
+                    <button
+                      className="text-button"
+                      aria-label={`${task.title} 내일로 미루기`}
+                      title="내일 큐로 미루기"
+                      onClick={() => postpone(task)}
+                    >
+                      내일로
+                    </button>
+                  )}
+                  <button
+                    className="icon-button"
+                    aria-label={`${task.title} 큐에서 빼기`}
+                    title="큐에서 빼기"
+                    onClick={() => void run('task:extras', { id: task.id, queueDay: '' })}
+                  >
+                    <X />
+                  </button>
+                </div>
               </div>
             ))
           ) : (
