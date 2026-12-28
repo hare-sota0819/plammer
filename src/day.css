@@ -1680,7 +1680,12 @@
   .bar-time {
     width: clamp(150px, 17vw, 230px);
   }
-  .bar-face small {
+  .bar-face small:not(.bar-past) {
+    display: none;
+  }
+}
+@media (min-width: 1321px) {
+  .bar-past {
     display: none;
   }
 }

@@ -3990,6 +3990,13 @@ test('a day that was only recorded shows what was done, and nothing left undone'
     // No plan and no goal: the bar says what the time went to, and is always whole.
     await expect(win.locator('.day-meter')).toHaveText('1시간 50분 집중');
     await expect(win.locator('.day-meter .made i')).toHaveCount(2);
+    // With an hour of it planned, the rest is told apart from the plan.
+    await win.evaluate(
+      ({ taskId, startAt, endAt }) =>
+        window.focusdesk.command('plan:add', { taskId, startAt, endAt }),
+      { taskId: second.id, startAt: at(95), endAt: at(155) },
+    );
+    await expect(win.locator('.day-meter')).toHaveText('1시간 50분 집중 · 계획 1시간 중 20분');
     await win.getByRole('button', { name: '달력', exact: true }).click();
     const key = `${noon.getFullYear()}-${String(noon.getMonth() + 1).padStart(2, '0')}-${String(noon.getDate()).padStart(2, '0')}`;
     const cell = win.locator(`.month-day[data-day="${key}"]`);

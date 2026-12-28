@@ -259,13 +259,16 @@ export default function DayView({
     item.nudge = Math.max(0, Math.min(40, foot - (middle - half)));
     foot = middle + item.nudge + half + (APART - 20);
   }
-  // Two plans for one hour are one hour of the day.
-  const planned = union(plans.map((p) => clip({ start: p.startAt, end: p.endAt })));
+  // Two plans for one hour are one hour of the day. A search leaves out part of the day, so then
+  // there is no share to show.
+  const planned = search ? 0 : union(plans.map((p) => clip({ start: p.startAt, end: p.endAt })));
   // What was spent on those plans, and beside them.
   const kept = items
     .filter((item) => item.kind === 'plan')
     .flatMap((item) => item.parts)
     .reduce((sum, part) => sum + (part.end - part.start) / 1000, 0);
+  // Time that belongs to no plan is said apart from the plans, not as a share of them.
+  const beside = planned > 0 && focus - kept >= 60;
 
   // Rows are hours since the day's start, so a day that begins at 4 a.m. still fills one column.
   const offset = getDayStartHour(),
@@ -672,11 +675,16 @@ export default function DayView({
         </div>
         <div className="day-meter">
           <p className="num">
-            {planned > 0 && <>계획 {span(planned)} 중 </>}
+            {planned > 0 && !beside && <>계획 {span(planned)} 중 </>}
             <strong className="day-focus" aria-label={`선택한 날짜의 집중 시간 ${span(focus)}`}>
               {span(focus)}
             </strong>{' '}
-            집중{!planned && goal ? ` · 목표 ${goal}` : ''}
+            집중
+            {beside
+              ? ` · 계획 ${span(planned)} 중 ${span(kept)}`
+              : !planned && goal
+                ? ` · 목표 ${goal}`
+                : ''}
           </p>
           {planned > 0 ? (
             <div>

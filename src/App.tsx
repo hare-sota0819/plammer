@@ -473,20 +473,17 @@ export default function App() {
     ) + (activeProject?.id === id ? liveToday : 0);
   // With a plan for the selected task now or later today, a pomodoro is offered as long as what is
   // left of it, unless the minutes were set by hand for that task.
-  const plan =
-      selected &&
-      data.plans
-        .filter(
-          (p) =>
-            p.taskId === selected.id && p.endAt > now && p.startAt < dayRange(recordDay(now)).end,
-        )
-        .sort((a, b) => a.startAt - b.startAt)[0],
-    offered = plan
-      ? (typed[plan.taskId] ??
-        String(
-          Math.min(240, Math.max(1, Math.ceil((plan.endAt - Math.max(now, plan.startAt)) / 60000))),
-        ))
-      : minutes;
+  function planLeft(taskId: string) {
+    const end = dayRange(recordDay(now)).end;
+    const plan = data?.plans
+      .filter((p) => p.taskId === taskId && p.endAt > now && p.startAt < end)
+      .sort((a, b) => a.startAt - b.startAt)[0];
+    return plan
+      ? Math.min(240, Math.max(1, Math.ceil((plan.endAt - Math.max(now, plan.startAt)) / 60000)))
+      : null;
+  }
+  const left = selected ? planLeft(selected.id) : null,
+    offered = selected && left ? (typed[selected.id] ?? String(left)) : minutes;
   const validMinutes =
     Number.isInteger(Number(offered)) && Number(offered) >= 1 && Number(offered) <= 240;
   async function selectTask(t: Task) {
@@ -523,7 +520,7 @@ export default function App() {
         await api.command('timer:start', {
           taskId: t.id,
           mode: data.settings.defaultMode,
-          minutes: data.settings.defaultMinutes,
+          minutes: planLeft(t.id) ?? data.settings.defaultMinutes,
         });
     });
   }

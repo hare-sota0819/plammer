@@ -79,12 +79,13 @@ export default function TimerBar({
   // Past an hour the numerals are two more, and the phone's large ones are set smaller for it.
   const long = digits.length > 5 && !hidden ? ' long' : '';
   // How far a countdown has come, and what it counts toward.
+  const past = current?.overtimeFrom ? `+ ${span(spent - current.overtimeFrom)}` : '';
   const goal = rest
     ? `${Math.round(rest.seconds / 60)}분 휴식`
     : countdown
       ? `${Math.round(target / 60)}분 집중${breakAfter}`
       : current?.overtimeFrom
-        ? `목표 ${span(current.overtimeFrom)} + ${span(spent - current.overtimeFrom)}`
+        ? `목표 ${span(current.overtimeFrom)} ${past}`
         : '경과 시간';
   /** What is going on, and after it the detail a one-line bar can do without. */
   const status = (): [string, string?] => {
@@ -214,6 +215,7 @@ export default function TimerBar({
             <div className="bar-face">
               <strong className={`timer-digits num${long}`}>{digits}</strong>
               <small className="num">{goal}</small>
+              {past && <small className="bar-past num">{past}</small>}
             </div>
             {/* The same again in ink, seen only where the mark has reached. */}
             {running && countdown && (
