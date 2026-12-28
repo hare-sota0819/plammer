@@ -141,3 +141,14 @@
 .queue-row > button.text-button:hover {
   color: var(--text);
 }
+
+/* ---- What was done on a day gone by ---- */
+.day-worked {
+  margin-bottom: 28px;
+}
+.day-worked .un-time {
+  flex: none;
+  margin-left: auto;
+  font-size: 14px;
+  font-weight: 600;
+}

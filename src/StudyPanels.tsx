@@ -17,11 +17,11 @@ import {
 } from 'lucide-react';
 import type { Snapshot, Task } from './types';
 import type { MenuEntry } from './ContextMenu';
-import { goalProgress, shiftDay, studyDay } from './statistics';
+import { goalAmount, goalProgress, shiftDay, studyDay } from './statistics';
 import StepsEditor from './StepsEditor';
 import { dayQueue } from './queue';
 import { UNITS } from './ui';
-import { shortDay, shortDuration } from './utils';
+import { projectTitle, shortDay, shortDuration } from './utils';
 import { usePhone } from './phone';
 import { useHold } from './phone-drag';
 import { ChoiceRow } from './PhoneField';
@@ -494,7 +494,10 @@ export function DayPlan({
   const tasksCompleted = data.tasks.filter(
     (task) => task.completed && task.completedAt && studyDay(task.completedAt, startHour) === day,
   ).length;
-  const goal = goalProgress(settings, { seconds, sessions, tasksCompleted });
+  // A day still ahead has nothing to measure against the goal.
+  const goal = day > today ? null : goalProgress(settings, { seconds, sessions, tasksCompleted });
+  // Amount and review count are study habits; work mode leaves them out here too.
+  const study = settings.useMode !== 'work';
   const next = queue.find((task) => !task.completed);
   const must = queue.filter((task) => task.priority === 2),
     mustDone = must.filter((task) => task.completed).length,
@@ -518,8 +521,11 @@ export function DayPlan({
             <b>{goal.text}</b>
             {goal.reached ? (
               <em className="done">달성</em>
-            ) : goal.reachedMin ? (
-              <em>최소선 통과</em>
+            ) : goal.min > 0 && goal.min < goal.target ? (
+              <em>
+                최소 {goalAmount(goal.type, goal.min)}
+                {goal.reachedMin && ' 통과'}
+              </em>
             ) : null}
           </div>
           <div className="goal-track">
@@ -561,11 +567,11 @@ export function DayPlan({
                     {task.title}
                   </strong>
                   <small>
-                    {data.projects.find((project) => project.id === task.projectId)?.name}
-                    {task.progressTotal
+                    {projectTitle(data.projects.find((project) => project.id === task.projectId))}
+                    {study && task.progressTotal && !task.steps.length
                       ? ` · ${task.progressDone}/${task.progressTotal}${task.progressUnit || ''}`
                       : ''}
-                    {task.reviewCount ? ` · ${task.reviewCount}회독` : ''}
+                    {study && task.reviewCount ? ` · ${task.reviewCount}회독` : ''}
                     {task.stuck ? ' · 막힘' : ''}
                     {task.steps.length
                       ? ` · 단계 ${task.steps.filter((step) => step.done).length}/${task.steps.length}`
