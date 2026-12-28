@@ -487,33 +487,38 @@
   line-height: 22px;
   white-space: normal;
 }
-/* The time's block is what the opened timer is about: the whole width, a third of the height,
-   and the numerals as large as it holds. */
+/* The time and its water are what the opened timer is about: the numerals as large as the width
+   holds, and the vessel right under them. */
 .phone .timer-bar.open .bar-time {
   grid-row: 4;
-  width: auto;
-  height: clamp(168px, 36vh, 320px);
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  height: auto;
+  text-align: center;
+}
+.phone .timer-bar.open .bar-water {
+  order: 3;
+  width: 100%;
+  height: clamp(88px, calc(100vh - 566px), 250px);
+  margin-top: 14px;
   border-radius: 32px;
 }
-.phone .timer-bar.open .bar-face {
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  padding: 6px 8px 0;
-}
 .phone .timer-bar.open .bar-face strong {
-  /* So large, they need only a short way to roll in, and not over the line under them. */
+  /* So large, they need only a short way to roll in. */
   --roll: 0.14em;
-  font-size: 104px;
-  line-height: 112px;
+  order: 2;
+  font-size: min(92px, 24.5vw);
+  line-height: 96px;
   letter-spacing: -0.04em;
 }
 /* Past an hour there are two more numerals to fit. */
 .phone .timer-bar.open .bar-face strong.long {
-  font-size: 72px;
+  font-size: min(72px, 19.2vw);
 }
 .phone .timer-bar.open .bar-face small {
   display: block;
+  order: 1;
   font-size: 14px;
   line-height: 20px;
 }

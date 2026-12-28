@@ -3,8 +3,7 @@ import { Water, type WaterDir } from './water';
 import './water.css';
 
 /**
- * Something filling up with water, laid over the box it is put in (or the nearest one marked with
- * data-vessel, where words stand between it and the pointer). `level` is the share that is
+ * Something filling up with water, laid over the box it is put in. `level` is the share that is
  * filled, and while it is `running` the water is never quite still. A pointer drawn through the box
  * moves the water, a press strikes it, and so does `knock` when it changes.
  */
@@ -22,7 +21,7 @@ export default function Fill({
   running: boolean;
   /** Time is being counted towards an end, or waits in the middle of it. */
   counting?: boolean;
-  /** It is a timer's dark block, with white words over it. */
+  /** It is a timer's dark block. */
   glass?: boolean;
   /** 0 to 1: which water this is, so that no two beside each other move as one. */
   turn?: number;
@@ -32,8 +31,8 @@ export default function Fill({
     water = useRef<Water>(null);
   useLayoutEffect(() => {
     const box = canvas.current!,
-      vessel = box.closest<HTMLElement>('[data-vessel]') || box.parentElement!,
-      made = new Water(box, { dir, glass, turn, vessel });
+      vessel = box.parentElement!,
+      made = new Water(box, { dir, glass, turn });
     water.current = made;
     let from = { x: 0, at: 0 };
     const share = (event: PointerEvent) => {

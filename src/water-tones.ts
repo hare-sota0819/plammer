@@ -17,41 +17,29 @@ function lab([r, g, b]: Three): Three {
 }
 
 /**
- * The tones of a water of this colour. Deeper, a clear liquid does not only go darker: its colour
- * turns away from yellow, lime towards green and amber towards red. In `glass`, which is dark,
- * the water is deep and only its surface has the colour at full strength, so that white words read
- * over all of it. Elsewhere it is the colour itself.
+ * The tones of a water of this colour. It is the colour itself, so that it goes by its name;
+ * light comes in at the surface, and with the depth it turns a little away from yellow, as a
+ * clear liquid does.
  */
-export function tonesOf(colour: Three, glass: boolean): Tones {
+export function tonesOf(colour: Three): Tones {
   const [L, a, b] = lab(colour),
     C = Math.hypot(a, b),
     hue = ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360;
   const turned = (by: number) => {
-    // Yellow is the one colour that turns to olive in the dark, so it goes further, to honey.
-    if (hue > 76 && hue <= 112) return Math.max(76, hue - by * 3.6);
-    if (hue <= 112) return hue - by;
+    // Yellow itself is soon orange.
+    if (hue <= 112) return hue - by * (hue > 80 ? 0.4 : 0.8);
     return hue < 285 ? Math.min(285, hue + by) : Math.max(285, hue - by * 0.8);
   };
   const tone = (light: number, chroma: number, by: number): Three => {
     const h = (turned(by) * Math.PI) / 180;
     return [light, chroma * Math.cos(h), chroma * Math.sin(h)];
   };
-  // Of a pale colour there is more in the depth of the water than in a drop of it.
-  const full = C < 0.04 ? C : Math.max(C, C * 0.35 + 0.13);
-  if (glass)
-    return {
-      light: tone(Math.min(L, 0.84) * 0.9, C * 0.6 + full * 0.36, 1),
-      body: tone(Math.min(0.55, L * 0.78), full * 0.77, 6),
-      deep: tone(Math.min(0.49, L * 0.7), full * 0.7, 8),
-      top: tone(Math.min(0.45, L * 0.62), full * 0.5, 4),
-      line: tone(L > 0.55 ? Math.max(L, 0.88) : L + 0.2, Math.min(C, 0.2) * 0.95, 0),
-    };
   return {
-    light: tone(Math.min(0.94, L + 0.05), C, 0),
+    light: tone(L + 0.035 + Math.max(0, 0.9 - L) * 0.22, C * 0.9, 0),
     body: tone(L, C, 0),
-    deep: tone(L * 0.93, C, 3),
-    top: tone(L * 0.7 + 0.24, C * 0.8, 1),
-    line: tone(Math.min(0.97, L * 0.4 + 0.57), C * 0.5, 0),
+    deep: tone(L * 0.9, C * 1.02, 3),
+    top: tone(L * 0.84, C, 3),
+    line: tone(L + (1 - L) * 0.64, C * 0.45, 0),
   };
 }
 

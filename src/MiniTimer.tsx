@@ -159,14 +159,14 @@ export default function MiniTimer({ data, now, error, command, clearError }: Pro
     timer?.mode === 'pomo'
       ? countdownStep(timer.targetSeconds - measured, timer.targetSeconds).fraction
       : 0;
-  // How far the pomodoro or the break has come. Without a goal there is no share to show, and the
-  // water stands high for as long as the session is there.
+  // How far the pomodoro or the break has come. Without a goal the water
+  // fills once an hour.
   const done = rest
     ? 1 - restSeconds / Math.max(1, rest.seconds)
     : timer?.mode === 'pomo'
       ? 1 - remainingFraction
       : timer
-        ? 0.9
+        ? (measured % 3600) / 3600
         : 0;
   const tone = rest ? ' rest' : running ? ' on' : timer ? ' held' : '';
   const digits = rest
@@ -260,16 +260,18 @@ export default function MiniTimer({ data, now, error, command, clearError }: Pro
             command('widget:tasks');
           }}
         >
-          {/* The time, over water that has risen as far as it has come, as in the main window. */}
-          <span className={`mini-time${tone}`} data-vessel="">
-            <Fill
-              glass
-              level={done}
-              running={running || !!rest}
-              counting={!!timer || !!rest}
-              knock={digits.slice(0, -3)}
-            />
+          {/* The time, and water that has risen as far as it has come, as in the main window. */}
+          <span className={`mini-time${tone}`}>
             <strong className="mini-session-time">{digits}</strong>
+            <span className="mini-water">
+              <Fill
+                glass
+                level={done}
+                running={running || !!rest}
+                counting={!!timer || !!rest}
+                knock={digits.slice(0, -3)}
+              />
+            </span>
           </span>
           <span className="mini-task-line">
             <span className="mini-task-name">

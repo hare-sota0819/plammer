@@ -1856,55 +1856,62 @@
     animation: none;
   }
 }
-/* The time, in a vessel that fills with water as the session goes on (Fill). */
-.bar-time {
-  position: relative;
-  flex: none;
-  width: clamp(250px, 27vw, 400px);
-  height: 44px;
-  overflow: hidden;
-  border-radius: 22px;
-  background: var(--bar-rail);
-}
-.timer-progress {
-  position: absolute;
-  inset: 0;
-}
+/* The time, and beside it a vessel that fills with water as the session goes on (Fill). Nothing is
+   written over the water, so it can be the point's own colour and the time is read as easily at
+   any level. */
 .bar-time {
   --wc: var(--point);
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 44px;
+  white-space: nowrap;
 }
-/* Waiting: the water is still there, with its light off. A break's is grey. */
+/* Waiting: the water is still there, without its colour. A break's is plain water. */
 .bar-time.held {
   --wc: var(--water-dim);
 }
 .bar-time.rest {
   --wc: var(--water-rest);
 }
-.bar-face {
+.bar-water {
   position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  order: 1;
+  flex: none;
+  width: clamp(150px, 14vw, 240px);
   height: 100%;
-  padding: 0 18px;
-  white-space: nowrap;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--bar-rail);
+}
+/* It is hollow: a shade under its lip, behind the water, and a rim in front of it. */
+:is(.bar-water, .mini-water) {
+  box-shadow: inset 0 3px 8px rgb(0 0 0 / 0.25);
+}
+:is(.bar-water, .mini-water)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.13);
+  pointer-events: none;
+}
+.bar-face {
+  display: contents;
 }
 .bar-face strong {
-  font-size: 27px;
+  font-size: 30px;
   line-height: 44px;
   font-weight: 600;
   letter-spacing: -0.02em;
   color: inherit;
 }
 .bar-face small {
+  order: 2;
   font-size: 12px;
   line-height: 16px;
   color: var(--bar-2);
-}
-/* Over water a line of small print needs more than its usual grey. */
-.bar-time:is(.on, .held, .rest) small {
-  color: color-mix(in oklab, var(--bar-text) 95%, var(--bar));
 }
 .bar-options {
   justify-self: end;
@@ -2018,8 +2025,8 @@
   .timer-bar {
     grid-template-columns: minmax(0, 1fr) auto auto;
   }
-  .bar-time {
-    width: clamp(150px, 17vw, 230px);
+  .bar-water {
+    width: clamp(108px, 12vw, 170px);
   }
   .bar-face small:not(.bar-past) {
     display: none;
@@ -2068,12 +2075,8 @@
   }
 }
 @media (max-width: 1080px) {
-  .bar-time {
-    width: auto;
-    min-width: 112px;
-  }
-  .bar-face {
-    justify-content: center;
+  .bar-water {
+    width: 72px;
   }
   .day-head {
     flex-wrap: wrap;
@@ -2208,9 +2211,12 @@
     gap: 14px;
   }
   .bar-time {
+    gap: 12px;
     height: 40px;
-    min-width: 100px;
-    border-radius: 20px;
+  }
+  .bar-water {
+    width: 60px;
+    border-radius: 13px;
   }
   .bar-face strong {
     font-size: 23px;

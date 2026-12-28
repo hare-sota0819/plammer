@@ -94,7 +94,7 @@ export class Tank {
       const { k, a, v } = wave;
       // Gravity carries the long waves and the water's skin the short ones, which also tire first.
       const rate = (2600 * k + 26000 * k ** 3) * Math.tanh(k * under),
-        loss = 1.5 + 130 * k * k,
+        loss = 1.15 + 130 * k * k,
         fade = Math.exp(-loss * dt),
         ring = rate - loss * loss;
       if (ring <= 0) {

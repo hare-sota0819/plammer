@@ -20,14 +20,12 @@ export type Scene = {
   tilt: number;
   /** Hung from the top instead of standing on the floor. */
   flip: boolean;
-  /** A dark block of glass, whose walls show. */
+  /** It stands in a timer's dark block, not on the page. */
   glass: boolean;
   /** Seconds, for the light on the surface. */
   time: number;
   heights: Float32Array;
   tones: Tones;
-  /** Where the time and the small print are written over it: left, right, bottom and top of each. */
-  words: number[];
 };
 
 const VERTEX = `#version 300 es
@@ -40,7 +38,6 @@ uniform vec2 uSize;
 uniform float uDpr, uAt, uTilt, uRound, uFlip, uTime, uGlass;
 uniform sampler2D uSurf;
 uniform vec3 cLight, cBody, cDeep, cTop, cLine;
-uniform vec4 uWords[2];
 const float N = ${COLS}., M = ${ROWS}.;
 
 float at(float i, float j) {
@@ -69,11 +66,6 @@ vec3 rgb(vec3 c) {
   return mix(12.92 * v, 1.055 * pow(v, vec3(1. / 2.4)) - .055, step(.0031308, v));
 }
 float grain(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }
-float quiet(vec2 p, vec4 words) {
-  vec2 gap = max(max(words.xz - p, p - words.yw), 0.);
-  return words.y > words.x
-    ? exp(-gap.x * gap.x / 900. - gap.y * gap.y / (24. + uSize.y * .2)) : 0.;
-}
 
 void main() {
   vec2 p = gl_FragCoord.xy / uDpr;
@@ -89,12 +81,6 @@ void main() {
   float sheen = .5 + .3 * sin(p.x * 9.4 / uSize.x + 1. + uTime * .21)
     + .2 * sin(p.x * 21. / uSize.x - uTime * .13);
 
-  // Where the time is written the light on the surface is turned down, and comes up again slowly
-  // beside it. Large numerals need less of that than small ones.
-  float hush = max(
-    quiet(p, uWords[0]) * mix(.72, .36, smoothstep(30., 62., uWords[0].w - uWords[0].z)),
-    quiet(p, uWords[1]) * .95);
-
   // Under the surface, through the front glass: light goes into it only so far.
   // Full to the brim there is no surface for it to come in by.
   float d = max(front - p.y, 0.) + uSize.y * smoothstep(1.5, 0., uSize.y - uAt),
@@ -102,9 +88,8 @@ void main() {
     thick = wall < round_ ? sqrt(max(0., 1. - pow(1. - wall / round_, 2.))) : 1.,
     // Shallow water has as little light in it as it has depth.
     dark = 1. - exp(-d / min(uSize.y * .055 + 3.2, .8 + uAt * .3));
-  thick = mix(1., thick, uGlass);
-  vec3 body = mix(mix(cLight, cBody, max(hush, .26 * uGlass)), cBody, smoothstep(0., .75, dark));
-  body = mix(body, cDeep, smoothstep(0., uSize.y * .8, d) * mix(.6, 1., smoothstep(0., 1., thick)));
+  vec3 body = mix(cLight, cBody, smoothstep(0., .75, dark));
+  body = mix(body, cDeep, smoothstep(0., max(uAt, uSize.y * .3), d) * mix(.6, 1., smoothstep(0., 1., thick)));
   // A crest gathers light under it, and a hollow spreads it, for as far as the light goes.
   float reach = min(uSize.y * .3, 26.), in_ = reach * (1. - exp(-d / reach)), bx = p.x - in_ * .2,
     wide = 5. + reach * .45 + d * .35;
@@ -115,25 +100,28 @@ void main() {
   body = mix(body, cDeep, smoothstep(0., 1., -bend) * .24);
 
   // The surface's own face, from the front glass to the back one.
-  vec3 top = cTop;
-  float face = 0., crown = max(back, front);
+  // On the page, not in the dark, light comes through from behind it.
+  vec3 rear = mix(mix(cBody, cLight, .3), cTop, uGlass), top = rear;
+  float face = 0., crown = max(back, front), z = 0.;
   if (p.y > front - e && p.y < crown + 2. * e) {
-    float z = 1., last = front;
+    float last = front;
+    z = 1.;
     for (int i = 1; i <= 12; i++) {
       float zi = float(i) / 12., y = uAt + height(p.x, zi) * mix(1., .8, zi) + zi * tilt + creep;
       if (y >= p.y) { z = clamp(zi - (y - p.y) / max(y - last, 1e-3) / 12., 0., 1.); break; }
       last = y;
     }
-    face = smoothstep(e, -e, p.y - crown);
+    face = smoothstep(e, -e, p.y - crown) * mix(1. - .3 * z, 1., uGlass);
     // It turns towards the light behind, or away from it.
     float turn = (height(p.x, min(z + .15, 1.)) - height(p.x, max(z - .15, 0.))) / .3 * .1
       + (height(p.x + 2., z) - height(p.x - 2., z)) / 4. * .5;
     float lit = .04 * sheen + turn / (1. + abs(turn)) * .8;
-    top = mix(cTop, mix(cLine, cLight, uGlass), clamp(lit, 0., .5) * (1. - .6 * z) * (1. - hush));
+    top = mix(rear, cLight, clamp(lit, 0., .5) * (1. - .6 * z));
     top = mix(top, cDeep, clamp(-lit, 0., .5));
-    // The further back in dark glass, the less light comes from it; only its far edge has some.
-    top.x *= 1. - mix(.07, .3, uGlass) * z;
-    top = mix(top, cLine, .2 * (1. - hush) * smoothstep(1.6, .4, abs(crown - p.y)) * step(1., crown - front));
+    // The further back, the less light comes from it, in dark glass above all; only its far edge
+    // has some.
+    top.x *= 1. - mix(.04, .14, uGlass) * z;
+    top = mix(top, cLine, .2 * smoothstep(1.6, .4, abs(crown - p.y)) * step(1., crown - front));
   }
 
   float under = smoothstep(-e, e, front - p.y), cover = max(face, under);
@@ -142,11 +130,10 @@ void main() {
   // Its near edge is a fine line, faint where it lies flat and bright where it turns to the light.
   float lean = clamp(abs(slope) * 7., 0., 1.),
     near = (1. - smoothstep(.3, 1., abs(p.y - front + .3))) * edged;
-  c = mix(c, cLine, near * mix(mix(.42, .24 + .14 * sheen, uGlass), .85, lean) * (1. - hush)
-    * mix(1., smoothstep(-6., 14., uAt), uGlass));
+  c = mix(c, cLine, near * mix(.9, 1., uGlass) * mix(.6 + .2 * sheen, .85, lean) * smoothstep(-6., 14., uAt));
 
   // Where it meets the glass.
-  c = mix(c, cDeep, (1. - smoothstep(0., 2.2, wall)) * under * .4 * uGlass);
+  c = mix(c, cDeep, (1. - smoothstep(0., 2.2, wall)) * under * .4);
   c.x += (grain(gl_FragCoord.xy) - .5) / 200.;
   o = vec4(rgb(c) * cover, cover);
 }`;
@@ -238,7 +225,6 @@ function shade({ canvas, gl, spots }: Kit, s: Scene) {
   gl.uniform3fv(spots.cDeep, s.tones.deep);
   gl.uniform3fv(spots.cTop, s.tones.top);
   gl.uniform3fv(spots.cLine, s.tones.line);
-  gl.uniform4fv(spots['uWords[0]'], s.words);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 

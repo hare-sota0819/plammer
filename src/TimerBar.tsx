@@ -197,15 +197,21 @@ export default function TimerBar({
               <path d={running ? 'M10 1L14 1L14 15L10 15Z' : 'M9 4.25L15 8L15 8L9 11.75Z'} />
             </svg>
           </button>
-          {/* The time, over water that has risen as far as the session has come: bright while it
-              runs, dim and still while it waits, grey for a break. */}
-          <div
-            data-vessel=""
-            className={`bar-time${rest ? ' rest' : running ? ' on' : current ? ' held' : ''}${countdown ? '' : ' free'}`}
-          >
-            {countdown && (
+          {/* The time, and beside it water that has risen as far as the session has come: bright
+              while it runs, colourless and still while it waits, plain for a break. */}
+          <div className={`bar-time${rest ? ' rest' : running ? ' on' : current ? ' held' : ''}`}>
+            <div className="bar-face">
+              <Digits
+                className={`timer-digits num${long}`}
+                text={digits}
+                seconds={countdown ? step.remaining : spent}
+              />
+              <small className="num">{goal}</small>
+              {past && <small className="bar-past num">{past}</small>}
+            </div>
+            {countdown ? (
               <div
-                className="timer-progress"
+                className="bar-water timer-progress"
                 role="progressbar"
                 aria-label={rest ? '휴식' : '집중'}
                 aria-valuemin={0}
@@ -221,26 +227,18 @@ export default function TimerBar({
                   knock={Math.floor(step.remaining / 60)}
                 />
               </div>
+            ) : (
+              /* Nothing to count towards: it fills once an hour. */
+              <div className="bar-water">
+                <Fill
+                  glass
+                  level={current ? (spent % 3600) / 3600 : 0}
+                  running={running}
+                  counting={!!current}
+                  knock={Math.floor(spent / 60)}
+                />
+              </div>
             )}
-            {/* Nothing to count towards: it stands high, and still in motion. */}
-            {!countdown && (
-              <Fill
-                glass
-                level={current ? 0.9 : 0}
-                running={running}
-                counting={!!current}
-                knock={Math.floor(spent / 60)}
-              />
-            )}
-            <div className="bar-face">
-              <Digits
-                className={`timer-digits num${long}`}
-                text={digits}
-                seconds={countdown ? step.remaining : spent}
-              />
-              <small className="num">{goal}</small>
-              {past && <small className="bar-past num">{past}</small>}
-            </div>
           </div>
         </div>
         {open && task && current && (
