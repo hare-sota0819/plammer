@@ -359,7 +359,8 @@ test('completed work is hidden by default and returns through the date picker; i
     await win.getByLabel('기록 날짜').fill(date);
     await expect(win.locator('.day-finished')).toContainText('Past completed');
     await expect(win.locator('.day-line')).toContainText('Past focus only');
-    await expect(win.locator('.project-tree')).not.toContainText('Overdue pending');
+    // What is left stays in the list on any day.
+    await expect(win.locator('.project-tree')).toContainText('Overdue pending');
     await win.screenshot({ path: 'test-results/focusdesk-history.png' });
     await win.locator('.day-head').getByRole('button', { name: '오늘', exact: true }).click();
     await expect(win.locator('.day-main')).not.toContainText('Past completed');
@@ -1027,7 +1028,9 @@ test('study options, timer extras, the day queue, session edits, statistics and 
       .getByRole('button', { name: /집중 세션 수정$/ })
       .click();
     const edit = win.getByRole('dialog', { name: '집중 세션 수정' });
-    await expect(edit.getByLabel('업무', { exact: true })).toBeDisabled();
+    await expect(edit.getByLabel('업무', { exact: true }).locator('option:checked')).toHaveText(
+      'Sample task',
+    );
     await expect(edit.locator('.manual-session-duration strong')).toHaveText('20분');
     const local = (date) =>
       `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}T${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
@@ -2195,6 +2198,55 @@ test('the mini timer keeps its bar at any size, may hang off the screen, names t
     await launched.close();
   }
 });
+test('the mini timer’s menu starts a break that waits and leaves out one that runs', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archive-mini-rest-'));
+  testWorkspace(dir);
+  const store = new Store(path.join(dir, 'focusdesk.sqlite')),
+    end = Date.now() - 1000;
+  store.updatePreferences({ breakMode: 'fixed', breakMinutes: 5, autoStartBreak: false });
+  store.setSetting('activeTimer', {
+    id: 'paused',
+    taskId: store.tasks()[0].id,
+    mode: 'free',
+    targetSeconds: 0,
+    startedAt: end - 120000,
+    segmentStart: null,
+    segments: [{ start: end - 120000, end }],
+    lastHeartbeat: end,
+    status: 'paused',
+    recovered: false,
+  });
+  store.close();
+  const launched = await electron.launch({
+    args: [path.resolve('.')],
+    env: { ...process.env, FOCUSDESK_TEST: '1', FOCUSDESK_DATA_DIR: dir },
+  });
+  try {
+    const win = await launched.firstWindow();
+    await win.waitForLoadState('domcontentloaded');
+    const opened = launched.waitForEvent('window');
+    await win.getByRole('button', { name: '미니 타이머', exact: true }).click();
+    const mini = await opened;
+    await mini.waitForLoadState('domcontentloaded');
+    const menu = (command) =>
+      mini.evaluate(async (command) => {
+        if (command) await window.focusdesk.command(command);
+        await window.focusdesk.command('widget:menu');
+        return window.focusdesk.command('test:widget-menu');
+      }, command);
+    expect((await menu()).filter((label) => /휴식/.test(label))).toEqual([]);
+    expect((await menu('timer:stop')).filter((label) => /휴식/.test(label))).toEqual([
+      '휴식 5분 시작',
+      '휴식 건너뛰기',
+    ]);
+    expect((await menu('break:start')).filter((label) => /휴식/.test(label))).toEqual([
+      '휴식 건너뛰기',
+    ]);
+    expect((await menu('break:skip')).filter((label) => /휴식/.test(label))).toEqual([]);
+  } finally {
+    await launched.close();
+  }
+});
 test('the mini timer folds to a mark while the pointer is away and opens when it rests there', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archive-fold-'));
   testWorkspace(dir);
@@ -2448,6 +2500,158 @@ test('the day shows plans with the focus spent on them: start, finish and give a
     expect((await snapshot()).tasks.find((t) => t.id === sample.id).completed).toBe(true);
     await check.click();
     await expect(check).not.toBeChecked();
+  } finally {
+    await launched.close();
+  }
+});
+test('the first day begins with a record of a length; plans are changed and a new day is followed', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archive-first-'));
+  const store = new Store(path.join(dir, 'focusdesk.sqlite'));
+  store.updateProfile(
+    { username: 'Test User', goalName: '', goalDate: '' },
+    { completeOnboarding: true },
+  );
+  store.updatePreferences({ dailyGoalType: 'tasks', dailyGoalTarget: 1 });
+  store.close();
+  const launched = await electron.launch({
+    args: [path.resolve('.')],
+    env: { ...process.env, FOCUSDESK_TEST: '1', FOCUSDESK_DATA_DIR: dir },
+  });
+  try {
+    const win = await launched.firstWindow();
+    await win.waitForLoadState('domcontentloaded');
+    const snapshot = () => win.evaluate(() => window.focusdesk.command('snapshot'));
+    const day = (offset) => {
+      const value = new Date();
+      value.setDate(value.getDate() + offset);
+      return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
+    };
+    // No project, no task: a name and a length are enough. Yesterday, so that there is room.
+    await win.getByRole('button', { name: '기록 추가', exact: true }).click();
+    let form = win.getByRole('dialog', { name: '집중 세션 추가' });
+    await expect(form.getByLabel('프로젝트')).toHaveCount(0);
+    await expect(form.getByRole('button', { name: '시각으로 적기' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await form.getByRole('button', { name: '길이로 적기' }).click();
+    await form.getByLabel('업무 이름').fill('반죽 연습');
+    await form.getByLabel('기록할 날').fill(day(-1));
+    await form.getByLabel('분', { exact: true }).fill('30');
+    await expect(form.locator('.slot-note')).toHaveText(/^22:30–(00|24):00에 넣어요$/);
+    await form.getByRole('button', { name: '기록 저장' }).click();
+    await expect(form).toHaveCount(0);
+    await expect(win.locator('.day-focus')).toHaveText('1시간 30분');
+    let state = await snapshot();
+    expect(state.sessions).toHaveLength(1);
+    expect(state.sessions[0].seconds).toBe(5400);
+    expect(state.projects.map((p) => [p.name, p.isInbox])).toEqual([['미분류', true]]);
+    // A day gone by says what was done on it, and its task can be given more from its own panel.
+    const done = win.getByRole('region', { name: '이날 한 일' });
+    await expect(done).toContainText('1시간 30분');
+    await done.getByRole('button', { name: /반죽 연습/ }).click();
+    await win.getByRole('button', { name: '이 업무에 기록 추가' }).click();
+    form = win.getByRole('dialog', { name: '집중 세션 추가' });
+    await expect(form.getByRole('button', { name: '길이로 적기' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(form.getByLabel('업무', { exact: true })).toHaveValue(state.tasks[0].id);
+    await form.getByLabel('시간', { exact: true }).fill('23');
+    await expect(form.getByRole('alert')).toContainText('한 번에 22시간 30분까지');
+    await form.getByLabel('시간', { exact: true }).fill('2');
+    await expect(form.locator('.slot-note')).toHaveText('20:30–22:30에 넣어요');
+    await form.getByRole('button', { name: '기록 저장' }).click();
+    await expect(win.locator('.day-focus')).toHaveText('3시간 30분');
+    // The record was of something else: only its task changes.
+    await win.locator('.day-head').getByRole('button', { name: '오늘', exact: true }).click();
+    await win.getByRole('button', { name: '새 업무', exact: true }).click();
+    const task = win.getByRole('dialog', { name: '새로운 업무' });
+    await expect(task.getByLabel('프로젝트').locator('option:checked')).toHaveText('미분류');
+    await task.getByLabel('업무 이름').fill('Second task');
+    await task.getByRole('button', { name: '저장', exact: true }).click();
+    await expect(win.locator('.task-name')).toContainText('Second task');
+    await win.getByLabel('기록 날짜', { exact: true }).fill(day(-1));
+    await win
+      .getByRole('button', { name: /집중 세션 수정$/ })
+      .first()
+      .click();
+    form = win.getByRole('dialog', { name: '집중 세션 수정' });
+    await form.getByLabel('업무', { exact: true }).selectOption({ label: 'Second task' });
+    await form.getByRole('button', { name: '기록 저장' }).click();
+    await expect(done.locator('li')).toHaveCount(2);
+
+    if (!isMac) {
+      // A plan from now on is what the timer offers, until the minutes are set by hand.
+      const second = (await snapshot()).tasks.find((item) => item.title === 'Second task');
+      await win.evaluate(
+        (taskId) =>
+          window.focusdesk.command('plan:add', {
+            taskId,
+            startAt: Date.now() - 600000,
+            endAt: Date.now() + 49.5 * 60000,
+          }),
+        second.id,
+      );
+      await win.locator('.day-head').getByRole('button', { name: '오늘', exact: true }).click();
+      const minutes = win.getByLabel('집중 시간 (분)');
+      await expect(minutes).toHaveValue('50');
+      await minutes.fill('20');
+      await expect(minutes).toHaveValue('20');
+      await win.getByRole('button', { name: /계획 열기$/ }).click();
+      const plan = win.getByRole('dialog', { name: '시간 계획', exact: true });
+      await expect(plan.getByRole('button', { name: '저장', exact: true })).toBeDisabled();
+      await plan.getByLabel('계획 날짜').fill(day(1));
+      await plan.getByLabel('시작 시각').fill('08:10');
+      await plan.getByLabel('길이 직접 적기 (분)').fill('2');
+      await expect(plan.getByRole('button', { name: '저장', exact: true })).toBeDisabled();
+      await plan.getByLabel('길이 직접 적기 (분)').fill('75');
+      await plan.getByRole('button', { name: '저장', exact: true }).click();
+      await expect(plan).toHaveCount(0);
+      state = await snapshot();
+      expect(state.plans).toHaveLength(1);
+      expect(state.plans[0].startAt).toBe(new Date(`${day(1)}T08:10`).getTime());
+      expect(state.plans[0].endAt - state.plans[0].startAt).toBe(75 * 60000);
+      await expect(win.getByLabel('기록 날짜', { exact: true })).toHaveValue(day(1));
+    }
+
+    // The daily goal is told as it is passed, once.
+    await win.locator('.main-nav button').first().click();
+    const finish = (completed) =>
+      win.evaluate(async (completed) => {
+        const { tasks } = await window.focusdesk.command('snapshot');
+        await window.focusdesk.command('task:complete', { id: tasks[0].id, completed });
+      }, completed);
+    await finish(true);
+    await expect(win.locator('.toast')).toHaveText('오늘 목표 업무 1개를 채웠어요.');
+    await expect(win.locator('.toast')).toHaveCount(0, { timeout: 8000 });
+    await finish(false);
+    await finish(true);
+    await win.waitForTimeout(500);
+    await expect(win.locator('.toast')).toHaveCount(0);
+
+    // Statistics have nothing to search; the shortcut goes to the tasks instead.
+    await win.getByRole('button', { name: '통계', exact: true }).click();
+    await expect(win.getByLabel('업무 검색')).toHaveCount(0);
+    await win.keyboard.press('ControlOrMeta+k');
+    await expect(win.getByRole('heading', { name: '모든 업무', exact: true })).toBeVisible();
+    await expect(win.getByLabel('업무 검색')).toBeFocused();
+
+    // Left open overnight, a window showing today shows the new one; another day stays put.
+    await win.locator('.main-nav button').first().click();
+    const shown = win.getByLabel('기록 날짜', { exact: true });
+    await expect(shown).toHaveValue(day(0));
+    const pass = () =>
+      win.evaluate(() => {
+        const before = Date.now;
+        Date.now = () => before() + 86400000;
+      });
+    await pass();
+    await expect(shown).toHaveValue(day(1));
+    await shown.fill(day(-1));
+    await pass();
+    await win.waitForTimeout(600);
+    await expect(shown).toHaveValue(day(-1));
   } finally {
     await launched.close();
   }
@@ -3211,6 +3415,10 @@ test('Google Calendar: first run offers it, events join the timeline, plans are 
         (await snapshot()).google.events.some((e) => e.planId === state.plans[0].id),
       )
       .toBe(true);
+    // Moved in Google Calendar, the plan is at its new time after the next look.
+    copy.event.end = { dateTime: new Date(state.plans[0].endAt + 1800000).toISOString() };
+    await win.evaluate(() => window.focusdesk.command('google:sync'));
+    expect((await snapshot()).plans[0].endAt).toBe(state.plans[0].endAt + 1800000);
     await expect(lane.locator('.day-item.plan', { hasText: '19장 문제' })).toHaveCount(1);
     await lane.locator('.day-item.plan', { hasText: '19장 문제' }).locator('.day-open').click();
     await win.getByRole('button', { name: /계획 열기$/ }).click();
