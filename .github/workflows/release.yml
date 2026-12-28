@@ -30,6 +30,26 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # People who connected Google Calendar would lose it with a version built without these. The
+      # values themselves are never shown, only what is wrong with them.
+      - name: Check the Google sign-in values
+        env:
+          ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: |
+          problem=0
+          if [ -z "$ID" ]; then
+            echo "::error::GOOGLE_CLIENT_ID is missing"; problem=1
+          elif ! [[ "$ID" =~ ^[[:space:]]*[A-Za-z0-9._-]+\.apps\.googleusercontent\.com[[:space:]]*$ ]]; then
+            echo "::error::GOOGLE_CLIENT_ID does not end in .apps.googleusercontent.com, or has quotes around it"; problem=1
+          fi
+          if [ -z "$SECRET" ]; then
+            echo "::error::GOOGLE_CLIENT_SECRET is missing"; problem=1
+          elif ! [[ "$SECRET" =~ ^[[:space:]]*[A-Za-z0-9_-]+[[:space:]]*$ ]]; then
+            echo "::error::GOOGLE_CLIENT_SECRET has characters a client secret does not have, such as quotes"; problem=1
+          fi
+          exit $problem
+
       - id: read
         name: Compare package.json with the existing tags
         run: |
