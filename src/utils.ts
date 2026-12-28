@@ -106,8 +106,9 @@ export function countdownStep(seconds: number, total: number) {
 export function completionDay(task: Task) {
   return task.completed ? (task.completedAt ? recordDay(task.completedAt) : task.dueDate) : '';
 }
-export function taskVisibleOnDay(task: Task, day: string, today: string, worked: boolean) {
-  return worked || completionDay(task) === day || (day === today && !task.completed);
+/** Whether the project list shows a task on a day: what is left always, what is done on its days. */
+export function taskVisibleOnDay(task: Task, day: string, worked: boolean) {
+  return worked || !task.completed || completionDay(task) === day;
 }
 
 /** Whole days from one day key to another. */
@@ -278,4 +279,50 @@ export function fromHsv({ h, s, v }: Hsv) {
         .padStart(2, '0');
     })
     .join('')}`;
+}
+
+/** What work that was put in no project is filed under, wherever a project is named. */
+export function projectTitle(project?: Pick<Project, 'name' | 'isInbox'>) {
+  return project ? (project.isInbox ? '미분류' : project.name) : '';
+}
+/** The project for such work as a form chooses it; 'inbox' has it made when it is first needed. */
+export function inboxId(projects: Project[]) {
+  return projects.find((project) => project.isInbox && !project.archived)?.id || 'inbox';
+}
+
+/**
+ * Where a record goes that says only how long it was. It ends now when the day is today and that
+ * stretch is free, otherwise as late as it fits between the day's other records. A day that runs
+ * past midnight is filled up to midnight first. `longest` is the longest free stretch, for saying
+ * what would fit when nothing does.
+ */
+export function recordSlot(busy: Segment[], day: string, length: number, now: number) {
+  const { start, end } = dayRange(day),
+    midnight = fromDay(day);
+  midnight.setDate(midnight.getDate() + 1);
+  const until = Math.min(end, now),
+    taken = [...busy].sort((a, b) => a.start - b.start);
+  let longest = 0;
+  const fit = (limit: number): Segment | null => {
+    let from = start,
+      slot: Segment | null = null;
+    const gap = (to: number) => {
+      if (to <= from) return;
+      longest = Math.max(longest, to - from);
+      if (to - from < length) return;
+      // On the minute, unless those few seconds are what the stretch needs.
+      const last = Math.floor(to / 60000) * 60000,
+        stop = last - length >= from ? last : to;
+      slot = { start: stop - length, end: stop };
+    };
+    for (const part of taken) {
+      gap(Math.min(part.start, limit));
+      from = Math.max(from, part.end);
+    }
+    gap(limit);
+    return slot;
+  };
+  const slot =
+    (until === end && midnight.getTime() < end ? fit(midnight.getTime()) : null) || fit(until);
+  return { slot, longest };
 }

@@ -27,18 +27,15 @@ test('past completed tasks are hidden today and return on completion or focus da
     completedAt: new Date(2026, 9, 31, 18).getTime(),
     dueDate: '2026-10-29',
   };
-  assert.equal(taskVisibleOnDay(done, today, today, false), false);
-  assert.equal(taskVisibleOnDay(done, past, today, false), true);
-  assert.equal(taskVisibleOnDay(done, '2026-10-30', today, true), true);
+  assert.equal(taskVisibleOnDay(done, today, false), false);
+  assert.equal(taskVisibleOnDay(done, past, false), true);
+  assert.equal(taskVisibleOnDay(done, '2026-10-30', true), true);
   assert.equal(completionDay(done), past);
   const pending = { ...done, completed: false, completedAt: null };
-  assert.equal(taskVisibleOnDay(pending, today, today, false), true);
-  assert.equal(taskVisibleOnDay(pending, past, today, false), false);
-  assert.equal(taskVisibleOnDay({ ...done, completedAt: null }, '2026-10-29', today, false), true);
-  assert.equal(
-    taskVisibleOnDay({ ...done, completedAt: null, dueDate: '' }, today, today, false),
-    false,
-  );
+  assert.equal(taskVisibleOnDay(pending, today, false), true);
+  assert.equal(taskVisibleOnDay(pending, past, false), true, 'what is left is left on any day');
+  assert.equal(taskVisibleOnDay({ ...done, completedAt: null }, '2026-10-29', false), true);
+  assert.equal(taskVisibleOnDay({ ...done, completedAt: null, dueDate: '' }, today, false), false);
 });
 test('reminder inbox is identified without archiving its tasks or disconnecting sync', () => {
   const store = new Store(':memory:', { seed: false }),
