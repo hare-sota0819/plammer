@@ -3,6 +3,9 @@ const { randomUUID } = require('node:crypto');
 const { pickPreferences } = require('./prefs.cjs');
 const { renewed } = require('./colours.cjs');
 const MARKS = ['square', 'circle', 'triangle', 'diamond', 'squareOutline', 'circleOutline'];
+// Or the picture the person chose for it, by name ("pic:bread"), or none ("pic:"). Not checked against
+// the list of pictures (src/picture-list.ts): one from a later version is kept as it is, not lost.
+const isMark = (mark) => MARKS.includes(mark) || /^pic:[a-z]{0,16}$/.test(mark);
 // The make-up of the database file, as its user_version says. A file from a later make-up is not
 // one this version can be trusted to read.
 const SCHEMA_VERSION = 6;
@@ -34,7 +37,8 @@ class Store {
     for (const name of ['googleEventId', 'googleCalendarId'])
       if (!planColumns.includes(name))
         this.db.exec(`ALTER TABLE plans ADD COLUMN ${name} TEXT NOT NULL DEFAULT ''`);
-    // The shape drawn before a project's name. Empty means "not chosen yet" and is filled in on read.
+    // A project's picture, or one of the shapes that earlier versions drew before its name: those now
+    // mean that the picture follows the name. Empty is "not chosen yet" and is filled in on read.
     if (
       !this.db
         .prepare('PRAGMA table_info(projects)')
@@ -204,7 +208,7 @@ class Store {
         const isInbox = p.id === this.getSetting('reminderProjectId');
         // Projects from before marks existed take turns through the shapes, in the order they were
         // made, so moving one in the list never changes its shape. The inbox is an empty square.
-        const mark = MARKS.includes(p.mark) ? p.mark : isInbox ? 'squareOutline' : MARKS[index % 4];
+        const mark = isMark(p.mark) ? p.mark : isInbox ? 'squareOutline' : MARKS[index % 4];
         return { ...p, mark, archived: !!p.archived, isInbox };
       })
       .sort((a, b) => a.position - b.position);
@@ -268,7 +272,7 @@ class Store {
       id: randomUUID(),
       name: name.trim(),
       color,
-      mark: MARKS.includes(mark) ? mark : MARKS.find((item) => !taken.has(item)) || MARKS[0],
+      mark: isMark(mark) ? mark : MARKS.find((item) => !taken.has(item)) || MARKS[0],
       createdAt: Date.now(),
       archived: false,
       // A new project goes to the end of the list.
@@ -290,7 +294,7 @@ class Store {
     const old = this.projects().find((p) => p.id === id);
     this.db
       .prepare('UPDATE projects SET name=?, color=?, mark=? WHERE id=?')
-      .run(name.trim(), color, MARKS.includes(mark) ? mark : old?.mark || MARKS[0], id);
+      .run(name.trim(), color, isMark(mark) ? mark : old?.mark || MARKS[0], id);
     if (old && old.name !== name.trim())
       for (const task of this.tasks().filter((t) => t.projectId === id && t.managedReminder))
         this.updateTask(task.id, { dirty: true });

@@ -3,7 +3,7 @@ export type Project = {
   name: string;
   /** '' when no colour was chosen, otherwise #rrggbb. */
   color: string;
-  /** The shape drawn before the project's name. */
+  /** Its picture on the day: "pic:" and a name, "pic:" for none; anything else follows its name. */
   mark: string;
   createdAt: number;
   archived: boolean;
