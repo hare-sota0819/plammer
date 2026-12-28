@@ -1,4 +1,13 @@
-/* Anything that fills up. --wc is the water's colour; the wave behind the surface is a paler one. */
+/* Anything that fills up. --wc is the water's colour, paler in a wave at its surface; full, it has
+   a deeper one at its end instead (wave.ts). A colour that is itself nearly white is its own
+   palest tone. The wave ahead of the surface is half way to what is empty. */
+.water,
+.cap-end {
+  --bright: clamp(0, (l - 0.8) * 100000, 1);
+  --wl: oklch(from var(--wc) calc(l + 0.055 - 0.055 * var(--bright)) c h);
+  --wm: oklch(from var(--wc) calc(l - 0.04 * var(--bright)) c h);
+  --wd: oklch(from var(--wc) calc(l - 0.042 - 0.034 * var(--bright)) c h);
+}
 .water {
   position: absolute;
   inset: 0;
@@ -6,10 +15,22 @@
   border-radius: inherit;
   pointer-events: none;
 }
-.water > i {
+.water i {
   position: absolute;
   inset: 0;
-  background: var(--wc);
+}
+.water .w-front {
+  background: var(--wl);
+  transition: background 0.5s;
+}
+.water.full .w-front {
+  background: var(--wd);
+}
+.water .w-mid {
+  background: var(--wm);
+}
+.water .w-deep {
+  background: var(--wd);
 }
 .water > .w-back {
   background: color-mix(in oklab, var(--wc) 52%, var(--wb, var(--main)));

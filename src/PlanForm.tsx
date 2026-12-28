@@ -31,6 +31,7 @@ export default function PlanForm({
   data,
   day,
   taskId,
+  startAt: from,
   plan,
   close,
   onSave,
@@ -40,6 +41,8 @@ export default function PlanForm({
   data: Snapshot;
   day: string;
   taskId?: string;
+  /** Where on the day it was asked for. */
+  startAt?: number;
   plan?: Plan;
   close: () => void;
   onSave: (input: PlanInput) => Promise<void>;
@@ -61,9 +64,11 @@ export default function PlanForm({
   const [first] = useState(() =>
     plan
       ? plan.startAt
-      : day === recordDay(Date.now())
-        ? Math.ceil((Date.now() + 60000) / 1800000) * 1800000
-        : fromDay(day).getTime() + 9 * 3600000,
+      : from
+        ? from
+        : day === recordDay(Date.now())
+          ? Math.ceil((Date.now() + 60000) / 1800000) * 1800000
+          : fromDay(day).getTime() + 9 * 3600000,
   );
   const [selected, setSelected] = useState(
     plan?.taskId || open.find((task) => task.id === taskId)?.id || open[0]?.id || '',

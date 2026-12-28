@@ -1385,23 +1385,153 @@ test('a colour comes back from its hue, strength and light as it went in', async
   assert.equal(fromHsv({ h: 240, s: 1, v: 1 }), '#0000ff');
 });
 
-test('a capsule letter stays whole on one side of every edge between focus and plan', async () => {
-  const { letterSpot } = await import('../src/utils.ts');
+test('the picture in a capsule stays whole on one side of the water, and a surface is always seen', async () => {
+  const { pictureSpot, waterline, tall } = await import('../src/day-layout.ts');
   // Nothing done, or all of it: the middle.
-  assert.deepEqual(letterSpot(62, [], 18), { y: 31, on: -1 });
-  assert.deepEqual(letterSpot(62, [[0, 62]], 18), { y: 31, on: 0 });
-  // However far one stretch has come, no edge runs through the letter, and it is always there.
-  for (let height = 36; height <= 180; height += 4)
-    for (let edge = 0; edge <= height; edge++) {
-      const spot = letterSpot(height, [[0, edge]], 18);
-      assert.ok(spot, `${height} ${edge}`);
-      assert.ok(spot.y - 9 >= 0 && spot.y + 9 <= height);
-      assert.ok(spot.on === 0 ? spot.y + 9 <= edge : spot.y - 9 >= edge, `${height} ${edge}`);
+  assert.equal(pictureSpot(62, 0), 31);
+  assert.equal(pictureSpot(62, 62), 31);
+  // However far it has come, no edge runs through the picture of a capsule with room for it.
+  for (let height = 64; height <= 200; height += 4)
+    for (let at = 10; at <= height - 9; at++) {
+      const y = pictureSpot(height, at);
+      assert.ok(y - 10 >= 6 && y + 10 <= height - 6, `${height} ${at}`);
+      assert.ok(y + 10 < at || y - 10 > at, `${height} ${at}`);
     }
-  // Between two stretches, or on the nearer one; nowhere when all of them are slivers.
-  assert.equal(letterSpot(62, [[0, 15], [47, 62]], 18).on, -1); // prettier-ignore
-  assert.equal(letterSpot(62, [[0, 10], [22, 50]], 18).on, 1); // prettier-ignore
-  assert.equal(letterSpot(40, [[8, 16], [24, 32]], 18), null); // prettier-ignore
+  // In a round one there is no room to step aside.
+  assert.equal(pictureSpot(44, 22), 22);
+  // A minute's work can be seen, and what is being timed always has room left to fill.
+  assert.equal(waterline(0, 80, false), 0);
+  assert.equal(waterline(0.01, 80, false), 10);
+  assert.equal(waterline(1.4, 80, false), 80);
+  assert.equal(waterline(1.4, 80, true), 71);
+  assert.equal(waterline(0, 80, true), 10);
+  // Never lower than it is wide, and always taller for longer.
+  assert.equal(tall(0), 44);
+  assert.equal(tall(15 * 60000), 44);
+  for (let minutes = 15; minutes < 300; minutes += 5)
+    assert.ok(tall((minutes + 5) * 60000) > tall(minutes * 60000));
+});
+
+test('on the line of a day nothing touches, hides or runs into anything else', async () => {
+  const { dayLine, long, tall, GAP } = await import('../src/day-layout.ts');
+  const day = new Date(2026, 11, 28).getTime(),
+    at = (hour, minute = 0) => day + (hour * 60 + minute) * 60000,
+    slot = (key, from, to, more) => ({
+      key,
+      from,
+      to,
+      length: to - from,
+      fixed: true,
+      ...more,
+    }),
+    lay = (slots, now) =>
+      dayLine(slots, { from: day, to: at(24), now, padFrom: at(8), padTo: at(18) });
+  const clear = (line) => {
+    for (let i = 1; i < line.rows.length; i++) {
+      const above = line.rows[i - 1],
+        gap = line.rows[i].top - above.top - above.height;
+      assert.ok(gap >= GAP - 0.01, `${above.key} ${gap}`);
+      assert.ok(Math.abs(gap - above.after.height) < 0.01);
+    }
+    // No clock time on another, and none outside the line.
+    line.marks.forEach((mark, i) => {
+      assert.ok(mark.y >= 0 && mark.y <= line.height + 0.01);
+      if (i) assert.ok(mark.y - line.marks[i - 1].y >= 16, `${mark.y} ${line.marks[i - 1].y}`);
+    });
+  };
+  // Back to back, with five minutes between long ones.
+  const packed = lay([
+    slot('a', at(9), at(10)),
+    slot('b', at(10), at(10, 5)),
+    slot('c', at(10, 5), at(12)),
+    slot('d', at(12, 10), at(12, 20)),
+  ]);
+  clear(packed);
+  assert.deepEqual(
+    packed.rows.map((row) => row.height),
+    [60, 5, 115, 10].map((minutes) => tall(minutes * 60000)),
+  );
+  assert.equal(packed.rows[0].after.free, 0);
+  assert.equal(packed.rows[2].after.free, 600000);
+  // A day with room keeps its hours: twice as long empty is twice as tall.
+  const roomy = lay([
+    slot('a', at(9), at(10)),
+    slot('b', at(11), at(12)),
+    slot('c', at(14), at(15)),
+  ]);
+  clear(roomy);
+  assert.ok(Math.abs(roomy.rows[1].after.height / roomy.rows[0].after.height - 2) < 0.02);
+  // But the hours asleep do not take a screen.
+  const night = lay([slot('a', at(0, 5), at(0, 55)), slot('b', at(9), at(11))], at(0, 40));
+  clear(night);
+  assert.ok(night.rows[0].after.height > 120 && night.rows[0].after.height < 180);
+  // A full one folds them, but an empty hour is still seen.
+  const full = lay(
+    Array.from({ length: 12 }, (_, i) => slot(String(i), at(8 + i), at(8 + i, i === 5 ? 20 : 60))),
+  );
+  clear(full);
+  assert.ok(full.rows[5].after.height > 24 && full.rows[5].after.height < 45);
+  // Sharing a time is said between plans, not between a plan and what was done instead of it.
+  const clash = lay([
+    slot('long', at(10), at(13)),
+    slot('short', at(11), at(11, 30)),
+    slot('late', at(12, 30), at(14)),
+    slot('done', at(13, 30), at(13, 50), { fixed: false }),
+  ]);
+  clear(clash);
+  assert.deepEqual(
+    clash.rows.map((row) => row.after && [row.after.clash, row.after.with]),
+    [[1800000, 'long'], [1800000, 'long'], [0, ''], null],
+  );
+  // The time between a short one inside a long one and the next is not free: the long one goes on.
+  assert.equal(clash.rows[1].after.free, 0);
+  // Now: in what is being timed though its hour is over, between things, before and after them.
+  const timed = lay(
+    [slot('a', at(14), at(14, 57), { live: true }), slot('b', at(15), at(16))],
+    at(14, 57),
+  );
+  assert.equal(timed.now.row, 'a');
+  assert.ok(timed.now.y <= timed.rows[0].top + timed.rows[0].height + 0.01);
+  const pause = lay([slot('a', at(9), at(10)), slot('b', at(12), at(13))], at(11));
+  assert.equal(pause.now.row, '');
+  assert.ok(
+    pause.now.y > pause.rows[0].top + pause.rows[0].height && pause.now.y < pause.rows[1].top,
+  );
+  assert.ok(lay([slot('a', at(9), at(10))], at(7)).now.y < 100);
+  // A short thing done inside a longer plan: now is after it, never above a time that has passed.
+  const within = lay(
+    [
+      slot('plan', at(12, 30), at(14, 30)),
+      slot('done', at(13, 10), at(13, 30), { fixed: false }),
+      slot('next', at(14, 30), at(15)),
+    ],
+    at(14, 11),
+  );
+  clear(within);
+  assert.equal(within.now.row, '');
+  assert.ok(within.now.y > within.rows[1].top + within.rows[1].height);
+  assert.ok(within.now.y < within.rows[2].top);
+  const evening = lay([slot('a', at(9), at(10))], at(22));
+  assert.ok(evening.now.y > evening.rows[0].top + 100 && evening.now.y <= evening.height);
+  // Nothing at all: the usual hours of a day.
+  const none = lay([], at(9));
+  assert.equal(none.rows.length, 0);
+  assert.ok(none.height >= 600 && none.marks.length >= 10);
+  // What went past its plan has that much more of a capsule, and never too little to see.
+  const [met, past, long1] = lay([
+    slot('met', at(9), at(9, 30)),
+    slot('past', at(10), at(10, 30), { over: 30 * 60000 }),
+    slot('long', at(11), at(14), { over: 5 * 60000 }),
+  ]).rows;
+  assert.equal(past.height, tall(60 * 60000));
+  assert.ok(past.height > met.height && long1.height === tall(180 * 60000) + 10);
+  // A height says its time again, and a time its height.
+  assert.ok(Math.abs(pause.time(pause.now.y) - at(11)) < 1000);
+  assert.ok(Math.abs(pause.place(at(11)) - pause.now.y) < 0.01);
+  // A capsule drawn out by hand is as long as its height says.
+  for (const minutes of [15, 25, 60, 115, 120, 170])
+    assert.ok(Math.abs(long(tall(minutes * 60000)) / 60000 - minutes) < 1.5, String(minutes));
+  assert.equal(long(10), 5 * 60000);
 });
 
 test('a colour code is read with or without its #, in three digits or six', async () => {

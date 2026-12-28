@@ -1,13 +1,19 @@
+import { depths, surfaces, type Surface } from './wave';
+
 /**
  * A fill whose leading edge behaves like the surface of a liquid in a cup: it rocks from side to
  * side, is calm when nothing is running, and answers a knock. It clips the layers it is given and
- * draws only while something moves.
- *
- * The size of the wave was measured on a water app's cup: trough to crest 4 to 5.6% of the width,
- * one wave a little longer than the cup is wide, travelling 0.4 widths a second.
+ * draws only while something moves. The shapes themselves are in wave.ts.
  */
 export type WaterDir = 'down' | 'up' | 'right';
-type Layers = { front: HTMLElement; back: HTMLElement; ink?: () => HTMLElement | null };
+type Layers = {
+  front: HTMLElement;
+  back: HTMLElement;
+  /** What is further in, and furthest; children of `front`, so that the edge cuts them too. */
+  mid: HTMLElement;
+  deep: HTMLElement;
+  ink?: () => HTMLElement | null;
+};
 
 const clamp = (value: number, from: number, to: number) => Math.min(to, Math.max(from, value));
 const live = new Set<Water>();
@@ -47,14 +53,17 @@ export class Water {
   private v1 = 0;
   private k2 = 0;
   private v2 = 0;
-  private time = Math.random() * 20;
+  private time: number;
   private watch: ResizeObserver;
 
   constructor(
     private host: HTMLElement,
     private dir: WaterDir,
     private layers: Layers,
+    /** 0 to 1: which water this is. The same one always looks the same at rest. */
+    turn: number,
   ) {
+    this.time = turn * 37;
     this.watch = new ResizeObserver(() => this.draw());
     this.watch.observe(host);
   }
@@ -138,55 +147,33 @@ export class Water {
     const W = this.across(),
       H = this.along();
     if (!W || !H || this.level < 0) return;
-    const at = this.level * H;
-    // No play in the rounded ends, and none once it is full: done is calm.
-    const room = clamp(Math.min(at, H - at) / Math.min(W * 0.5, 34), 0, 1),
-      ease = room * room * (3 - 2 * room),
-      size = Math.max(W * 0.058, 3.6) / 2,
-      limit = Math.min(at, H - at) * 0.9;
-    const surface = (lag: number, grow: number, ahead: number) => {
-      const go = 2 * Math.PI * (0.33 * this.time + lag),
-        sway = 0.82 + 0.18 * Math.sin(2 * Math.PI * 0.11 * this.time + lag * 5),
-        m1 = (this.k1 * grow - (lag ? this.v1 * 0.035 : 0)) * ease,
-        m2 = this.k2 * grow * ease;
-      return (u: number) =>
-        at +
-        ahead * ease +
-        clamp(
-          this.run *
-            size *
-            ease *
-            (sway * Math.sin((2 * Math.PI * u) / 1.1 + go) +
-              0.45 *
-                Math.sin((2 * Math.PI * u) / 0.95 - 2 * Math.PI * (0.21 * this.time + lag) + 1)) +
-            m1 * Math.cos(Math.PI * u) +
-            m2 * Math.cos(2 * Math.PI * u),
-          -limit,
-          limit,
-        );
-    };
-    const front = surface(0, 1, 0),
-      back = surface(0.13, 1.12, clamp(W * 0.008, 0.3, 2));
+    const at = this.level * H,
+      motion = { time: this.time, run: this.run, k1: this.k1, k2: this.k2, v1: this.v1 },
+      { front, back } = surfaces(W, H, at, motion),
+      edged = at > 0.5 && at < H - 0.5;
     this.layers.front.style.clipPath = this.shape(front, W, H);
-    this.layers.back.style.clipPath =
-      at > 0.5 && at < H - 0.5 ? this.shape(back, W, H) : 'inset(100%)';
+    this.layers.back.style.clipPath = edged ? this.shape(back, W, H) : 'inset(100%)';
+    const { mid, deep } = depths(W, at, motion, this.dir === 'right' || W > 60);
+    this.layers.mid.style.clipPath = mid ? this.shape(mid, W, H) : 'inset(100%)';
+    this.layers.deep.style.clipPath = deep ? this.shape(deep, W, H) : 'inset(100%)';
     // Figures over the fill change colour with the paler wave too, so none is ever pale on pale.
+    this.host.classList.toggle('full', !edged && at > 0.5);
     const ink = this.layers.ink?.();
     if (ink) ink.style.clipPath = this.shape((u) => Math.max(front(u), back(u)), W, H);
   }
+  private at(across: number, along: number, H: number) {
+    const [x, y] =
+      this.dir === 'right' ? [along, across] : [across, this.dir === 'down' ? along : H - along];
+    return `${x.toFixed(1)}px ${y.toFixed(1)}px`;
+  }
+  private edge(surface: Surface, W: number, H: number) {
+    const count = Math.max(8, Math.min(18, Math.round(W / 4)));
+    return Array.from({ length: count + 1 }, (_, i) =>
+      this.at((i / count) * W, surface(i / count), H),
+    );
+  }
   /** The filled side of the surface as a polygon. */
-  private shape(surface: (u: number) => number, W: number, H: number) {
-    const count = Math.max(6, Math.min(18, Math.round(W / 6))),
-      at = (across: number, along: number) => {
-        const [x, y] =
-          this.dir === 'right'
-            ? [along, across]
-            : [across, this.dir === 'down' ? along : H - along];
-        return `${x.toFixed(1)}px ${y.toFixed(1)}px`;
-      };
-    const points = [at(0, 0)];
-    for (let i = 0; i <= count; i++) points.push(at((i / count) * W, surface(i / count)));
-    points.push(at(W, 0));
-    return `polygon(${points.join(',')})`;
+  private shape(surface: Surface, W: number, H: number) {
+    return `polygon(${[this.at(0, 0, H), ...this.edge(surface, W, H), this.at(W, 0, H)].join(',')})`;
   }
 }

@@ -3,23 +3,23 @@ import { createPortal } from 'react-dom';
 import type { Ctx } from './ctx';
 import type { Item } from './DayView';
 import { useHold } from './phone-drag';
+import Capsule, { Appointment, turnOf } from './Capsule';
+import { extra, overlap, overOf, tall } from './day-layout';
 import { Picture, projectPicture } from './pictures';
 import type { Task } from './types';
-import { dayRange, duration, letterSpot, span, timeOf } from './utils';
+import { dayRange, duration, span, timeOf } from './utils';
 
 const NEUTRAL = 'var(--text-3)',
   MINUTE = 60000,
   // A break shorter than this is a pause between two things, not free time worth naming.
   GAP = 10 * MINUTE;
 const pc = (color?: string) => ({ '--pc': color || NEUTRAL }) as React.CSSProperties;
-/** How tall a capsule is drawn: it grows with its length, between a round one and a long one. */
-const tall = (ms: number) => Math.round(Math.min(180, Math.max(48, 48 + (ms / MINUTE - 15) * 1.2)));
 /** How much room a stretch with nothing in it gets: enough to read as a pause, never an hour's worth. */
 const room = (ms: number) => Math.round(Math.min(84, 44 + (ms / MINUTE / 60) * 14));
 // A time's label is a line of 16px; two closer than this would sit on each other.
 const NEAR = 20;
-// The height a capsule's letter needs, with a little air over and under it.
-const PICTURE = 22;
+/** A capsule's width here. */
+const CAP = 48;
 const until = (ms: number) => (ms < MINUTE ? '곧' : `${span(ms / 1000)} 뒤에`);
 // A plan carried by a finger moves five minutes for every few pixels: about a row for an hour.
 const STEP = 5 * MINUTE,
@@ -27,7 +27,7 @@ const STEP = 5 * MINUTE,
 
 /**
  * The day on a phone: its plans, records and events one under another in the order of their
- * times. A capsule is grey until it is worked on and fills with its project's colour as the focus
+ * times. A capsule is pale until it is worked on and fills with its project's colour as the focus
  * adds up; the hours in between are folded into a short dashed stretch that says how long they are.
  */
 export default function PhoneLine({
@@ -176,7 +176,11 @@ export default function PhoneLine({
   const first = list[0];
   // How far the day has been spoken for by each point: one long plan can outlast those after it.
   let far = 0;
-  const reach = list.map((item) => (far = Math.max(far, item.to)));
+  // Now is in or after the last thing that has begun, or in what is being timed (day-layout.ts).
+  const timing = list.findIndex((item) => isToday && item.parts.some((part) => part.running)),
+    at = !isToday || timing >= 0 ? timing : list.filter((item) => item.from <= now).length - 1;
+  const reach = list.map((item) => (far = Math.max(far, item.to))),
+    plain = list.map(({ key, from, to, kind }) => ({ key, from, to, fixed: kind !== 'loose' }));
   return (
     <div className={`pd-line${turn.from}`} key={day} ref={top}>
       {isToday && now < first.from && (
@@ -192,37 +196,51 @@ export default function PhoneLine({
         const { task } = item,
           next = list[index + 1],
           seconds = item.parts.reduce((sum, part) => sum + (part.end - part.start) / 1000, 0),
-          live = item.parts.some((part) => part.running),
-          length = item.kind === 'plan' ? item.end - item.start : item.to - item.from,
-          height = tall(length);
-        // Grey until worked on; the colour comes down from the top as the focus adds up.
-        const fill =
+          live = isToday && item.parts.some((part) => part.running),
+          over = overOf(item),
+          height = tall(item.length, CAP) + extra(item.length, over, CAP);
+        const project = ctx.project(task),
+          picture = projectPicture(project, task?.title);
+        // Without a plan or a countdown there is nothing to fall short of: it is all of itself.
+        const share =
           item.kind === 'event'
             ? 0
-            : item.kind === 'loose' || task?.completed
+            : item.kind === 'loose' && !(live && item.length > seconds * 1000 + MINUTE)
               ? 1
-              : Math.min(1, (seconds * 1000) / Math.max(MINUTE, length));
-        const project = ctx.project(task),
-          picture = projectPicture(project, task?.title),
-          // It stands clear of the colour's edge, on whichever side of it is nearer the middle.
-          spot = picture && letterSpot(height, [[0, fill * height]], PICTURE);
+              : (seconds * 1000) / Math.max(MINUTE, item.length);
         const end = reach[index],
           gap = next ? next.from - end : 0,
-          inside = isToday && now >= item.from && now < item.to,
-          between = isToday && now >= end && (!next || now < next.from),
+          inside = index === at && (live || now < item.to),
+          between = index === at && !inside,
           behind = past || (isToday && item.to <= now);
         // Two things planned for the same time: said, since only one of them can be done.
-        const clash =
-          next && next.kind !== 'loose' && item.kind !== 'loose' ? item.to - next.from : 0;
-        const nowY = inside ? ((now - item.from) / (item.to - item.from)) * height : -1;
+        const shared = next ? overlap(plain, index + 1) : null,
+          clash = shared?.clash ?? 0,
+          other = list.find((thing) => thing.key === shared?.with);
+        const nowY = inside ? Math.min(1, (now - item.from) / (item.to - item.from)) * height : -1;
+        // Its hour has begun, or gone by, and nothing was done in it.
+        const untouched = item.kind === 'plan' && !item.parts.length && !task?.completed,
+          waits =
+            untouched && behind
+              ? '기록 없음'
+              : untouched && isToday && item.start <= now
+                ? '아직 시작 전'
+                : '';
         // Something being worked on ends at this very minute: its end and now are one time.
-        const fresh = between && now - end < MINUTE;
+        const fresh = between && now >= end && now - end < MINUTE;
         const title =
           item.kind === 'loose'
             ? [...new Set(item.parts.map((part) => part.task?.title || '보관한 업무'))].join(', ')
             : task?.title || item.event?.title;
         const words = (
-          <Words item={item} title={title} seconds={seconds} live={live} current={current} />
+          <Words
+            item={item}
+            title={title}
+            seconds={seconds}
+            live={live}
+            waits={waits}
+            current={current}
+          />
         );
         const rest = next ? room(gap) : 44;
         // Where a carried plan would land: an empty outline, with its times beside it.
@@ -230,7 +248,7 @@ export default function PhoneLine({
         return (
           <Fragment key={item.key}>
             <div
-              className={`pd-row ${item.kind} pc${task?.completed ? ' done' : ''}${live ? ' live' : ''}${behind ? ' behind' : ''}${inside ? ' inside' : ''}${slot ? ' slot' : ''}`}
+              className={`pd-row ${item.kind} pc${task?.completed ? ' done' : ''}${live ? ' live' : ''}${behind ? ' behind' : ''}${behind && waits ? ' passed' : ''}${inside ? ' inside' : ''}${height > 110 ? ' high' : ''}${slot ? ' slot' : ''}`}
               style={{ ...pc(project?.color), '--h': `${height}px` } as React.CSSProperties}
               data-key={item.kind === 'plan' && item.plan ? item.key : undefined}
               data-hold={item.kind === 'plan' && item.plan ? '' : undefined}
@@ -243,30 +261,38 @@ export default function PhoneLine({
               )}
               {slot && <time className="pd-at to num">{timeOf(item.end)}</time>}
               {inside && !slot && mark(item.from, item.to, height)}
-              {inside && !slot && <i className="pd-tick" style={{ top: Math.round(nowY) }} />}
-              <button
-                className="pd-cap"
-                tabIndex={-1}
-                aria-hidden="true"
-                onClick={() => task && ctx.selectTask(task)}
-                onContextMenu={onMenu(item)}
-              >
-                {item.kind === 'event' ? (
-                  <svg viewBox="0 0 20 20" aria-hidden="true">
-                    <rect x="3.5" y="4.5" width="13" height="12" rx="2.5" />
-                    <path d="M3.5 8.5h13M7 3v3M13 3v3" />
-                  </svg>
-                ) : (
-                  <>
-                    <i style={{ height: `${fill * 100}%` }} />
-                    {spot && (
-                      <b className={spot.on < 0 ? undefined : 'over'} style={{ top: spot.y }}>
-                        <Picture name={picture} size={20} />
-                      </b>
-                    )}
-                  </>
-                )}
-              </button>
+              {inside && !slot && (
+                <i
+                  className="pd-tick"
+                  style={{ top: Math.round(Math.min(height - NEAR, Math.max(NEAR, nowY))) }}
+                />
+              )}
+              <div className="pd-hold">
+                <button
+                  className={`pd-cap cap${item.kind === 'event' ? ' event' : ''}${item.kind === 'plan' && !item.parts.length && behind && !task?.completed ? ' passed' : ''}`}
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  onClick={() => task && ctx.selectTask(task)}
+                  onContextMenu={onMenu(item)}
+                >
+                  <Capsule
+                    share={share}
+                    height={height}
+                    live={live}
+                    running={live && current?.status === 'running'}
+                    turn={turnOf(item.key)}
+                    end={over && !slot ? tall(item.length, CAP) : undefined}
+                    knock={task?.completed}
+                    picture={
+                      item.kind === 'event' ? (
+                        <Appointment />
+                      ) : (
+                        picture && <Picture name={picture} size={20} />
+                      )
+                    }
+                  />
+                </button>
+              </div>
               {task ? (
                 <button
                   className="pd-text num"
@@ -286,19 +312,31 @@ export default function PhoneLine({
                   aria-label={`${task.title} 완료`}
                   onClick={() => onCheck(task)}
                 >
-                  <i>
+                  <i className="check-ring">
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M7 12.5l3.5 3.5 6.5-7.5" />
+                      <path pathLength={1} d="M7 12.5l3.5 3.5 6.5-7.5" />
                     </svg>
                   </i>
                 </button>
               )}
             </div>
-            {next && gap < GAP ? (
+            {next && gap < GAP && !between ? (
               <div
                 className={`pd-join${behind ? ' behind' : ''}${clash >= MINUTE ? ' clash' : ''}`}
               >
-                {clash >= MINUTE && <span>다음 일정과 {span(clash / 1000)} 겹쳐요</span>}
+                {[item, next].map(({ kind, key, task }) => (
+                  <i
+                    key={key}
+                    className={kind === 'event' ? 'pc event' : 'pc'}
+                    style={pc(ctx.project(task)?.color)}
+                  />
+                ))}
+                {clash >= MINUTE && other && (
+                  <span className="num">
+                    {timeOf(other.from)} {other.kind === 'event' ? '일정' : '계획'}과{' '}
+                    {span(clash / 1000)} 겹쳐요
+                  </span>
+                )}
               </div>
             ) : (
               <div
@@ -310,7 +348,7 @@ export default function PhoneLine({
                   } as React.CSSProperties
                 }
               >
-                {!fresh && !(slot && end === item.to) && (
+                {!fresh && !(slot && end === item.to) && !(between && now < end) && (
                   <time className="pd-at num">{timeOf(end)}</time>
                 )}
                 {fresh ? (
@@ -367,16 +405,10 @@ export default function PhoneLine({
             }}
           >
             <i>
-              <b>
-                {
-                  [
-                    ...(ctx.project(carried.task) && !ctx.project(carried.task)!.isInbox
-                      ? ctx.project(carried.task)!.name
-                      : carried.task?.title || ''
-                    ).trim(),
-                  ][0]
-                }
-              </b>
+              <Picture
+                name={projectPicture(ctx.project(carried.task), carried.task?.title)}
+                size={22}
+              />
             </i>
             <span className="num">
               <small>
@@ -397,14 +429,17 @@ function Words({
   title,
   seconds,
   live,
+  waits,
   current,
 }: {
   item: Item;
   title?: string;
   seconds: number;
   live: boolean;
+  waits: string;
   current: Ctx['current'];
 }) {
+  const over = overOf(item);
   const times =
     live && item.kind === 'loose'
       ? `${timeOf(item.from)}부터`
@@ -417,12 +452,14 @@ function Words({
         {item.kind === 'event' && item.event?.calendar && ` · ${item.event.calendar}`}
       </span>
       <b>{title}</b>
+      {waits && <span className="s">{waits}</span>}
       {(seconds > 0 || live) && (
         <span className="s">
           <strong>
             {live && current
               ? `${current.status === 'running' ? '지금 집중 중' : '잠시 멈춤'} · ${duration(seconds)}`
               : `${duration(seconds)} 집중`}
+            {over > 0 && ` · ${span(over / 1000)} 넘김`}
           </strong>
         </span>
       )}

@@ -1,11 +1,13 @@
 import {
   useEffect,
   useLayoutEffect,
+  useRef,
   useState,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { Coffee, MoreHorizontal } from 'lucide-react';
+import Fill from './Fill';
 import type { Snapshot } from './types';
 import { clock, countdownStep, elapsed, recordDay, secondsInDay, segments } from './utils';
 
@@ -157,14 +159,17 @@ export default function MiniTimer({ data, now, error, command, clearError }: Pro
     timer?.mode === 'pomo'
       ? countdownStep(timer.targetSeconds - measured, timer.targetSeconds).fraction
       : 0;
-  // How far the pomodoro or the break has come, for the mark along the time.
-  const done = `${
-    rest
-      ? (1 - restSeconds / Math.max(1, rest.seconds)) * 100
+  // How far the pomodoro or the break has come. Without a goal there is no share to show, and the
+  // block is full for as long as the session is there.
+  const counts = !!rest || timer?.mode === 'pomo',
+    done = rest
+      ? 1 - restSeconds / Math.max(1, rest.seconds)
       : timer?.mode === 'pomo'
-        ? (1 - remainingFraction) * 100
-        : 0
-  }%`;
+        ? 1 - remainingFraction
+        : timer
+          ? 1
+          : 0;
+  const ink = useRef<HTMLElement>(null);
   const tone = rest ? ' rest' : running ? ' on' : timer ? ' held' : '';
   const digits = rest
     ? clock(restSeconds)
@@ -258,14 +263,13 @@ export default function MiniTimer({ data, now, error, command, clearError }: Pro
           }}
         >
           {/* The time, on a block marked as far as it has come, as in the main window's bar. */}
-          <span
-            className={`mini-time${tone}${rest || timer?.mode === 'pomo' ? '' : ' free'}`}
-            style={{ '--done': done } as CSSProperties}
-          >
-            {(rest || timer?.mode === 'pomo') && <b style={{ width: done }} />}
+          <span className={`mini-time${tone}${counts ? '' : ' free'}`}>
+            {(rest || timer) && (
+              <Fill dir="right" level={done} running={running || !!rest} ink={ink} />
+            )}
             <strong className="mini-session-time">{digits}</strong>
-            {running && timer?.mode === 'pomo' && (
-              <strong className="mini-ink" aria-hidden="true">
+            {running && counts && (
+              <strong className="mini-ink" aria-hidden="true" ref={ink}>
                 {digits}
               </strong>
             )}

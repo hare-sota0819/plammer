@@ -1,0 +1,149 @@
+/* What a capsule of the day looks like, on a computer and on a phone alike. The capsule itself is
+   placed by day.css and phone-day.css; .pc (day.css) gives --c, --ct and --on. */
+.cap {
+  /* The water: the project's colour, a little deeper on the dark page than its words are. */
+  --wc: var(--c);
+  --wb: color-mix(in srgb, var(--c) var(--tint), var(--main));
+  position: relative;
+  overflow: hidden;
+  padding: 0;
+  border-radius: calc(var(--cap, 44px) / 2);
+  background: var(--wb);
+}
+.cap-picture {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  height: 20px;
+  margin-top: -10px;
+  color: var(--ct);
+  pointer-events: none;
+  transition: top 0.35s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+.cap-picture svg {
+  display: block;
+  fill: currentColor;
+}
+.cap-ink {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.cap-ink .cap-picture {
+  color: var(--on);
+}
+@media (prefers-color-scheme: dark) {
+  .cap {
+    --wc: oklch(from var(--pc) clamp(0.54, l, 0.66) calc(c * 0.95) h);
+    --on: oklch(from var(--wc) clamp(0.2, (0.64 - l) * 100000, 1) 0 0);
+  }
+}
+/* Somebody's calendar: there, but not something to work through. */
+.cap.event {
+  --ct: var(--text-2);
+  background: color-mix(in oklab, var(--text) 9%, var(--main));
+}
+/* An hour that went by without a record: its outline stays, and nothing scolds. */
+.cap.passed {
+  background: none;
+  box-shadow: inset 0 0 0 1.75px color-mix(in srgb, var(--ct) 62%, var(--main));
+}
+.cap.passed .cap-picture {
+  color: color-mix(in srgb, var(--ct) 85%, var(--main));
+}
+.cap-end {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  margin-top: -1px;
+  border-top: 2.5px solid var(--main);
+  background: var(--wd);
+}
+
+/* The day's round check: it fills from the middle, then the tick is drawn. None of it runs when a
+   day is opened, only when the check is pressed. */
+.check-ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border: 1.75px solid color-mix(in srgb, var(--ct) 62%, var(--main));
+  border-radius: 50%;
+  transition: border-color 0.2s;
+}
+.check-ring::before {
+  content: '';
+  position: absolute;
+  inset: -1.75px;
+  border-radius: 50%;
+  background: var(--c);
+  transform: scale(0);
+  transition: transform 0.16s ease-in;
+}
+.check-ring svg {
+  /* Over the ring's own border too, or it would sit off its middle. */
+  position: absolute;
+  inset: -1.75px;
+  display: block;
+  fill: none;
+  stroke: var(--on);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+  transition:
+    stroke-dashoffset 0.1s,
+    opacity 0.1s;
+}
+[aria-checked='true'] > .check-ring {
+  border-color: var(--c);
+}
+[aria-checked='true'] > .check-ring::before {
+  transform: scale(1);
+  transition: transform 0.26s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+[aria-checked='true'] > .check-ring svg {
+  stroke-dashoffset: 0;
+  opacity: 1;
+  transition:
+    stroke-dashoffset 0.22s 0.14s cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 0.01s 0.14s;
+}
+/* The line through a finished title is drawn along it, once. It is the same words again without
+   their ink, so that it ends where they end, also where they are cut short. */
+.strike {
+  position: relative;
+  transition: color 0.2s;
+}
+.strike::after {
+  content: attr(data-words) / '';
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: transparent;
+  text-decoration: line-through 1px var(--text-3);
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path 0.18s;
+}
+.done .strike {
+  transition: color 0.2s 0.2s;
+}
+.done .strike::after {
+  clip-path: inset(0);
+  transition: clip-path 0.36s 0.16s cubic-bezier(0.4, 0, 0.2, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .cap-picture,
+  .check-ring,
+  .check-ring::before,
+  .check-ring svg,
+  .strike,
+  .strike::after {
+    transition: none !important;
+  }
+}

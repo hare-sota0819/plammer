@@ -202,8 +202,8 @@
 .pd-join,
 .pd-gap {
   --line: var(--track);
-  /* Dashes with round ends, 4 by 7 with 5 between. */
-  --dash: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='12'%3E%3Crect width='4' height='7' rx='2'/%3E%3C/svg%3E");
+  /* Dashes with round ends, 3 by 6 with 5 between. */
+  --dash: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='3' height='11'%3E%3Crect y='2.5' width='3' height='6' rx='1.5'/%3E%3C/svg%3E");
 }
 .pd-join.behind,
 .pd-gap.behind {
@@ -219,20 +219,32 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(var(--time) + var(--cap) / 2 - 2px);
-  width: 4px;
+  left: calc(var(--time) + var(--cap) / 2 - 1.5px);
+  width: 3px;
 }
 .pd-join::before {
-  background: var(--line);
+  content: none;
+}
+.pd-join > i {
+  position: absolute;
+  inset: 0 auto 0 calc(var(--time) + var(--cap) / 2 - 1.5px);
+  width: 3px;
+  background: color-mix(in srgb, var(--c) 34%, var(--main));
+}
+.pd-join.behind > i {
+  background: color-mix(in srgb, var(--c) 82%, var(--main));
+}
+.pd-join > i.event {
+  background: var(--track-past);
+}
+.pd-join > i + i {
+  -webkit-mask: linear-gradient(transparent, #000);
+  mask: linear-gradient(transparent, #000);
 }
 /* Two at one time: the line between them says so. */
 .pd-join.clash {
-  align-items: center;
-  height: 30px;
-}
-.pd-join.clash::before {
-  background: var(--red);
-  opacity: 0.55;
+  align-items: end;
+  height: 36px;
 }
 .pd-join > span {
   grid-column: 3 / -1;
@@ -249,11 +261,11 @@
 }
 .pd-gap::before,
 .pd-gap i.now {
-  top: 6px;
-  bottom: 6px;
+  top: 0;
+  bottom: 0;
   background: var(--line);
-  -webkit-mask: var(--dash) top / 4px 12px repeat-y;
-  mask: var(--dash) top / 4px 12px repeat-y;
+  -webkit-mask: var(--dash) top / 3px 11px no-repeat round;
+  mask: var(--dash) top / 3px 11px no-repeat round;
 }
 .pd-gap.end::before {
   bottom: auto;
@@ -305,7 +317,6 @@
   margin-top: -1.5px;
   border-radius: 1.5px;
   background: var(--red);
-  box-shadow: 0 0 0 2px var(--main);
 }
 
 /* ---- Times, beside the edges they belong to ---- */
@@ -328,59 +339,19 @@
   color: var(--red);
 }
 
-/* ---- A capsule: as long as its plan, filled as far as it has been worked on ---- */
-.pd-cap {
+/* ---- A capsule: as long as its plan, filled as far as it has been worked on (capsule.css) ---- */
+.pd-hold {
   position: relative;
   grid-column: 2;
   align-self: stretch;
-  display: grid;
-  place-items: center;
-  overflow: hidden;
+}
+.pd-cap {
+  display: block;
   width: var(--cap);
   height: var(--h);
-  padding: 0;
-  border-radius: calc(var(--cap) / 2);
-  background: var(--track) !important;
 }
-.pd-cap b {
-  position: absolute;
-  inset: 0 0 auto;
-  margin-top: -12px;
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 700;
-  color: var(--ct, var(--text-2));
-}
-.pd-cap b.over {
-  color: var(--on);
-}
-/* The colour, from the top down as far as the work has come. The letter keeps clear of its edge
-   (letterSpot in utils.ts). */
-.pd-cap i {
-  position: absolute;
-  inset: 0 0 auto;
-  background: var(--c);
-}
-.pd-cap svg {
-  position: relative;
-  width: 20px;
-  height: 20px;
-  fill: none;
-  stroke: var(--text-3);
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.pd-cap b svg {
-  display: block;
-  margin: 0 auto;
-  fill: currentColor;
-  stroke: none;
-}
-/* Someone else's calendar: there, but not something to work through. */
-.pd-row.event .pd-cap {
-  background: none !important;
-  box-shadow: inset 0 0 0 1.5px var(--rule-2);
+.pd-cap:not(.event, .passed):active {
+  background: var(--wb) !important;
 }
 
 /* ---- What it is ---- */
@@ -417,6 +388,13 @@
   -webkit-line-clamp: 2;
   overflow-wrap: anywhere;
 }
+.pd-row.high .pd-text b {
+  -webkit-line-clamp: 3;
+}
+.pd-row.passed .pd-text b {
+  font-weight: 550;
+  color: var(--text-2);
+}
 .pd-text .s strong {
   font-weight: 600;
   color: var(--ct, var(--text));
@@ -442,36 +420,15 @@ button.pd-text:active {
   height: 48px;
   padding: 0;
 }
-.pd-check i {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border: 2px solid var(--c);
-  border-radius: 50%;
-  transition:
-    background-color 0.16s,
-    transform 0.16s;
+.pd-check .check-ring {
+  width: 24px;
+  height: 24px;
 }
 .pd-check svg {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  margin: -1px;
-  fill: none;
-  stroke: var(--on);
-  stroke-width: 2.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  opacity: 0;
+  width: 24px;
+  height: 24px;
 }
-.pd-check[aria-checked='true'] i {
-  background: var(--c);
-}
-.pd-check[aria-checked='true'] svg {
-  opacity: 1;
-}
-.pd-check:active i {
+.pd-check:active .check-ring {
   transform: scale(0.88);
 }
 
@@ -511,13 +468,6 @@ button.pd-text:active {
 .pd-plan:active {
   opacity: 0.8;
 }
-/* Being worked on right now: the capsule wears a ring. */
-.pd-row.live .pd-cap {
-  box-shadow:
-    0 0 0 2px var(--main),
-    0 0 0 4px var(--c);
-}
-
 /* ---- What is under the line ---- */
 .phone .day-finished,
 .phone .day-records {
@@ -582,9 +532,6 @@ button.pd-text:active {
   background: var(--sel) !important;
 }
 @media (prefers-reduced-motion: reduce) {
-  .pd-check i {
-    transition: none;
-  }
   .pd-line {
     animation: none !important;
   }
@@ -666,12 +613,10 @@ button.pd-text:active {
   height: 44px;
   border-radius: 50%;
   background: var(--c);
-  font-style: normal;
-}
-.pd-pill > i b {
-  font-size: 17px;
-  font-weight: 700;
   color: var(--on);
+}
+.pd-pill > i svg {
+  fill: currentColor;
 }
 .pd-pill > span {
   min-width: 0;

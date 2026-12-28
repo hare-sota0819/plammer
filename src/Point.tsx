@@ -44,10 +44,37 @@ export function applyPoint(colour: PointColour | undefined) {
   if (tried === saved) tried = null;
   paint();
 }
-/** Shows a colour while it is being chosen; `null` goes back to the workspace's own. */
-export function tryPoint(colour: PointColour | null) {
+/** Shows a colour while it is being chosen; `null` goes back to the workspace's own. Pressed on a
+    swatch, it spreads over the window from there. */
+export function tryPoint(colour: PointColour | null, from?: Element) {
   tried = colour;
-  paint();
+  const root = document.documentElement;
+  if (
+    !from ||
+    !document.startViewTransition ||
+    matchMedia('(prefers-reduced-motion: reduce)').matches
+  )
+    return paint();
+  const { left, top, width, height } = from.getBoundingClientRect(),
+    x = left + width / 2,
+    y = top + height / 2,
+    far = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  root.classList.add('spreading');
+  const spread = document.startViewTransition(paint);
+  spread.ready
+    .then(() =>
+      root.animate(
+        { clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${far}px at ${x}px ${y}px)`] },
+        {
+          duration: 420,
+          easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
+          pseudoElement: '::view-transition-new(root)',
+        },
+      ),
+    )
+    // Another press took its place: that one spreads.
+    .catch(() => {});
+  void spread.finished.finally(() => root.classList.remove('spreading'));
 }
 
 /** A row of the colours to press, the chosen one ringed, and behind the + any other. A colour shows
@@ -69,10 +96,10 @@ export function PointPicker({
     setShown(value);
   }
   const extra = shown.startsWith('#') ? shown : own;
-  const pick = (colour: PointColour, settled: boolean) => {
+  const pick = (colour: PointColour, settled: boolean, from?: Element) => {
     if (colour.startsWith('#')) setOwn(colour);
     setShown(colour);
-    tryPoint(colour);
+    tryPoint(colour, colour === shown ? undefined : from);
     if (settled) onChange(colour);
   };
   const swatch = (colour: PointColour, name: string) => (
@@ -84,7 +111,7 @@ export function PointPicker({
       aria-label={name}
       aria-pressed={shown === colour}
       title={name}
-      onClick={() => pick(colour, true)}
+      onClick={(event) => pick(colour, true, event.currentTarget)}
     />
   );
   return (
