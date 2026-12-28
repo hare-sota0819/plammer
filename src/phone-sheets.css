@@ -543,9 +543,12 @@
   margin: 0 auto;
   transform: none;
 }
-.phone:has(.timer-bar.open) .toast {
+/* Over a sheet or the open timer it comes from the top, off the words being read. */
+.phone:has(.timer-bar.open, .modal, .sheet) .toast {
   top: calc(var(--safe-t) + 4px);
   bottom: auto;
+}
+.phone:has(.timer-bar.open) .toast {
   background: var(--bar-text);
   color: var(--bar);
 }
