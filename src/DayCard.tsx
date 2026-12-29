@@ -112,11 +112,13 @@ function beside(at: DOMRect, width: number, height: number, under = false) {
     };
   }
   const middle = at.left + Math.min(at.width, 200) / 2,
-    x = clamp(middle - width / 2, EDGE, innerWidth - EDGE - width);
+    x = clamp(middle - width / 2, EDGE, innerWidth - EDGE - width),
+    y = side === 'below' ? Math.min(at.bottom + GAP, foot - height) : at.top - GAP - height;
   return {
-    side,
+    // With no room under it either it lies over what it is about, and points at nothing.
+    side: side === 'below' && y < at.bottom ? ('over' as const) : side,
     x,
-    y: side === 'below' ? Math.min(at.bottom + GAP, foot - height) : at.top - GAP - height,
+    y,
     tip: clamp(middle - x, 18, width - 18),
   };
 }

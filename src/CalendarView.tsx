@@ -144,11 +144,14 @@ export default function CalendarView({
     if (unread) void ctx.run('google:look', { start: from, end: until });
   }, [month, unread]);
 
+  // The day something was just put on is left to be seen until the mouse has gone elsewhere.
+  const landed = useRef('');
   const { carried, grab, dragged } = useMonthDrag({
     allowed: (item) =>
       item.event && item.event.held !== '' ? '보기만 할 수 있는 일정이라 옮길 수 없어요.' : '',
     begin: cards.close,
     drop: (item, day, to, refused) => {
+      landed.current = to;
       if (refused) return ctx.toast(refused);
       void shiftItem(ctx, item, daysBetween(day, to)).then((where) => {
         const cell = grid.current?.querySelector<HTMLElement>(`[data-day="${to}"]`);
@@ -322,7 +325,10 @@ export default function CalendarView({
                     data-card-at=""
                     onClick={press}
                     onPointerOver={(event) => {
-                      if (event.pointerType !== 'mouse' || carried || event.buttons) return;
+                      if (phone || event.pointerType !== 'mouse' || carried || event.buttons)
+                        return;
+                      if (landed.current === key) return;
+                      landed.current = '';
                       const row = (event.target as Element).closest<HTMLElement>('[data-item]');
                       if (items.length || seconds)
                         cards.look(event.currentTarget, key, row?.dataset.item);
@@ -368,12 +374,16 @@ export default function CalendarView({
                         const [began, ended] = item.days || [key, key],
                           // Where the band begins to be drawn: its first day, or the week's.
                           leads = began >= key || column === 0,
-                          reach = item.days ? Math.min(6 - column, daysBetween(key, ended)) + 1 : 1;
+                          reach = item.days ? Math.min(6 - column, daysBetween(key, ended)) + 1 : 1,
+                          // Over: what is still ahead stands out from it.
+                          past = item.days
+                            ? ended < today
+                            : item.to !== undefined && item.to <= now;
                         return (
                           <li key={item.id}>
                             {item.days && leads && (
                               <span
-                                className={`month-band ${item.kind}${began < key ? ' from' : ''}${daysBetween(key, ended) > 6 - column ? ' on' : ''}${carried?.id === item.id ? ' away' : ''}`}
+                                className={`month-band ${item.kind}${began < key ? ' from' : ''}${daysBetween(key, ended) > 6 - column ? ' on' : ''}${past ? ' past' : ''}${carried?.id === item.id ? ' away' : ''}${flash?.id === item.id ? ' just' : ''}`}
                                 style={{ width: reach * square.width - 9 }}
                                 aria-hidden="true"
                               >
@@ -381,11 +391,12 @@ export default function CalendarView({
                               </span>
                             )}
                             <button
-                              className={`month-item ${item.kind}${item.days ? ' band' : ''}${item.done ? ' done' : ''}${carried?.id === item.id ? ' away' : ''}${card?.item === item.id ? ' lit' : ''}${flash?.id === item.id && flash.day === key ? ' just' : ''}`}
+                              className={`month-item ${item.kind}${item.days ? ' band' : ''}${item.done ? ' done' : ''}${past ? ' past' : ''}${carried?.id === item.id ? ' away' : ''}${card?.item === item.id ? ' lit' : ''}${!item.days && flash?.id === item.id && flash.day === key ? ' just' : ''}`}
                               data-item={item.id}
                               aria-label={`${item.label}, ${whenOf(item, key)}`}
                               onPointerDown={(event) => grab(event, item, key)}
-                              onClick={(event) => press(event, item.id)}
+                              // A finger is wider than a line: it is the day that is pressed.
+                              onClick={(event) => press(event, phone ? undefined : item.id)}
                             >
                               {!item.days && <Mark item={item} data={data} />}
                               {item.at !== undefined && square.width >= TIMED && (

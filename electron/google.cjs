@@ -692,6 +692,9 @@ class GoogleCalendar {
       }
       if (error.status === 403)
         throw new Error('Google 캘린더가 이 일정은 고치지 못하게 막아 두었어요.');
+      if (error.offline)
+        error.message =
+          'Google에 연결하지 못해서 바꾸지 않았어요. 인터넷을 확인하고 다시 해 주세요.';
       throw error;
     }
   }

@@ -401,8 +401,17 @@
 .month-day.other :is(.month-items, .month-well) {
   opacity: 0.55;
 }
+/* Gone by. */
+.month-item.past .month-label,
+.month-band.past {
+  color: var(--text-2);
+}
+.month-item.past .month-mark,
+.month-item.past .month-time {
+  opacity: 0.6;
+}
 /* Just changed: the highlighter is drawn over it where it is now, and dries. */
-.month-item.just::before {
+:is(.month-item, .month-band).just::before {
   content: '';
   position: absolute;
   z-index: -1;
@@ -411,6 +420,10 @@
   background: var(--point);
   transform-origin: left;
   animation: month-just 1.6s both;
+}
+.month-band.just::before {
+  inset: 0;
+  border-radius: 0;
 }
 .month-item.just {
   z-index: 1;

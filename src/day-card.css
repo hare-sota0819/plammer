@@ -69,7 +69,7 @@
     opacity 0.11s,
     transform 0.11s;
 }
-.day-card.leaving :is(.card-tip) {
+.day-card:is(.leaving, [data-side='over']) .card-tip {
   opacity: 0;
 }
 @keyframes card-in {
@@ -628,6 +628,7 @@ textarea.item-name:focus-visible {
 }
 .item-open .field-error {
   margin: 10px 0 0;
+  word-break: keep-all;
 }
 .item-foot {
   margin-top: 12px;
@@ -715,7 +716,7 @@ textarea.item-name:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .day-card,
   .day-card *,
-  .month-item.just::before {
+  :is(.month-item, .month-band).just::before {
     animation-duration: 0.01s !important;
     transition: none !important;
   }
