@@ -137,6 +137,19 @@ class Journal {
     this.keep(to, { step: next, name: entry.name });
     return entry.name;
   }
+  /** Rows that have gone somewhere else, out of reach of a step: what was done to them stays done. */
+  lose(rows) {
+    const gone = new Set(
+        Object.entries(rows).flatMap(([table, list]) =>
+          list.map((row) => `${table}:${row[TABLES[table]]}`),
+        ),
+      ),
+      hit = (entry) => [...entry.touched].some((row) => gone.has(row));
+    for (const list of ['steps', 'undone']) {
+      this.forget(this[list].filter(hit));
+      this[list] = this[list].filter((entry) => !hit(entry));
+    }
+  }
   /** Nothing before this can be taken back: another copy of the records is in place. */
   clear() {
     this.steps = [];

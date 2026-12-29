@@ -14,6 +14,14 @@ export function setDayStartHour(hour: number) {
 export function getDayStartHour() {
   return dayStartHour;
 }
+// The day a week begins on where one is drawn: 0 Sunday, 1 Monday.
+let weekStart = 0;
+export function setWeekStart(day: number) {
+  weekStart = day === 1 ? 1 : 0;
+}
+export function getWeekStart() {
+  return weekStart;
+}
 /** The day a recorded moment is counted toward. */
 export function recordDay(timestamp: number) {
   return dayKey(new Date(timestamp - dayStartHour * 3600000));
@@ -308,4 +316,20 @@ export function recordSlot(busy: Segment[], day: string, length: number, now: nu
   const slot =
     (until === end && midnight.getTime() < end ? fit(midnight.getTime()) : null) || fit(until);
   return { slot, longest };
+}
+/** The right one of two particles after a word: whether its last syllable ends in a consonant. */
+export function after(word: string, closed: string, open: string) {
+  const last = word.replace(/[^가-힣0-9a-z]+$/i, '').at(-1) || '',
+    code = last.charCodeAt(0) - 0xac00;
+  const final =
+    code >= 0 && code < 11172
+      ? code % 28
+      : // Numbers and letters as they are read out: 영일이삼사오육칠팔구, 엘 엠 엔.
+        /[0136780lmnr]/i.test(last)
+        ? /[178lr]/i.test(last)
+          ? 8
+          : 1
+        : 0;
+  // A word that ends in ㄹ takes 로 like one that is open.
+  return `${word}${final && !(closed === '으로' && final === 8) ? closed : open}`;
 }

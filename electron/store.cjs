@@ -383,6 +383,12 @@ class Store {
         if (input[key].length > 1024) throw new Error('설정 값을 확인해 주세요.');
         next[key] = input[key];
       }
+    if (input.googleCalendars && typeof input.googleCalendars === 'object') {
+      const chosen = Object.entries(input.googleCalendars);
+      if (chosen.length > 300 || chosen.some(([id, on]) => id.length > 1024 || typeof on !== 'boolean'))
+        throw new Error('설정 값을 확인해 주세요.');
+      next.googleCalendars = Object.fromEntries(chosen);
+    }
     Object.assign(next, pickPreferences(input));
     this.logGoal(withDefaults(old), withDefaults(next));
     const drafts =

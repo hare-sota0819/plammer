@@ -15,8 +15,8 @@ export function useMonthDrag({
   /** Why it cannot be taken anywhere, or '' when it can. */
   allowed: (item: DayItem) => string;
   begin: () => void;
-  /** Let go over another day; `refused` says why it may not go. */
-  drop: (item: DayItem, from: string, to: string, refused: string) => void;
+  /** Let go over another day; `refused` says why it may not go, `copy` that Alt was held. */
+  drop: (item: DayItem, from: string, to: string, refused: string, copy: boolean) => void;
 }) {
   const [carried, setCarried] = useState<{
     id: string;
@@ -50,6 +50,7 @@ export function useMonthDrag({
           width: `${Math.max(box.width, 72)}px`,
         });
         (row.closest('.month-view') || document.body).append(ghost);
+        ghost.style.setProperty('--pc', row.style.getPropertyValue('--pc'));
         document.documentElement.classList.add(refused ? 'refusing' : 'carrying');
       }
       ghost.style.transform = `translate(${dx}px, ${dy}px)`;
@@ -82,7 +83,7 @@ export function useMonthDrag({
         }).onfinish = () => gone.remove();
       else gone.remove();
       setTimeout(() => gone.remove(), 400);
-      if (landed) drop(item, from, over, refused);
+      if (landed) drop(item, from, over, refused, (last as globalThis.PointerEvent).altKey);
     };
     const key = (press: KeyboardEvent) => {
       if (press.key !== 'Escape') return;

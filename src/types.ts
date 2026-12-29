@@ -1,3 +1,7 @@
+import type { Repeat } from '../electron/repeat.mjs';
+import type { Fields } from './item-fields';
+export type { Repeat };
+
 export type Project = {
   id: string;
   name: string;
@@ -18,6 +22,10 @@ export type Task = {
   notes: string;
   tags: string[];
   dueDate: string;
+  /** The time of day it is due by, '' for any time that day. */
+  dueTime: string;
+  /** How it comes round again: done, it is due the next time. */
+  repeat: Repeat | null;
   /** The first day it is meant to be worked on; '' when only a deadline was set. */
   startDate: string;
   completed: boolean;
@@ -59,9 +67,58 @@ export type Plan = {
   taskId: string;
   startAt: number;
   endAt: number;
+  /** The repeating plan it is one time of; '' for a plan by itself. */
+  seriesId: string;
   /** The Google Calendar event the plan was copied to, if any. */
   googleEventId?: string;
   googleCalendarId?: string;
+  /** Calendars shown or hidden here, whatever is ticked in Google. */
+  googleCalendars?: Record<string, boolean>;
+};
+/** Time set aside again and again: how, and from when. */
+export type PlanSeries = { id: string; taskId: string; repeat: Repeat; startDay: string };
+/** One of the app's own events, as it is kept: one that repeats is there once, with its rule. */
+export type OwnEvent = {
+  id: string;
+  title: string;
+  allDay: boolean;
+  startDay: string;
+  endDay: string;
+  startAt: number;
+  endAt: number;
+  repeat: Repeat | null;
+  /** The days it leaves out. */
+  skips: string[];
+  place: string;
+  notes: string;
+  color: string;
+  /** Minutes ahead; null for the usual time, -1 for not at all. */
+  alert: number | null;
+};
+/** One time something that repeats was done. */
+export type Done = {
+  id: string;
+  taskId: string;
+  planId: string;
+  due: string;
+  next: string;
+  at: number;
+};
+export type Goal = {
+  id: string;
+  name: string;
+  date: string;
+  endDate: string;
+  /** Kept at the top, whatever comes sooner. */
+  pinned: boolean;
+};
+/** Something that was deleted and can still be put back. */
+export type Trashed = {
+  id: string;
+  kind: 'project' | 'task' | 'session' | 'event' | 'goal' | 'template';
+  title: string;
+  detail: { tasks?: number; sessions?: number; seconds?: number; startedAt?: number };
+  deletedAt: number;
 };
 export type Segment = { start: number; end: number };
 export type Session = {
@@ -101,6 +158,16 @@ export type CalendarEvent = {
   calendar: string;
   /** Google events made from one of this app's time plans carry the plan's ID. */
   planId?: string;
+  /** The calendar it is in: one of Google's, or '' for the app's own. */
+  calendarId?: string;
+  /** The calendar's colour, or the event's own. */
+  color?: string;
+  /** Minutes ahead it is announced; null for the usual time, -1 for not at all. */
+  alert?: number | null;
+  /** What is written about it was dressed up in Google: it is only shown here. */
+  notesHeld?: boolean;
+  /** How one of the app's own repeats. Google's is asked for (event:rule). */
+  repeat?: Repeat | null;
   // What Google says about an event besides; Apple's come without.
   place?: string;
   notes?: string;
@@ -114,9 +181,17 @@ export type CalendarEvent = {
   /** The version that was read: a change is only written over that one. */
   tag?: string;
 };
-/** What becomes of a change to an event of Google's (electron/google.cjs, editEvent). */
+/** What becomes of a change to an event (electron/google-events.cjs, editEvent; events.cjs). */
 export type EventEdit = {
-  event?: CalendarEvent;
+  event?: CalendarEvent | OwnEvent;
+  /** The day of a repeating event of the app's own that was changed, as it is now. */
+  day?: string;
+  /** The step to take it back by, for the app's own. */
+  undo?: number;
+  /** A series of Google's was changed: its days are read again. */
+  repeats?: boolean;
+  /** Deleted in Google some seconds from now, unless it is kept (event:keep). */
+  held?: string;
   before?: CalendarEvent;
   /** Something only the user can say. */
   ask?: 'repeat' | 'guests';
@@ -155,6 +230,18 @@ export type StudyPreferences = {
   openAtLogin: boolean;
   autoExportDir: string;
   queueSort: 'added' | 'priority';
+  /** How large everything is drawn, in percent. */
+  textSize: number;
+  /** The day a week begins on: 0 Sunday, 1 Monday. */
+  weekStart: 0 | 1;
+  /** Which of its two shapes the calendar was left in. */
+  calendarView: 'month' | 'week';
+  /** Minutes ahead things are announced: a plan, an event, a deadline with a time. -1 for never. */
+  planAlert: number;
+  eventAlert: number;
+  dueAlert: number;
+  /** A small sound for finishing a task and for starting the timer. */
+  tapSound: boolean;
   taskSort: 'recent' | 'priority' | 'due';
   projectSort: 'manual' | 'name' | 'created';
   listSort: 'manual' | 'due' | 'priority' | 'name' | 'recent';
@@ -212,6 +299,7 @@ export type Space = {
   goalName: string;
   goalDate: string;
   goalEndDate: string;
+  pointColor: PointColour;
   /** Nothing in it at all: it can be deleted without a backup. */
   empty: boolean;
 };
@@ -230,6 +318,17 @@ export type Snapshot = {
   tasks: Task[];
   sessions: Session[];
   plans: Plan[];
+  series: PlanSeries[];
+  /** The app's own events. */
+  events: OwnEvent[];
+  dones: Done[];
+  goals: Goal[];
+  /** What was deleted in the last thirty days, the latest first. */
+  trash: Trashed[];
+  /** The daily goal of earlier days, where it was another one: from when, and what. */
+  goalLog: { from: string; type: string; target: number; min: number }[];
+  /** What would be taken back next; '' for nothing. */
+  undo: string;
   templates: TemplateSummary[];
   settings: Preferences;
   onboarded: boolean;
@@ -256,12 +355,17 @@ export type Snapshot = {
     ownClient: boolean;
     connected: boolean;
     account: string;
+    /** Every account that is signed in. */
+    accounts: { slot: number; account: string; error: string | null }[];
     calendars: {
       id: string;
       title: string;
       writable: boolean;
       primary: boolean;
       selected: boolean;
+      color: string;
+      /** The own calendar of its account, where there are several accounts. */
+      own?: boolean;
     }[];
     events: CalendarEvent[];
     /** From when to when they were read. */
@@ -321,17 +425,31 @@ export type SettingsPage =
 export type DialogState =
   // `title`, `dueDate`: what to begin with.
   | { type: 'task'; task?: Task; projectId?: string; title?: string; dueDate?: string }
-  | { type: 'project'; project?: Project }
+  // `remove`: only to say yes to deleting it.
+  | { type: 'project'; project?: Project; remove?: boolean }
   // `taskId`: the task it is for; the selected one when left out.
   | { type: 'addSession'; taskId?: string }
-  | { type: 'plan'; taskId?: string; startAt?: number }
+  // `title`: what a new one is called; `minutes`: how long it is, to begin with.
+  | { type: 'plan'; taskId?: string; startAt?: number; title?: string; minutes?: number }
+  // A new event: when, or everything about another one to begin with.
+  | {
+      type: 'event';
+      start?: number;
+      end?: number;
+      allDay?: boolean;
+      like?: Fields;
+      title?: string;
+    }
   | { type: 'planDetail'; plan: Plan }
   | { type: 'editSession'; session: Session }
-  | { type: 'deleteSession'; session: Session }
-  | { type: 'goal' }
+  // `goal`: the one to change; left out, all of them are listed.
+  | { type: 'goal'; goal?: Goal; fresh?: boolean }
   | { type: 'settings'; page?: SettingsPage }
   | { type: 'profile' }
   | { type: 'guide' }
+  | { type: 'keys' }
+  // A project to be moved to another workspace: asked for first, since its records go along.
+  | { type: 'sendProject'; project: Project; space: Space }
   | { type: 'schedule'; task: Task }
   | { type: 'template'; mode: 'save' | 'load'; project: Project }
   | { type: 'dates'; taskIds: string[] }

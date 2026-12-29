@@ -3,7 +3,7 @@ import DayView from './DayView';
 import TimerBar from './TimerBar';
 import PhoneNav, { type PhoneTab } from './PhoneNav';
 import PhoneSheet from './PhoneSheet';
-import { Choice, ChoiceRow, DateRow, DateTimeRow } from './PhoneField';
+import { Choice, DateTimeRow } from './PhoneField';
 import { isWeb, usePhone } from './phone';
 import { TaskPanel, Unscheduled } from './DaySide';
 import SessionForm from './SessionForm';
@@ -14,27 +14,42 @@ import Stats from './Stats';
 import { useAutoExport } from './autoExport';
 import StudySettings, { modeDefaults, Section } from './StudySettings';
 import SettingsNav from './SettingsNav';
-import { DayPlan, PriorityBadge, PRIORITIES } from './StudyPanels';
+import { DayPlan } from './StudyPanels';
 import TemplateDialog, { DatesDialog } from './TemplateDialog';
 import TaskPicker, { SWITCH, type PickerState } from './TaskPicker';
 import GoogleSettings from './GoogleSettings';
 import UpdateSettings, { updateLine } from './UpdateSettings';
 import CalendarView from './CalendarView';
 import DayCard, { useDayCards } from './DayCard';
-import { calendarEvents, dayBook } from './day-items';
+import { dayBook, freeHour, type DayBook } from './day-items';
+import EventDialog, { PlanDialog } from './EventDialog';
+import Finder from './Finder';
+import GoalDialog from './GoalDialog';
+import ProjectBoard from './ProjectBoard';
+import ProjectDialog from './ProjectDialog';
+import Shortcuts from './Shortcuts';
+import TaskDialog from './TaskDialog';
+import { archiveTasks, changeTasks, deleteTasks, taskChanges } from './task-menu';
+import { askTurn } from './turn';
+import { useTravel } from './travel';
 import ViewHead from './ViewHead';
-import { DeleteSpaceDialog, NewSpaceDialog, SpaceButton, SpaceSettings } from './Spaces';
+import {
+  DeleteSpaceDialog,
+  NewSpaceDialog,
+  SendProjectDialog,
+  SpaceButton,
+  SpaceSettings,
+  spaceMenuItems,
+} from './Spaces';
 import ContextMenu, { menuPoint, type MenuEntry, type MenuState } from './ContextMenu';
-import StepsEditor, { type StepDraft } from './StepsEditor';
-import { forgetDrafts, useDraft } from './draft';
+import { forgetDrafts } from './draft';
 import { overlayOpen } from './overlay';
 import { dayQueue } from './queue';
 import { arrangeProjects, arrangeTasks, PROJECT_ORDERS, TASK_ORDERS } from './order';
-import { DraftNote, IconButton, Modal, UNITS } from './ui';
-import Empty from './Empty';
+import { IconButton, Modal } from './ui';
 import Hello from './Hello';
 import { called } from './greeting';
-import { playSound } from './sound';
+import { playSound, tap } from './sound';
 import {
   useCallback,
   useEffect,
@@ -73,13 +88,14 @@ import type {
   TemplateSummary,
 } from './types';
 import type { Ctx, Way } from './ctx';
-import { goalAmount, goalProgress } from './statistics';
+import { dayGoal } from './day-goal';
+import { goalAmount } from './statistics';
 import { isMac, deviceName, keyLabel, settingsLabel } from './platform';
 import { Icon } from './icons';
-import { ProjectColourPicker } from './ProjectColour';
-import { Picture, PicturePicker, projectPicture } from './pictures';
+import { Picture, projectPicture } from './pictures';
 import { applyPoint } from './Point';
 import {
+  after,
   clock,
   dayKey,
   dayRange,
@@ -98,6 +114,7 @@ import {
   goalPeriod,
   recordDay,
   setDayStartHour,
+  setWeekStart,
   sortTasks,
   notStarted,
   periodText,
@@ -125,6 +142,15 @@ function useMedia(query: string) {
   }, [query]);
   return matches;
 }
+/** The keys that work whichever program is in front, with what they do. */
+const globalKeys = (data: Snapshot) => {
+  const said = (keys: string) => keys.replace('CommandOrControl', isMac ? '⌘' : 'Ctrl');
+  return [
+    `타이머 일시정지 · 계속|${said(data.shortcuts.toggle)}`,
+    `타이머 종료|${said(data.shortcuts.stop)}`,
+    `미니 타이머|${said(data.shortcuts.widget)}`,
+  ];
+};
 const colors = PROJECT_COLOURS;
 // What each of the six is called, for a pointer resting on it and for a screen reader.
 export default function App() {
@@ -165,6 +191,9 @@ export default function App() {
       }
     }),
     [menu, setMenu] = useState<MenuState | null>(null),
+    [finding, setFinding] = useState(false),
+    // Several tasks are being chosen in the list of all of them.
+    [picking, setPicking] = useState(false),
     // The list for moving to another task, while it is open.
     [picker, setPicker] = useState<PickerState | null>(null),
     // What is being dragged in the project list, and the row it would land before or after.
@@ -175,6 +204,11 @@ export default function App() {
     [],
   );
   const cards = useDayCards();
+  const travel = useTravel(view, day, (place) => {
+    setView(place.view);
+    setDay(place.day);
+    setDialog(null);
+  });
   // A session started outside this window (the mini timer, the queue) brings its task into view.
   const timedTask = useRef<string | null>(null);
   useEffect(() => {
@@ -229,18 +263,14 @@ export default function App() {
   useEffect(() => {
     if (!data || isWidget) return;
     const at = Date.now(),
-      today = recordDay(at),
-      s = data.settings;
+      today = recordDay(at);
     const worked = data.sessions.filter((session) => secondsInDay(session, today) > 0);
-    const goal = goalProgress(s, {
-      seconds:
-        worked.reduce((sum, session) => sum + secondsInDay(session, today), 0) +
+    const goal = dayGoal(
+      data,
+      today,
+      worked.reduce((sum, session) => sum + secondsInDay(session, today), 0) +
         secondsInDay({ segments: segments(data.timer, at) }, today),
-      sessions: worked.filter((session) => recordDay(session.startedAt) === today).length,
-      tasksCompleted: data.tasks.filter(
-        (task) => task.completed && task.completedAt && recordDay(task.completedAt) === today,
-      ).length,
-    });
+    );
     const seen = goalSeen.current,
       date = `${data.spaces.current} ${today}`,
       key = goal ? `${date} ${goal.type} ${goal.target}` : '',
@@ -257,6 +287,7 @@ export default function App() {
     const timeout = setTimeout(() => setGoalNote(''), 5500);
     return () => clearTimeout(timeout);
   }, [goalNote]);
+  const read = useRef<{ data: Snapshot; search: string; book: DayBook } | null>(null);
   const soundRef = useRef({ sound: 'system', volume: 60 });
   const narrow = useMedia(NARROW),
     // One column: the workspace and the timer take turns.
@@ -276,6 +307,7 @@ export default function App() {
     }
     const update = (s: Snapshot) => {
       setDayStartHour(s.settings.dayStartHour);
+      setWeekStart(s.settings.weekStart);
       soundRef.current = { sound: s.settings.sound, volume: s.settings.soundVolume };
       applyPoint(s.settings.pointColor);
       setData(withColours(s));
@@ -405,6 +437,7 @@ export default function App() {
     if (single) setShowTimer(false);
     // Statistics have no search box, so nothing stays filtered there with no way to say so.
     if (view === 'stats') setSearch('');
+    setPicking(false);
   }, [view]);
   useEffect(() => {
     // On a phone 더보기 is a page: a window opened from it closes back onto it.
@@ -452,7 +485,8 @@ export default function App() {
         <p>{error || '워크스페이스를 여는 중…'}</p>
       </div>
     );
-  const current = data.timer,
+  const settings = data.settings,
+    current = data.timer,
     selected = data.tasks.find((t) => t.id === selectedId),
     activeTask = data.tasks.find((t) => t.id === current?.taskId),
     project = data.projects.find((p) => p.id === selected?.projectId),
@@ -581,6 +615,13 @@ export default function App() {
         activeProjects[0]?.id ||
         inboxId(data.projects),
     });
+  /** An event on the day that is looked at, at its first free hour. */
+  const newEvent = () => {
+    const today = recordDay(now),
+      key = view === 'timeline' ? day : today,
+      start = freeHour(read.current?.book.of(key) || [], key, now, today);
+    setDialog({ type: 'event', start, end: start + 3600000 });
+  };
   // Ctrl+B (or the button): shows and hides the project list, whichever form it is in.
   const toggleSidebar = (byKeyboard = false) => {
     clearTimeout(hoverTimer.current);
@@ -623,12 +664,57 @@ export default function App() {
   );
   const views = ['timeline', 'calendar', 'tasks', 'stats', 'archive'] as const;
   shortcut.current = (event) => {
-    if (!(isMac ? event.metaKey : event.ctrlKey) || event.altKey || event.shiftKey) return;
-    if (isWidget || !data.onboarded || dialog || overlayOpen()) return;
+    if (isWidget || !data.onboarded) return;
+    const mod = isMac ? event.metaKey : event.ctrlKey,
+      typing = (event.target as Element).matches?.(
+        'input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, select, [contenteditable]',
+      );
+    // Back and on again through what was looked at, from anywhere but a window that is open.
+    const back = isMac
+        ? mod && event.code === 'BracketLeft'
+        : event.altKey && event.key === 'ArrowLeft',
+      on = isMac
+        ? mod && event.code === 'BracketRight'
+        : event.altKey && event.key === 'ArrowRight';
+    if ((back || on) && !dialog && !overlayOpen()) {
+      event.preventDefault();
+      cards.close();
+      if (back) travel.back();
+      else travel.on();
+      return;
+    }
+    if (dialog || overlayOpen()) return;
+    if (!mod && !event.altKey && !typing && !event.shiftKey) {
+      if (view !== 'timeline' && view !== 'calendar') return;
+      // A thing that has the arrow keys for itself keeps them.
+      if ((event.target as Element).closest?.('[role="listbox"], [role="menu"], [role="slider"]'))
+        return;
+      if (cards.shown?.held) return;
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight')
+        askTurn(event.key === 'ArrowLeft' ? -1 : 1);
+      else if (event.code === 'KeyT') askTurn(0);
+      else return;
+      return event.preventDefault();
+    }
+    if (!mod || event.altKey) return;
+    if (event.code === 'KeyZ' || (event.code === 'KeyY' && !isMac)) {
+      // In a box of text it is the text that is meant.
+      if (typing) return;
+      event.preventDefault();
+      cards.close();
+      return void stepBack(event.shiftKey || event.code === 'KeyY');
+    }
+    if (event.shiftKey) {
+      if (event.code !== 'KeyN') return;
+      event.preventDefault();
+      return newEvent();
+    }
     const digit = /^Digit([1-5])$/.exec(event.code);
     if (event.code === 'KeyB') toggleSidebar(true);
     else if (event.code === 'KeyN') newTask();
-    else if (event.code === 'KeyK' || event.code === 'KeyF') {
+    else if (event.code === 'KeyK') setFinding(true);
+    else if (event.code === 'Slash') setDialog({ type: 'keys' });
+    else if (event.code === 'KeyF') {
       // Statistics have nothing to search; every task does.
       if (view === 'stats') setView('tasks');
       // In a one-column window the search box is behind the timer.
@@ -697,6 +783,59 @@ export default function App() {
     ended && endedSession
       ? { session: endedSession, total: secondsOn(endedDay), at: ended.at }
       : null;
+  /** Says what was done, with the way to take it back, however many steps it took. */
+  const undoable = (message: string, ...steps: (number | undefined)[]) => {
+    const real = steps.filter((step): step is number => step !== undefined);
+    setToast(
+      message,
+      real.length
+        ? {
+            label: '되돌리기',
+            run: () =>
+              void (async () => {
+                for (const step of real.reverse()) if (!(await run('undo', { step }))) return;
+                setToast('원래대로 되돌렸어요.');
+              })(),
+          }
+        : undefined,
+    );
+  };
+  /** Ticks a task off, or one time of a plan that comes round again; and takes the tick back. */
+  const finish = async (task: Task, done: boolean, plan?: Plan) => {
+    if (done && settings.tapSound) tap('done', settings.soundVolume);
+    if (plan?.seriesId) {
+      const result = await run<{ undo?: number }>('plan:done', { id: plan.id, done });
+      if (result) undoable(done ? '계획 하나를 끝냈어요.' : '완료를 취소했어요.', result.undo);
+      return;
+    }
+    const result = await run<Task & { undo?: number }>('task:complete', {
+      id: task.id,
+      completed: done,
+    });
+    if (!result) return;
+    // One that repeats goes on to its next day instead of leaving the list.
+    const next =
+      done && task.repeat && result.dueDate && result.dueDate !== task.dueDate
+        ? ` 다음은 ${shortDay(result.dueDate)}이에요.`
+        : '';
+    undoable(done ? `업무를 끝냈어요.${next}` : '완료를 취소했어요.', result.undo);
+  };
+  /** The last change taken back, or done again: what Ctrl+Z means outside a box of text. */
+  const stepBack = async (forward = false) => {
+    // What has just been said to be done is what is meant, where it has a way of its own.
+    if (!forward && note?.way?.label === '되돌리기') {
+      const { way } = note;
+      setNote(null);
+      return way.run();
+    }
+    if (!forward && !data.undo) return setToast('되돌릴 것이 없어요.');
+    const done = await run<{ name: string }>(forward ? 'redo' : 'undo');
+    if (done?.name)
+      setToast(
+        `${forward ? '다시 했어요' : '되돌렸어요'}: ${done.name}`,
+        forward ? undefined : { label: '다시 실행', run: () => void stepBack(true) },
+      );
+  };
   const projectOf = (task?: Task | null) => data.projects.find((p) => p.id === task?.projectId);
   const ctx: Ctx = {
     data,
@@ -729,6 +868,8 @@ export default function App() {
       setPicker((old) => (old && old.anchor === anchor ? null : { anchor, projectId })),
     run,
     toast: setToast,
+    undoable,
+    finish: (task, done, plan) => void finish(task, done, plan),
     cards,
     point: (id, on) => {
       setFlash({ id, day: on });
@@ -740,7 +881,6 @@ export default function App() {
     projectSeconds,
   };
   // The project list: in the order it is set to, with rows that can be dragged to a new place.
-  const settings = data.settings;
   const shownProjects = arrangeProjects(activeProjects, settings.projectSort),
     listed = (p: Project) =>
       arrangeTasks(
@@ -806,6 +946,7 @@ export default function App() {
         onSelect: () => void run('settings:update', { listSort: value }),
       })),
     ]);
+  const otherSpaces = data.spaces.list.filter((space) => !space.current);
   const projectMenu = (event: MouseEvent, p: Project) => {
     const at = shownProjects.indexOf(p),
       // Loaded from a make-up and still without the dates they had there.
@@ -836,23 +977,62 @@ export default function App() {
           ]
         : []),
       null,
+      ...(at >= 0 && shownProjects.length > 1
+        ? [
+            {
+              label: '위로 옮기기',
+              disabled: at <= 0,
+              onSelect: () => placeProject(p.id, shownProjects[at - 1].id, false),
+            },
+            {
+              label: '아래로 옮기기',
+              disabled: at >= shownProjects.length - 1,
+              onSelect: () => placeProject(p.id, shownProjects[at + 1].id, true),
+            },
+            null,
+          ]
+        : []),
       {
-        label: '위로 옮기기',
-        disabled: at <= 0,
-        onSelect: () => placeProject(p.id, shownProjects[at - 1].id, false),
+        label: '프로젝트 복제',
+        onSelect: () =>
+          void run<Project & { undo?: number }>('project:copy', { id: p.id }).then((copy) => {
+            if (!copy) return;
+            setOpenFolders((old) => new Set([...old, copy.id]));
+            undoable(`${after(`‘${copy.name}’`, '을', '를')} 만들었어요.`, copy.undo);
+          }),
+      },
+      ...(otherSpaces.length
+        ? [
+            {
+              label: '다른 워크스페이스로',
+              more: otherSpaces.map((space) => ({
+                label: space.name,
+                onSelect: () => ctx.open({ type: 'sendProject', project: p, space }),
+              })),
+            },
+          ]
+        : []),
+      {
+        label: p.archived ? '프로젝트 복원' : '프로젝트 보관',
+        onSelect: () =>
+          void run<{ undo?: number }>('project:archive', {
+            id: p.id,
+            archived: !p.archived,
+          }).then(
+            (result) =>
+              result &&
+              undoable(
+                p.archived
+                  ? '프로젝트를 복원했어요.'
+                  : '프로젝트를 보관했어요. 아카이브에서 복원할 수 있어요.',
+                result.undo,
+              ),
+          ),
       },
       {
-        label: '아래로 옮기기',
-        disabled: at >= shownProjects.length - 1,
-        onSelect: () => placeProject(p.id, shownProjects[at + 1].id, true),
-      },
-      null,
-      {
-        label: '프로젝트 보관',
-        onSelect: () => {
-          void run('project:archive', { id: p.id, archived: true });
-          setToast('프로젝트를 보관했어요. 아카이브에서 복원할 수 있어요.');
-        },
+        label: '프로젝트 삭제',
+        danger: true,
+        onSelect: () => ctx.open({ type: 'project', project: p, remove: true }),
       },
     ]);
   };
@@ -866,7 +1046,8 @@ export default function App() {
   ) => {
     const open = listed(p).filter((t) => !t.completed),
       at = open.findIndex((t) => t.id === task.id),
-      queued = queue.some((t) => t.id === task.id);
+      queued = queue.some((t) => t.id === task.id),
+      changes = taskChanges(ctx, [task]);
     const entries: MenuEntry[] = [
       ...first,
       { label: '수정', onSelect: () => ctx.open({ type: 'task', task }) },
@@ -877,15 +1058,21 @@ export default function App() {
       entries.push({
         label: queued ? '오늘 큐에서 빼기' : '오늘 큐에 담기',
         onSelect: () => {
-          void run('task:extras', { id: task.id, queueDay: queued ? '' : today });
-          if (!queued) setToast('오늘 큐에 담았어요.');
+          void changeTasks(
+            ctx,
+            [task],
+            { queueDay: queued ? '' : today },
+            queued ? '오늘 큐에서 뺐어요.' : '오늘 큐에 담았어요.',
+          );
         },
       });
     }
     entries.push({
       label: task.completed ? '완료 취소' : '업무 완료',
-      onSelect: () => void run('task:complete', { id: task.id, completed: !task.completed }),
+      onSelect: () => void finish(task, !task.completed),
     });
+    if (task.completed) entries.push(null, changes.move);
+    else entries.push(null, changes.dueDate, changes.queueLater, changes.importance, changes.move);
     if (listedHere && !task.completed && at >= 0)
       entries.push(
         null,
@@ -900,20 +1087,30 @@ export default function App() {
           onSelect: () => placeTask(p, task.id, open[at + 1].id, true),
         },
       );
-    entries.push(null, {
-      label: '보관',
-      onSelect: () => {
-        void run('task:archive', { id: task.id, archived: true });
-        setToast('업무를 앱에서 보관했어요. 집중 기록은 유지돼요.');
+    entries.push(
+      null,
+      {
+        label: '복제',
+        onSelect: () =>
+          void run<Task & { undo?: number }>('task:copy', { id: task.id }).then(
+            (copy) => copy && undoable('업무를 복제했어요.', copy.undo),
+          ),
       },
-    });
+      { label: '보관', onSelect: () => archiveTasks(ctx, [task]) },
+      { label: '삭제', danger: true, onSelect: () => deleteTasks(ctx, [task]) },
+    );
     ctx.menu(event, task.title, entries);
   };
-  // Apple's calendar on a Mac and Google's anywhere. A Google event made from one of the app's
-  // plans is the plan itself, drawn once.
-  const dayEvents = calendarEvents(data);
-  // What each day holds, as far as the calendar's search lets it through.
-  const book = dayBook(data, view === 'calendar' ? { search, matches: matching } : {});
+  // What each day holds, as far as the calendar's search lets it through. It is read again only
+  // when the records are other ones: the clock redraws the window four times a second.
+  const looked = view === 'calendar' ? search : '';
+  if (read.current?.data !== data || read.current.search !== looked)
+    read.current = {
+      data,
+      search: looked,
+      book: dayBook(data, looked ? { search: looked, matches: matching } : {}),
+    };
+  const { book } = read.current;
   const openDay = (key: string) => {
     setDay(key);
     setView('timeline');
@@ -929,25 +1126,12 @@ export default function App() {
     });
   const spaceMenu: Pick<MenuState, 'label' | 'items'> = {
     label: '워크스페이스',
-    items: [
-      { heading: '워크스페이스' },
-      ...data.spaces.list.map((space) => ({
-        label: space.name,
-        checked: space.current,
-        onSelect: () => {
-          if (!space.current) enterSpace(space);
-        },
-      })),
-      null,
-      { label: '새 워크스페이스…', onSelect: () => ctx.open({ type: 'space' }) },
-      {
-        label: '워크스페이스 관리…',
-        onSelect: () => ctx.open({ type: 'settings', page: 'spaces' }),
-      },
-      null,
-      { heading: data.settings.username ? `${data.settings.username}님` : __APP_NAME__ },
-      { label: '내 이름 바꾸기', onSelect: () => ctx.open({ type: 'profile' }) },
-    ],
+    items: spaceMenuItems({
+      data,
+      enter: enterSpace,
+      open: ctx.open,
+      title: data.settings.username ? `${data.settings.username}님` : '',
+    }),
   };
   // The lists beside a screen that shows no day of its own are today's.
   const panelDay = view === 'timeline' ? day : today;
@@ -1299,7 +1483,7 @@ export default function App() {
               setSearch={setSearch}
               searchRef={searchRef}
               matches={matching}
-              events={dayEvents}
+              events={book.of(day).flatMap((item) => (item.event ? [item.event] : []))}
               taskMenu={(event, task, first) => {
                 const p = projectOf(task);
                 if (p) taskMenu(event, p, task, first, false);
@@ -1337,6 +1521,14 @@ export default function App() {
               >
                 {view === 'tasks' && data.tasks.some((task) => !task.archived) && (
                   <div className="task-filters">
+                    <button
+                      type="button"
+                      className="task-choose"
+                      aria-pressed={picking}
+                      onClick={() => setPicking(!picking)}
+                    >
+                      {picking ? '그만 고르기' : '여러 개 고르기'}
+                    </button>
                     <label className="completed-visibility">
                       <input
                         type="checkbox"
@@ -1359,12 +1551,16 @@ export default function App() {
                 )}
               </ViewHead>
               <ProjectBoard
-                data={data}
+                key={view}
+                ctx={ctx}
                 search={search}
                 newTask={newTask}
                 archived={view === 'archive'}
                 sort={view === 'archive' ? 'recent' : data.settings.taskSort}
+                picking={picking}
+                setPicking={setPicking}
                 onMenu={(event, p, t) => taskMenu(event, p, t)}
+                onProjectMenu={projectMenu}
                 matching={(t) =>
                   matching(t) &&
                   (view === 'archive' ||
@@ -1372,11 +1568,6 @@ export default function App() {
                     !t.completed ||
                     completionDay(t) === recordDay(now))
                 }
-                taskSeconds={taskSeconds}
-                selectTask={selectTask}
-                editProject={(p) => setDialog({ type: 'project', project: p })}
-                editTask={(t) => setDialog({ type: 'task', task: t })}
-                command={(name, payload) => void run(name, payload)}
               />
             </>
           )}
@@ -1409,9 +1600,6 @@ export default function App() {
             day={panelDay}
             today={today}
             seconds={secondsOn(panelDay)}
-            sessions={
-              sessionsOn(panelDay).filter((s) => recordDay(s.startedAt) === panelDay).length
-            }
             onOpen={selectTask}
             run={run}
             menu={phone ? ctx.menu : undefined}
@@ -1485,10 +1673,12 @@ export default function App() {
           onAdd={(event) =>
             ctx.menu(event, '추가', [
               { label: '새 업무', onSelect: () => newTask() },
+              { label: '새 일정', onSelect: newEvent },
               { label: '시간 계획 추가', onSelect: () => setDialog({ type: 'plan' }) },
               { label: '집중 기록 추가', onSelect: () => setDialog({ type: 'addSession' }) },
               null,
               { label: '새 프로젝트', onSelect: () => setDialog({ type: 'project' }) },
+              { label: '새 목표', onSelect: () => setDialog({ type: 'goal', fresh: true }) },
             ])
           }
         />
@@ -1503,6 +1693,10 @@ export default function App() {
               setShowList(false);
             }}
           >
+            <Icon
+              name={view === 'timeline' ? 'today' : view === 'tasks' ? 'tasks' : view}
+              lit={!sideShown}
+            />
             {screenName}
           </button>
           <button
@@ -1512,6 +1706,7 @@ export default function App() {
               setShowList(true);
             }}
           >
+            <Icon name="side" lit={sideShown} />
             업무
           </button>
         </nav>
@@ -1618,10 +1813,10 @@ export default function App() {
             taskId={dialog.taskId || selectedId || undefined}
             close={() => setDialog(null)}
             onSave={async (fields) => {
-              await api.command('session:add', fields);
+              const added = await api.command<{ undo?: number }>('session:add', fields);
               setDay(recordDay(fields.startedAt));
               setDialog(null);
-              setToast('집중 기록을 추가했어요.');
+              undoable('집중 기록을 추가했어요.', added?.undo);
             }}
           />
         </Modal>
@@ -1634,14 +1829,14 @@ export default function App() {
             session={dialog.session}
             close={() => setDialog(null)}
             onSave={async (fields) => {
-              await api.command('session:update', {
+              const changed = await api.command<{ undo?: number }>('session:update', {
                 id: dialog.session.id,
                 taskId: fields.taskId,
                 startedAt: fields.startedAt,
                 endedAt: fields.endedAt,
               });
               setDialog(null);
-              setToast('집중 기록을 수정했어요.');
+              undoable('집중 기록을 수정했어요.', changed?.undo);
             }}
           />
         </Modal>
@@ -1653,15 +1848,27 @@ export default function App() {
             day={panelDay}
             taskId={dialog.taskId || selectedId || undefined}
             startAt={dialog.startAt}
+            title={dialog.title}
+            minutes={dialog.minutes}
+            onSwitch={(kind, { title, start, end }) =>
+              setDialog(
+                kind === 'event'
+                  ? { type: 'event', title, start, end }
+                  : { type: 'task', title, dueDate: dayKey(new Date(start)) },
+              )
+            }
             close={() => setDialog(null)}
             onSave={async (fields) => {
-              const plan = await api.command<Plan & Carried>('plan:add', fields);
+              const plan = await api.command<Plan & Carried & { undo?: number }>(
+                'plan:add',
+                fields,
+              );
               // Added from the calendar, it is pointed out there.
               if (view === 'calendar')
                 setFlash({ id: `plan:${plan.id}`, day: recordDay(fields.startAt) });
               else openDay(recordDay(fields.startAt));
               setDialog(null);
-              setToast(
+              undoable(
                 plan.googleError
                   ? `시간 계획은 저장했지만 Google 캘린더에는 넣지 못했어요. ${plan.googleError}`
                   : plan.googleLater
@@ -1669,58 +1876,14 @@ export default function App() {
                     : plan.googleEventId
                       ? '시간 계획을 추가하고 Google 캘린더에도 넣었어요.'
                       : '시간 계획을 추가했어요.',
+                plan.undo,
               );
             }}
           />
         </Modal>
       )}
       {dialog?.type === 'planDetail' && (
-        <Modal title="시간 계획" onClose={() => setDialog(null)}>
-          <PlanForm
-            key={dialog.plan.id}
-            data={data}
-            day={day}
-            // As it is now, in case it has been moved since the button for it was drawn.
-            plan={data.plans.find((item) => item.id === dialog.plan.id) || dialog.plan}
-            close={() => setDialog(null)}
-            onSave={async ({ startAt, endAt }) => {
-              const moved = await api.command<Plan & Carried>('plan:move', {
-                id: dialog.plan.id,
-                startAt,
-                endAt,
-              });
-              if (view === 'timeline') setDay(recordDay(startAt));
-              setDialog(null);
-              setToast(
-                moved.googleError
-                  ? `시간 계획은 바꿨지만 Google 캘린더의 일정은 바꾸지 못했어요. ${moved.googleError}`
-                  : moved.googleLater
-                    ? '시간 계획을 바꿨어요. 인터넷이 이어지면 Google 캘린더도 맞출게요.'
-                    : '시간 계획을 바꿨어요.',
-              );
-            }}
-            onDelete={() =>
-              void act(async () => {
-                const result = await api.command<Carried | null>('plan:delete', {
-                  id: dialog.plan.id,
-                });
-                setDialog(null);
-                setToast(
-                  result?.googleError
-                    ? `시간 계획을 삭제했어요. Google 캘린더의 일정은 지우지 못했어요. ${result.googleError}`
-                    : result?.googleLater
-                      ? '시간 계획을 삭제했어요. 인터넷이 이어지면 Google 캘린더에서도 지울게요.'
-                      : '시간 계획을 삭제했어요.',
-                );
-              })
-            }
-            onOpen={() => {
-              const task = data.tasks.find((t) => t.id === dialog.plan.taskId);
-              setDialog(null);
-              if (task) selectTask(task);
-            }}
-          />
-        </Modal>
+        <PlanDialog ctx={ctx} book={book} plan={dialog.plan} close={() => setDialog(null)} />
       )}
       {dialog?.type === 'task' && (
         <TaskDialog
@@ -1734,31 +1897,47 @@ export default function App() {
           notify={setToast}
           onSave={(fields, progress) =>
             act(async () => {
-              const task = await api.command<Task>(dialog.task ? 'task:update' : 'task:add', {
-                ...fields,
-                ...(dialog.task ? { id: dialog.task.id } : {}),
+              const task = await api.command<Task & { undo?: number }>(
+                dialog.task ? 'task:update' : 'task:add',
+                { ...fields, ...(dialog.task ? { id: dialog.task.id } : {}) },
+              );
+              const more = await api.command<{ undo?: number } | null>('task:extras', {
+                id: task.id,
+                ...progress,
               });
-              await api.command('task:extras', { id: task.id, ...progress });
               setSelectedId(task.id);
               setShowTimer(true);
               setOpenFolders((old) => new Set([...old, task.projectId]));
               setDialog(null);
-              setToast('업무를 저장했어요.');
+              undoable(
+                dialog.task ? '업무를 저장했어요.' : '업무를 추가했어요.',
+                task.undo,
+                more?.undo,
+              );
+              // Written on the calendar, it is pointed out there.
+              if (view === 'calendar' && fields.dueDate)
+                setFlash({ id: `due:${task.id}`, day: fields.dueDate });
             })
           }
           onArchive={async () => {
             if (dialog.task) {
-              await api.command('task:archive', { id: dialog.task.id, archived: true });
               setDialog(null);
-              setToast('업무를 앱에서 보관했어요. 집중 기록은 유지돼요.');
+              archiveTasks(ctx, [dialog.task]);
             }
+          }}
+          onDelete={() => {
+            if (!dialog.task) return;
+            setDialog(null);
+            deleteTasks(ctx, [dialog.task]);
           }}
           busy={busy}
         />
       )}
       {dialog?.type === 'project' && (
         <ProjectDialog
+          key={dialog.project?.id || 'new'}
           project={dialog.project}
+          remove={dialog.remove}
           fresh={
             colors.find((c) => !data.projects.some((p) => !p.archived && p.color === c)) ||
             colors[data.projects.length % colors.length]
@@ -1800,73 +1979,47 @@ export default function App() {
           onArchive={() =>
             act(async () => {
               if (!dialog.project) return;
-              await api.command('project:archive', {
+              const result = await api.command<{ undo?: number }>('project:archive', {
                 id: dialog.project.id,
                 archived: !dialog.project.archived,
               });
-              setToast(
+              setDialog(null);
+              undoable(
                 dialog.project.archived
                   ? '프로젝트를 복원했어요.'
                   : '프로젝트를 보관했어요. 아카이브에서 복원할 수 있어요.',
+                result?.undo,
               );
-              setDialog(null);
             })
           }
           onDelete={() =>
             act(async () => {
               if (!dialog.project) return;
-              await api.command('project:delete', { id: dialog.project.id });
+              const result = await api.command<{ undo?: number }>('project:delete', {
+                id: dialog.project.id,
+              });
               setDialog(null);
-              setToast('프로젝트와 앱 내 집중 기록을 삭제했어요.');
+              undoable('프로젝트를 삭제했어요.', result?.undo);
             })
           }
         />
       )}
-      {dialog?.type === 'deleteSession' && (
-        <Modal title="집중 기록 삭제" size="confirm" onClose={() => setDialog(null)}>
-          <div className="delete-confirmation">
-            <h3>{data.tasks.find((t) => t.id === dialog.session.taskId)?.title || '집중 기록'}</h3>
-            <p>
-              {new Date(dialog.session.startedAt).toLocaleDateString('ko-KR')} ·{' '}
-              {timeOf(dialog.session.startedAt)}–{timeOf(dialog.session.endedAt)} ·{' '}
-              {duration(dialog.session.seconds)}
-            </p>
-            <p>이 집중 기록을 삭제할까요? 누적 집중 시간에서도 제외돼요. 업무는 그대로 유지돼요.</p>
-            <div className="modal-actions">
-              <button className="secondary" disabled={busy} onClick={() => setDialog(null)}>
-                취소
-              </button>
-              <button
-                className="danger-button"
-                disabled={busy}
-                onClick={() =>
-                  void act(async () => {
-                    await api.command('session:delete', { id: dialog.session.id });
-                    setDialog(null);
-                    setToast('집중 기록을 삭제했어요.');
-                  })
-                }
-              >
-                삭제 확인
-              </button>
-            </div>
-          </div>
-        </Modal>
-      )}
       {dialog?.type === 'goal' && (
         <GoalDialog
-          name={data.settings.goalName || ''}
-          date={data.settings.goalDate || ''}
-          end={data.settings.goalEndDate || ''}
-          busy={busy}
+          key={dialog.goal?.id || 'goals'}
+          ctx={ctx}
+          goal={dialog.goal}
+          fresh={dialog.fresh}
           close={() => setDialog(null)}
-          notify={setToast}
-          save={(name, date, endDate) =>
-            act(async () => {
-              await api.command('goal:update', { name, date, endDate });
-              setDialog(null);
-            })
-          }
+        />
+      )}
+      {dialog?.type === 'event' && (
+        <EventDialog ctx={ctx} book={book} ask={dialog} close={() => setDialog(null)} />
+      )}
+      {dialog?.type === 'keys' && (
+        <Shortcuts
+          close={() => setDialog(null)}
+          global={settings.shortcuts ? globalKeys(data) : []}
         />
       )}
       {dialog?.type === 'settings' && (
@@ -1972,6 +2125,41 @@ export default function App() {
           }
         />
       )}
+      {dialog?.type === 'sendProject' && (
+        <SendProjectDialog
+          project={dialog.project}
+          space={dialog.space}
+          tasks={data.tasks.filter((t) => t.projectId === dialog.project.id).length}
+          close={() => setDialog(null)}
+          done={setToast}
+        />
+      )}
+      {finding && (
+        <Finder
+          ctx={ctx}
+          book={book}
+          close={() => setFinding(false)}
+          go={{
+            day: openDay,
+            event: (event) => {
+              const on = event.allDay ? dayKey(new Date(event.start)) : recordDay(event.start);
+              setSearch('');
+              setView('calendar');
+              setFlash({ id: event.id, day: on });
+            },
+            project: (project) => {
+              setView(project.archived ? 'archive' : 'tasks');
+              setSearch(project.name);
+            },
+            away: (task) => {
+              setView('archive');
+              setSearch(task.title);
+            },
+            newTask,
+            settings: openSettings,
+          }}
+        />
+      )}
       {menu && <ContextMenu menu={menu} close={() => setMenu(null)} />}
       {picker && (
         <TaskPicker
@@ -1981,745 +2169,6 @@ export default function App() {
           close={() => setPicker(null)}
         />
       )}
-    </div>
-  );
-}
-type TaskFields = {
-  title: string;
-  projectId: string;
-  notes: string;
-  tags: string[];
-  dueDate: string;
-  startDate: string;
-  priority: number;
-};
-/** What is saved after the task itself: its amount, review count, stuck flag and steps. */
-type TaskProgress = {
-  progressDone: number;
-  progressTotal: number;
-  progressUnit: string;
-  reviewCount: number;
-  stuck: boolean;
-  /** The whole list as written. A step that keeps its id keeps its tick. */
-  steps: { id?: string; title: string }[];
-};
-type TaskForm = {
-  title: string;
-  project: string;
-  notes: string;
-  tags: string;
-  due: string;
-  start: string;
-  priority: number;
-  done: string;
-  total: string;
-  unit: string;
-  review: number;
-  stuck: boolean;
-  steps: StepDraft[];
-};
-function TaskDialog({
-  task,
-  projectId,
-  title = '',
-  dueDate = '',
-  data,
-  close,
-  notify,
-  onSave,
-  onArchive,
-  busy,
-}: {
-  task?: Task;
-  projectId?: string;
-  /** What a new one is called to begin with. */
-  title?: string;
-  /** When a new one is due to begin with. */
-  dueDate?: string;
-  data: Snapshot;
-  close: () => void;
-  notify: (message: string) => void;
-  /** Resolves to whether the task was saved. */
-  onSave: (fields: TaskFields, progress: TaskProgress) => Promise<boolean>;
-  onArchive: () => Promise<void>;
-  busy: boolean;
-}) {
-  const study = data.settings.useMode !== 'work';
-  const inbox = inboxId(data.projects);
-  const draft = useDraft<TaskForm>(
-    task ? `task:${task.id}` : `task:new${title && `:${title}`}${dueDate && `:${dueDate}`}`,
-    {
-      title: task?.title || title,
-      project:
-        task?.projectId ||
-        projectId ||
-        data.projects.find((p) => !p.archived && !p.isInbox)?.id ||
-        inbox,
-      notes: task?.notes || '',
-      tags: task?.tags.join(', ') || '',
-      due: task?.dueDate || dueDate,
-      start: task?.startDate || '',
-      priority: task?.priority ?? 1,
-      done: String(task?.progressDone || ''),
-      total: String(task?.progressTotal || ''),
-      unit: task?.progressUnit || '',
-      review: task?.reviewCount || 0,
-      stuck: task?.stuck || false,
-      // Steps already saved keep their id; the ones typed here get one when the task is saved.
-      steps: (task?.steps || []).map(({ id, title, done }) => ({ id, title, done })),
-    },
-  );
-  const form = draft.value,
-    set = draft.set;
-  const [error, setError] = useState('');
-  // A new task on a phone asks for its name, project, deadline and importance; the rest waits
-  // behind one line until it is wanted, or is already there because something is in it.
-  const phone = usePhone();
-  const [more, setMore] = useState(
-    () =>
-      !!task ||
-      !!(form.start || form.tags || form.notes || form.total || form.review || form.stuck) ||
-      form.steps.length > 0,
-  );
-  const all = more || !phone;
-  // Closing without saving keeps what was typed; the next time this window opens it is back.
-  const leave = () => {
-    if (draft.dirty) notify('쓰던 내용은 보관해 뒀어요. 다시 열면 이어서 쓸 수 있어요.');
-    close();
-  };
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    const amount = Math.min(100000, Number(form.total) || 0);
-    const saved = await onSave(
-      {
-        title: form.title,
-        projectId: form.project,
-        notes: form.notes,
-        tags: form.tags
-          .split(',')
-          .map((t) => t.trim().replace(/^#/, ''))
-          .filter(Boolean),
-        dueDate: form.due,
-        startDate: form.start,
-        priority: form.priority,
-      },
-      {
-        progressTotal: amount,
-        progressDone: Math.min(amount || 100000, Number(form.done) || 0),
-        progressUnit: form.unit,
-        reviewCount: form.review,
-        stuck: form.stuck,
-        steps: form.steps
-          .filter((step) => step.title.trim())
-          .map(({ id, title }) => ({ id, title: title.trim() })),
-      },
-    );
-    if (saved) draft.clear();
-  };
-  const digits = (field: 'done' | 'total') => (e: { target: { value: string } }) =>
-    set({ [field]: e.target.value.replace(/\D/g, '').slice(0, 6) });
-  // With steps, how far along the task is reads from the steps; an amount would say it twice.
-  const stepped = form.steps.some((step) => step.title.trim());
-  return (
-    <Modal title={task ? '업무 수정' : '새 업무'} size="form" onClose={leave}>
-      <form onSubmit={(e) => void submit(e)}>
-        {draft.restored && <DraftNote reset={draft.reset} />}
-        <label className="field">
-          <span>업무 이름</span>
-          <input
-            required
-            maxLength={500}
-            placeholder="무엇에 집중할까요?"
-            value={form.title}
-            onChange={(e) => set({ title: e.target.value })}
-            autoFocus
-          />
-        </label>
-        <div className={phone ? 'field-rows' : 'form-grid'}>
-          <ChoiceRow
-            label="프로젝트"
-            title="프로젝트"
-            icon={<Folder size={20} />}
-            required
-            // A draft begun before there was such a project names it by the word for it.
-            value={form.project === 'inbox' ? inbox : form.project}
-            onChange={(project) => set({ project })}
-            options={[
-              ...data.projects
-                .filter((p) => !p.archived && !p.isInbox)
-                .map((p) => ({ value: p.id, label: p.name, color: p.color })),
-              {
-                value: inbox,
-                label: '미분류',
-                color: data.projects.find((p) => p.id === inbox)?.color,
-              },
-            ]}
-          />
-          <DateRow
-            label="마감일"
-            hint={task?.needsDate ? '불러온 업무예요 · 날짜를 정해 주세요' : '선택'}
-            title="마감일"
-            icon={<CalendarDays size={20} />}
-            empty={task?.needsDate ? '날짜를 정해 주세요' : '없음'}
-            value={form.due}
-            onChange={(due) => set({ due })}
-          />
-          <div className="field">
-            <span>
-              {phone && (
-                <i className="field-row-icon" aria-hidden="true">
-                  <Flag size={20} />
-                </i>
-              )}
-              중요도
-            </span>
-            <div className="segmented" role="group" aria-label="중요도">
-              {PRIORITIES.map((item) => (
-                <button
-                  type="button"
-                  key={item.value}
-                  aria-pressed={form.priority === item.value}
-                  onClick={() => set({ priority: item.value })}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-          </div>
-          {/* A task that runs over several days also has a first day. */}
-          {all && (
-            <DateRow
-              label="시작일"
-              hint="선택"
-              title="시작일"
-              icon={<CalendarArrowUp size={20} />}
-              value={form.start}
-              onChange={(start) => set({ start })}
-            />
-          )}
-        </div>
-        {!all && (
-          <button type="button" className="form-more" onClick={() => setMore(true)}>
-            시작일, 태그, {study ? '분량, ' : ''}단계, 메모 정하기
-          </button>
-        )}
-        {all && (
-          <label className="field">
-            <span>
-              태그 <small>쉼표로 구분</small>
-            </span>
-            <input
-              value={form.tags}
-              maxLength={500}
-              onChange={(e) => set({ tags: e.target.value })}
-              placeholder="과제, 코딩, 읽기"
-            />
-          </label>
-        )}
-        {all && study && (
-          <div className="form-grid amount-row">
-            <div className="field">
-              <span>
-                분량 <small>선택 · 문제나 쪽처럼 셀 수 있을 때</small>
-              </span>
-              {stepped ? (
-                <p className="field-note">단계가 있어서 단계 진행으로 보여 줘요.</p>
-              ) : (
-                <div className="inline-fields">
-                  <input
-                    aria-label="끝낸 분량"
-                    inputMode="numeric"
-                    value={form.done}
-                    placeholder="0"
-                    disabled={!form.total}
-                    onChange={digits('done')}
-                  />
-                  <span>/</span>
-                  <input
-                    aria-label="전체 분량"
-                    inputMode="numeric"
-                    value={form.total}
-                    placeholder="전체"
-                    onChange={digits('total')}
-                  />
-                  <select
-                    aria-label="분량 단위"
-                    value={form.unit}
-                    onChange={(e) => set({ unit: e.target.value })}
-                  >
-                    <option value="">단위</option>
-                    {[...new Set([...UNITS, form.unit])].filter(Boolean).map((unit) => (
-                      <option key={unit} value={unit}>
-                        {unit}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-            </div>
-            <div className="field">
-              <span>회독 · 막힘</span>
-              <div className="inline-fields">
-                <button
-                  type="button"
-                  className="secondary square"
-                  aria-label="회독 하나 줄이기"
-                  disabled={form.review <= 0}
-                  onClick={() => set({ review: form.review - 1 })}
-                >
-                  −
-                </button>
-                <b>{form.review}회독</b>
-                <button
-                  type="button"
-                  className="secondary square"
-                  aria-label="회독 하나 늘리기"
-                  disabled={form.review >= 1000}
-                  onClick={() => set({ review: form.review + 1 })}
-                >
-                  +
-                </button>
-                <label className="completed-visibility">
-                  <input
-                    type="checkbox"
-                    checked={form.stuck}
-                    onChange={(e) => set({ stuck: e.target.checked })}
-                  />
-                  막힌 업무로 표시
-                </label>
-              </div>
-            </div>
-          </div>
-        )}
-        {all && (
-          <div className="field">
-            <span>단계 나누기 {!phone && <small>Enter 다음 단계 · Shift+Enter 줄바꿈</small>}</span>
-            <StepsEditor steps={form.steps} onChange={(steps) => set({ steps })} />
-          </div>
-        )}
-        {all && (
-          <label className="field">
-            <span>메모</span>
-            <textarea
-              rows={3}
-              maxLength={20000}
-              value={form.notes}
-              onChange={(e) => set({ notes: e.target.value })}
-              placeholder="다음에 할 일, 기억해 둘 내용을 적어 주세요."
-            />
-          </label>
-        )}
-        {isMac && (
-          <p className="form-hint">
-            {task?.reminderId
-              ? '제목·메모·마감일·완료 상태는 연결된 미리알림에 반영돼요.'
-              : data.settings.appleEnabled && data.settings.reminderListId && !task
-                ? '선택한 미리알림 목록에 [생성일–마감일] [프로젝트명] 업무명으로 생성돼요.'
-                : 'Mac에 저장돼요. 새 업무는 미리알림 연동을 켜면 선택한 목록에도 생성돼요.'}{' '}
-            프로젝트와 태그는 이 앱에서 관리해요.
-          </p>
-        )}
-        {error && <p className="field-error">{error}</p>}
-        <div className="modal-actions">
-          {task && !task.archived && (
-            <button
-              type="button"
-              className="muted-button"
-              onClick={() => {
-                void onArchive().catch((e) => setError(errors(e)));
-              }}
-            >
-              앱에서 보관
-            </button>
-          )}
-          <button type="button" className="secondary" onClick={leave}>
-            취소
-          </button>
-          <button className="primary" disabled={busy || !form.title.trim()}>
-            {busy ? <LoaderCircle className="spin" size={15} /> : null}저장
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-function ProjectDialog({
-  project,
-  fresh,
-  taskCount,
-  sessionCount,
-  close,
-  notify,
-  busy,
-  templates,
-  openTemplate,
-  onSave,
-  onArchive,
-  onDelete,
-}: {
-  project?: Project;
-  /** The colour a new project starts in: the first of the six that no open project has. */
-  fresh: string;
-  taskCount: number;
-  sessionCount: number;
-  close: () => void;
-  notify: (message: string) => void;
-  busy: boolean;
-  templates: TemplateSummary[];
-  openTemplate: (mode: 'save' | 'load') => void;
-  onSave: (fields: {
-    name: string;
-    color: string;
-    mark: string;
-    template: string;
-  }) => Promise<boolean>;
-  onArchive: () => Promise<unknown>;
-  onDelete: () => Promise<unknown>;
-}) {
-  const phone = usePhone();
-  const draft = useDraft(project ? `project:${project.id}` : 'project:new', {
-    name: project?.name || '',
-    color: project?.color || fresh,
-    // Its picture: chosen, none, or (as it starts) whichever its name calls for.
-    mark: project?.mark || '',
-    // A saved make-up to start a new project from; '' for an empty one.
-    template: '',
-  });
-  const { name, color, mark } = draft.value,
-    template = templates.some((item) => item.id === draft.value.template)
-      ? draft.value.template
-      : '',
-    setName = (value: string) => draft.set({ name: value }),
-    setColor = (value: string) => draft.set({ color: value }),
-    setMark = (value: string) => draft.set({ mark: value });
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const leave = () => {
-    if (draft.dirty) notify('쓰던 내용은 보관해 뒀어요. 다시 열면 이어서 쓸 수 있어요.');
-    close();
-  };
-  return (
-    <Modal
-      title={confirmDelete ? '프로젝트 삭제' : project ? '프로젝트 수정' : '새 프로젝트'}
-      onClose={leave}
-      size={confirmDelete ? 'confirm' : undefined}
-    >
-      {confirmDelete ? (
-        <div className="delete-confirmation">
-          <h3>{project?.name}</h3>
-          <p>
-            업무 {taskCount}개와 집중 기록 {sessionCount}개가 이 앱에서 영구 삭제돼요. 삭제한 기록은
-            복원할 수 없어요.
-          </p>
-          {isMac && (
-            <p>
-              Apple 미리알림과 캘린더의 원본은 유지돼요. 연결된 미리알림은 다시 가져오지 않아요.
-            </p>
-          )}
-          <div className="modal-actions">
-            <button className="secondary" disabled={busy} onClick={() => setConfirmDelete(false)}>
-              돌아가기
-            </button>
-            <button className="danger-button" disabled={busy} onClick={() => void onDelete()}>
-              삭제 확인
-            </button>
-          </div>
-        </div>
-      ) : (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void onSave({ name, color, mark, template }).then((saved) => saved && draft.clear());
-          }}
-        >
-          {draft.restored && <DraftNote reset={draft.reset} />}
-          <label className="field">
-            <span>프로젝트 이름</span>
-            <input
-              required
-              maxLength={100}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="예: 새 프로젝트"
-              autoFocus
-            />
-          </label>
-          <div className="field">
-            <span>프로젝트 색상</span>
-            <ProjectColourPicker
-              value={color}
-              name={name}
-              picture={projectPicture({ name, mark })}
-              onChange={setColor}
-            />
-          </div>
-          <div className="field">
-            <span>그림</span>
-            <PicturePicker mark={mark} name={name} color={color} onChange={setMark} />
-          </div>
-          {!project && templates.length > 0 && (
-            <div className={phone ? 'field-rows' : undefined}>
-              <ChoiceRow
-                label="저장한 구성에서 시작"
-                hint="선택"
-                title="저장한 구성"
-                name="저장한 구성"
-                icon={<LayoutTemplate size={20} />}
-                value={template}
-                onChange={(value) => draft.set({ template: value })}
-                options={[
-                  { value: '', label: '빈 프로젝트' },
-                  ...templates.map((item) => ({
-                    value: item.id,
-                    label: item.name,
-                    note: `업무 ${item.taskCount}개`,
-                  })),
-                ]}
-              />
-            </div>
-          )}
-          {project && !project.archived && (
-            <div className="setting-row">
-              <span>
-                구성
-                <small>업무와 단계, 순서를 이름 붙여 저장해 두고 비슷한 프로젝트에 불러와요.</small>
-              </span>
-              <div className="setting-controls">
-                <button
-                  type="button"
-                  className="text-button"
-                  disabled={!taskCount}
-                  onClick={() => openTemplate('save')}
-                >
-                  구성 저장
-                </button>
-                <button
-                  type="button"
-                  className="text-button"
-                  disabled={!templates.length}
-                  onClick={() => openTemplate('load')}
-                >
-                  구성 불러오기
-                </button>
-              </div>
-            </div>
-          )}
-          {project && (
-            <div className="setting-row">
-              <span>
-                보관
-                <small>보관하면 업무와 집중 기록을 유지한 채 목록에서 숨겨요.</small>
-              </span>
-              <div className="setting-controls">
-                <button
-                  type="button"
-                  className="text-button"
-                  disabled={busy}
-                  onClick={() => void onArchive()}
-                >
-                  {project.archived ? '프로젝트 복원' : '프로젝트 보관'}
-                </button>
-              </div>
-            </div>
-          )}
-          <div className="modal-actions">
-            {project && (
-              <button
-                type="button"
-                className="danger-link"
-                disabled={busy}
-                onClick={() => setConfirmDelete(true)}
-              >
-                프로젝트 삭제
-              </button>
-            )}
-            <button type="button" className="secondary" onClick={leave}>
-              취소
-            </button>
-            <button className="primary" disabled={busy || !name.trim()}>
-              저장
-            </button>
-          </div>
-        </form>
-      )}
-    </Modal>
-  );
-}
-function ProjectBoard({
-  data,
-  search,
-  newTask,
-  archived,
-  sort,
-  matching,
-  taskSeconds,
-  selectTask,
-  editProject,
-  editTask,
-  onMenu,
-  command,
-}: {
-  data: Snapshot;
-  /** What is being looked for, to say so when it is not here. */
-  search: string;
-  newTask: (title?: string) => void;
-  archived: boolean;
-  sort: Preferences['taskSort'];
-  matching: (t: Task) => boolean;
-  taskSeconds: (id: string) => number;
-  selectTask: (t: Task) => void;
-  editProject: (p: Project) => void;
-  editTask: (t: Task) => void;
-  /** The right-click menu of a task that is not put away. */
-  onMenu: (event: MouseEvent, p: Project, t: Task) => void;
-  command: (name: string, payload: unknown) => void;
-}) {
-  // Amount and review count are study habits; work mode leaves them out.
-  const study = data.settings.useMode !== 'work';
-  // '목록 순서' follows the project list: its order of projects, and of the tasks inside each.
-  const projects = archived
-    ? data.projects
-    : arrangeProjects(data.projects, data.settings.projectSort);
-  const groups = projects
-    .map((project) => {
-      const tasks = data.tasks.filter(
-        (t) =>
-          t.projectId === project.id &&
-          (archived ? project.archived || t.archived : !project.archived && !t.archived) &&
-          matching(t),
-      );
-      return {
-        project,
-        tasks:
-          sort === 'recent' && !archived
-            ? arrangeTasks(tasks, data.settings.listSort)
-            : sortTasks(tasks, sort),
-      };
-    })
-    .filter(({ project, tasks }) => tasks.length > 0 || (archived && project.archived));
-  return (
-    <div className="task-board">
-      {groups.map(({ project: p, tasks }) => (
-        <section key={p.id} className="pc" style={{ '--pc': p.color } as CSSProperties}>
-          <header className={`board-head${p.isInbox ? ' inbox' : ''}`}>
-            <i />
-            <h2>{p.isInbox ? '미분류 업무' : p.name}</h2>
-            {/* What is left of it, as the project list counts it. */}
-            <span>
-              {archived || tasks.some((task) => !task.completed)
-                ? `${archived ? tasks.length : tasks.filter((task) => !task.completed).length}개`
-                : '다 끝냄'}
-            </span>
-            {p.archived && <span className="archive-badge">보관됨</span>}
-            {p.archived && (
-              <button
-                className="text-button"
-                onClick={() => command('project:archive', { id: p.id, archived: false })}
-              >
-                프로젝트 복원
-              </button>
-            )}
-            {!p.isInbox && (
-              <IconButton label={`${p.name} 수정`} onClick={() => editProject(p)}>
-                <MoreHorizontal />
-              </IconButton>
-            )}
-          </header>
-          {tasks.map((t) => {
-            const late = !archived && !t.completed && !!t.dueDate && t.dueDate < dayKey(new Date()),
-              seconds = taskSeconds(t.id);
-            return (
-              <div
-                className={`task-card ${t.completed ? 'is-completed' : ''}`}
-                key={t.id}
-                onContextMenu={archived ? undefined : (event) => onMenu(event, p, t)}
-              >
-                <button
-                  className="task-check"
-                  disabled={archived}
-                  aria-label={`${t.title} ${t.completed ? '완료 취소' : '완료'}`}
-                  onClick={() => command('task:complete', { id: t.id, completed: !t.completed })}
-                >
-                  {t.completed && (
-                    <svg viewBox="0 0 26 26" aria-hidden="true">
-                      <path d="M7.5 13.5l4 4 7.5-8.5" />
-                    </svg>
-                  )}
-                </button>
-                <button
-                  className="task-card-main"
-                  disabled={archived}
-                  onClick={() => selectTask(t)}
-                >
-                  <strong>
-                    <PriorityBadge task={t} />
-                    {t.title}
-                  </strong>
-                  <span>
-                    {t.tags.map((tag) => (
-                      <small key={tag}>#{tag}</small>
-                    ))}
-                    {/* How far along: by steps when the task has them, otherwise by its amount. */}
-                    {t.steps.length > 0 ? (
-                      <small>
-                        단계 {t.steps.filter((step) => step.done).length}/{t.steps.length}
-                      </small>
-                    ) : (
-                      study && amountText(t) && <small>{amountText(t)}</small>
-                    )}
-                    {study && t.reviewCount > 0 && <small>{t.reviewCount}회독</small>}
-                    {t.stuck && !t.completed && <small>막힘</small>}
-                    {/* A task with a first day shows its whole period; otherwise its deadline. */}
-                    {(t.startDate || t.dueDate) && (
-                      <small className={`when${late ? ' overdue' : ''}`}>{periodText(t)}</small>
-                    )}
-                    {t.needsDate && !t.completed && <small className="when">날짜 미정</small>}
-                  </span>
-                </button>
-                <span className="task-card-duration">{seconds >= 1 && duration(seconds)}</span>
-                {archived ? (
-                  !p.archived && (
-                    <button
-                      className="text-button"
-                      onClick={() => command('task:archive', { id: t.id, archived: false })}
-                    >
-                      복원
-                    </button>
-                  )
-                ) : (
-                  <IconButton label={`${t.title} 수정`} onClick={() => editTask(t)}>
-                    <Pencil />
-                  </IconButton>
-                )}
-              </div>
-            );
-          })}
-          {p.archived && tasks.length === 0 && (
-            <p className="quiet-empty">보관된 프로젝트예요. 복원하면 업무를 추가할 수 있어요.</p>
-          )}
-        </section>
-      ))}
-      {groups.length === 0 &&
-        (search.trim() ? (
-          <Empty title={`‘${search.trim()}’ 업무는 여기에 없어요`}>
-            업무 이름, 태그, 프로젝트 이름으로 찾아요.
-          </Empty>
-        ) : archived ? (
-          <Empty title="아직 치워 둔 게 없어요" caps={['책', '회로', '밤식빵']}>
-            다 쓴 프로젝트나 업무를 보관하면 여기로 와요. 쌓은 시간은 그대로 남아요.
-          </Empty>
-        ) : data.tasks.some((task) => !task.archived) ? (
-          <Empty title="남은 일이 없어요" action="새 업무" onAction={() => newTask()}>
-            다 끝내셨네요. 끝낸 업무는 ‘지난 완료 업무 포함’을 켜면 보여요.
-          </Empty>
-        ) : (
-          <Empty
-            title="머릿속에 있는 일부터 적어 볼까요?"
-            first={study ? 'study' : 'work'}
-            onFirst={newTask}
-          >
-            적어 두면 잠깐 잊고 있어도 돼요.
-          </Empty>
-        ))}
     </div>
   );
 }
@@ -2762,101 +2211,6 @@ function ProfileDialog({
             취소
           </button>
           <button className="primary" disabled={busy || !name.trim().replace(/^@+/, '').trim()}>
-            저장
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-function GoalDialog({
-  name,
-  date,
-  end,
-  busy,
-  close,
-  notify,
-  save,
-}: {
-  name: string;
-  date: string;
-  end: string;
-  busy: boolean;
-  close: () => void;
-  notify: (message: string) => void;
-  save: (name: string, date: string, end: string) => Promise<boolean>;
-}) {
-  const phone = usePhone();
-  const draft = useDraft('goal', { name, date, end });
-  const { name: goalName, date: goalDate, end: goalEnd } = draft.value,
-    setGoalName = (value: string) => draft.set({ name: value });
-  const leave = () => {
-    if (draft.dirty) notify('쓰던 내용은 보관해 뒀어요. 다시 열면 이어서 쓸 수 있어요.');
-    close();
-  };
-  const finish = (saved: boolean) => saved && draft.clear();
-  return (
-    <Modal title="목표 설정" onClose={leave}>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void save(goalName, goalDate, goalEnd).then(finish);
-        }}
-      >
-        {draft.restored && <DraftNote reset={draft.reset} />}
-        <label className="field">
-          <span>목표명</span>
-          <input
-            autoFocus
-            required
-            maxLength={60}
-            placeholder="예: 이번 달 책 한 권 읽기"
-            value={goalName}
-            onChange={(e) => setGoalName(e.target.value)}
-          />
-        </label>
-        <div className={phone ? 'field-rows' : 'form-grid'}>
-          <DateRow
-            label="목표 날짜"
-            title="목표 날짜"
-            icon={<Target size={20} />}
-            required
-            empty="날짜 고르기"
-            value={goalDate}
-            onChange={(date) => draft.set({ date })}
-          />
-          {/* A goal that runs over several days also has a last day. */}
-          <DateRow
-            label="끝나는 날"
-            hint="선택 · 며칠에 걸친 목표일 때"
-            title="끝나는 날"
-            icon={<Flag size={20} />}
-            min={goalDate || undefined}
-            value={goalEnd}
-            onChange={(end) => draft.set({ end })}
-          />
-        </div>
-        {goalName.trim() && goalDate && (
-          <div className="goal-preview">
-            <strong>{goalName.trim()}</strong>
-            <b>{goalCountdown(goalDate, dayKey(new Date()), goalEnd)}</b>
-          </div>
-        )}
-        <div className="modal-actions">
-          {name && (
-            <button
-              type="button"
-              className="muted-button"
-              disabled={busy}
-              onClick={() => void save('', '', '').then(finish)}
-            >
-              목표 지우기
-            </button>
-          )}
-          <button type="button" className="secondary" onClick={leave}>
-            취소
-          </button>
-          <button className="primary" disabled={busy || !goalName.trim() || !goalDate}>
             저장
           </button>
         </div>

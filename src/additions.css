@@ -88,12 +88,59 @@
 .context-menu:has([aria-checked]) button i {
   display: block;
 }
-.context-menu small {
+.context-menu > small {
   display: block;
   padding: 8px 12px 4px;
   font-size: 12px;
   line-height: 16px;
   color: var(--text-3);
+}
+.context-menu button > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+}
+.context-menu button.tall {
+  height: 44px;
+}
+.context-menu button small {
+  display: block;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-2);
+  text-overflow: ellipsis;
+}
+.context-menu kbd {
+  margin-left: 24px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.menu-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin-right: 9px;
+  border-radius: 50%;
+  background: var(--c);
+}
+.context-menu .menu-go {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 0 -4px 0 16px;
+  color: var(--text-3);
+}
+.context-menu button.open:not(:hover) {
+  background: var(--sel);
+}
+.context-menu.beside {
+  max-height: min(400px, calc(100vh - 80px));
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 .context-menu hr {
   height: 1px;

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { overlayOpen } from './overlay';
 import { useDimmed, usePhone, usePullDown, useSlideOut } from './phone';
@@ -12,19 +12,22 @@ export function IconButton({
   onClick,
   className = '',
   disabled = false,
+  title = label,
 }: {
   label: string;
   children: ReactNode;
-  onClick: () => void;
+  onClick: (event: MouseEvent<HTMLButtonElement>) => void;
   className?: string;
   disabled?: boolean;
+  /** What it says when it is pointed at, where that is more than its name. */
+  title?: string;
 }) {
   return (
     <button
       type="button"
       className={`icon-button ${className}`}
       aria-label={label}
-      title={label}
+      title={title}
       onClick={onClick}
       disabled={disabled}
     >

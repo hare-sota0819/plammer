@@ -1,0 +1,319 @@
+/* One thing of a day, open to be changed: in the card beside its day, or in a window. Values stand
+   like words until they are pointed at; nothing has a box around it. */
+.item-open .item-line {
+  grid-template-columns: 54px minmax(0, 1fr);
+  gap: 6px;
+}
+.item-open .item-lines {
+  gap: 1px;
+}
+.item-open .item-line > span {
+  white-space: nowrap;
+}
+.item-open .item-line.tall {
+  align-items: start;
+}
+.item-open .item-line.tall > span {
+  padding-top: 4px;
+}
+.item-switch.segmented {
+  display: flex;
+  margin: 0 0 10px;
+}
+.item-switch.segmented > button {
+  flex: 1;
+  height: 28px;
+  padding: 0;
+  font-size: 13px;
+}
+.modal .item-switch {
+  margin-bottom: 18px;
+}
+.modal .item-switch.segmented > button {
+  height: 34px;
+  font-size: 14px;
+}
+.item-open:not(.phone *) :is(.date-input, .time-field, .item-text, select) {
+  height: 28px;
+  border: 0;
+  border-radius: 7px;
+  background-color: transparent;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text);
+  transition: background-color 0.1s;
+}
+.item-open:not(.phone *) :is(.date-input, .time-field) {
+  padding: 0 7px;
+}
+.item-open:not(.phone *) .date-input {
+  width: 102px;
+  margin-left: -7px;
+}
+.item-open:not(.phone *) .time-field {
+  width: 52px;
+}
+.item-open:not(.phone *) .item-line small {
+  white-space: nowrap;
+}
+.item-open:not(.phone *) .date-input.none,
+.item-open:not(.phone *) .time-field.none {
+  color: var(--text-3);
+}
+.item-open:not(.phone *) .item-text {
+  display: block;
+  width: calc(100% + 7px);
+  margin-left: -7px;
+  padding: 4px 7px;
+  resize: none;
+  overflow: hidden;
+}
+.item-open:not(.phone *) textarea.item-text {
+  max-height: 128px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.item-open:not(.phone *) :is(.date-input, .time-field, .item-text, select):hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--text) 6%, transparent);
+}
+.item-open:not(.phone *) :is(.date-input, .time-field, .item-text):focus {
+  outline: none;
+  background-color: color-mix(in srgb, var(--text) 6%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--text);
+}
+.item-open:not(.phone *) select {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  width: auto;
+  max-width: calc(100% + 7px);
+  margin-left: -7px;
+  padding: 0 8px 0 7px;
+}
+.item-open select::picker-icon {
+  opacity: 0.55;
+}
+.item-open select small,
+.item-open selectedcontent small {
+  display: none;
+}
+.item-quiet {
+  color: var(--text-2);
+}
+/* The switch for whole days, at the end of the line the day itself stands in. */
+.item-whole {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--text-2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.item-whole input.toggle[type='checkbox'] {
+  scale: 0.8;
+  transform-origin: right center;
+  margin-right: -4px;
+}
+.item-colours {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+}
+.item-colours button {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--c);
+  transition: transform 0.12s;
+}
+.item-colours button:hover:not(:disabled) {
+  background: var(--c);
+  transform: scale(1.14);
+}
+.item-colours button[aria-checked='true'] {
+  box-shadow:
+    0 0 0 2px var(--card, var(--main)),
+    0 0 0 3.5px var(--text);
+}
+/* How often, by hand: − 2 +  주마다, and the days of the week to press. */
+.repeat-every {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.repeat-every > button {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  font-size: 15px;
+  line-height: 24px;
+}
+.repeat-every > button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 13%, transparent);
+}
+.repeat-every > b {
+  min-width: 26px;
+  text-align: center;
+  font-weight: 600;
+}
+.repeat-every select {
+  margin-left: 4px !important;
+}
+.repeat-days {
+  display: flex;
+  gap: 3px;
+}
+.repeat-days button {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.repeat-days button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.repeat-days button[aria-pressed='true'],
+.repeat-days button[aria-pressed='true']:hover {
+  background: var(--text);
+  font-weight: 600;
+  color: var(--main);
+}
+.repeat-nth.segmented > button {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 13px;
+}
+/* What only the user can say, one answer to a line. */
+.item-ask.scopes button:not(.secondary) {
+  display: block;
+  width: calc(100% + 16px);
+  height: 34px;
+  margin: 0 -8px;
+  padding: 0 8px;
+  border-radius: 8px;
+  text-align: left;
+  font-weight: 550;
+}
+.item-ask.scopes button:not(.secondary):hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+/* In a form (a plan, a task) the same parts stand under their labels, in boxes like the others. */
+.field .day-time {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 86px;
+  gap: 8px;
+}
+.field :is(.date-input, .time-field) {
+  width: 100%;
+  height: 40px;
+  padding: 0 11px;
+  border: 1px solid var(--rule-2);
+  border-radius: 6px;
+  background: var(--field);
+  font-size: 14px;
+  color: var(--text);
+}
+.field :is(.date-input, .time-field):hover:not(:disabled, :focus) {
+  border-color: var(--text-3);
+}
+.field :is(.date-input, .time-field):focus {
+  outline: 2px solid var(--text);
+  outline-offset: -1px;
+}
+.field :is(.date-input, .time-field).none {
+  color: var(--text-3);
+}
+.field :is(.date-input, .time-field):disabled {
+  opacity: 0.5;
+}
+.form-grid .repeat-line :is(.repeat-every, .repeat-days, .repeat-nth) {
+  min-height: 40px;
+  align-items: center;
+}
+.form-grid .repeat-line > span:empty {
+  min-height: 20px;
+}
+
+/* In a window of its own there is more room for the same card. */
+.event-modal .item-open {
+  padding: 0;
+}
+.event-modal .item-open .item-line {
+  grid-template-columns: 64px minmax(0, 1fr);
+}
+.event-modal .item-open .item-lines {
+  gap: 4px;
+}
+.event-modal .item-foot {
+  margin-top: 20px;
+}
+
+/* ---- On a phone: rows like the other forms' ---- */
+.phone .day-card .item-open,
+.phone .item-open {
+  padding: 4px 0 0;
+}
+.phone .item-open .row-text {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  resize: none;
+  font-size: 17px;
+  line-height: 24px;
+}
+.phone .item-open .row-text:focus {
+  outline: none;
+}
+.phone .item-colours {
+  gap: 9px;
+  margin-left: auto;
+}
+.phone .item-colours button {
+  width: 24px;
+  height: 24px;
+}
+.phone .item-switch.segmented > button {
+  height: 38px;
+  font-size: 15px;
+}
+.phone .repeat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 56px;
+}
+.phone .repeat-row.wide {
+  padding: 4px 0 10px;
+}
+.phone .repeat-row .repeat-days {
+  justify-content: space-between;
+  width: 100%;
+}
+.phone .repeat-days button {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  font-size: 15px;
+}
+.phone .repeat-every > button {
+  width: 38px;
+  height: 34px;
+  border-radius: 10px;
+}
+.phone .item-ask.scopes button:not(.secondary) {
+  height: 50px;
+  font-size: 17px;
+}

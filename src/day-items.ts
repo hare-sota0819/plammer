@@ -1,4 +1,6 @@
-import type { CalendarEvent, Plan, Snapshot, Task } from './types';
+import type { CalendarEvent, Done, Goal, Plan, Snapshot, Task } from './types';
+import { daysOf } from '../electron/repeat.mjs';
+import { ownBetween, ownById } from './own-events';
 import { isMac } from './platform';
 import {
   dayKey,
@@ -27,7 +29,12 @@ export type DayItem = {
   task?: Task;
   plan?: Plan;
   event?: CalendarEvent;
+  goal?: Goal;
   done?: boolean;
+  /** A time a repeating task was done: it is over, and only looked at. */
+  past?: Done;
+  /** A time a repeating task will be due again, once it has been done until then. */
+  ahead?: boolean;
   /** The first and last day of what lies across days, as a band does in the calendar. */
   days?: [first: string, last: string];
 };
@@ -40,8 +47,21 @@ const nextDay = (key: string, by = 1) => {
 };
 export { nextDay };
 
-/** The connected calendars' events. A Google event made from one of the app's plans is that plan. */
-export function calendarEvents(data: Snapshot): CalendarEvent[] {
+/**
+ * What is in the calendars between two moments: the app's own events, repeating ones day by day,
+ * and the connected calendars'. A Google event made from one of the app's plans is that plan.
+ */
+export function calendarEvents(data: Snapshot, from: number, to: number): CalendarEvent[] {
+  return [
+    ...ownBetween(data.events, from, to),
+    ...connectedEvents(data).filter((event) => event.start < to && event.end > from),
+  ];
+}
+/** Whether a plan's time has been ticked off: by itself where it repeats, else with its task. */
+export function planDone(data: Pick<Snapshot, 'dones'>, plan: Plan, task: Task) {
+  return data.dones.some((done) => done.planId === plan.id) || (!plan.seriesId && task.completed);
+}
+function connectedEvents(data: Snapshot): CalendarEvent[] {
   const { settings, apple, google, plans } = data;
   return [
     ...(isMac && settings.appleEnabled ? apple.events : []),
@@ -71,19 +91,20 @@ export function dayBook(
       (task) => !task.archived && live.has(task.projectId) && matches(task),
     ),
     byId = new Map(tasks.map((task) => [task.id, task])),
-    events = calendarEvents(data).filter(
-      (event) => !words || event.title.toLowerCase().includes(words),
-    ),
+    said = (event: CalendarEvent) =>
+      !words ||
+      `${event.title} ${event.place || ''} ${event.calendar}`.toLowerCase().includes(words),
+    connected = connectedEvents(data).filter(said),
     seen = new Map<string, DayItem[]>();
-  const goal: DayItem | null =
-    settings.goalName && settings.goalDate
-      ? {
-          id: 'goal',
-          kind: 'goal',
-          label: settings.goalName,
-          days: [settings.goalDate, settings.goalEndDate || settings.goalDate],
-        }
-      : null;
+  const goals = data.goals
+    .filter((goal) => !words || goal.name.toLowerCase().includes(words))
+    .map((goal): DayItem => ({
+      id: `goal:${goal.id}`,
+      kind: 'goal',
+      label: goal.name,
+      goal,
+      days: [goal.date, goal.endDate || goal.date],
+    }));
   const ofEvent = (event: CalendarEvent): DayItem => ({
     id: event.id,
     kind: 'event',
@@ -96,11 +117,12 @@ export function dayBook(
   function read(key: string) {
     const items: DayItem[] = [],
       counted = dayRange(key);
-    if (goal && key >= goal.days![0] && key <= goal.days![1]) items.push(goal);
+    for (const goal of goals) if (key >= goal.days![0] && key <= goal.days![1]) items.push(goal);
     // An all-day event goes by the calendar's date; one with hours by the day as it is counted here.
     const from = fromDay(key).getTime(),
       to = fromDay(nextDay(key)).getTime();
-    for (const event of events)
+    const own = ownBetween(data.events, Math.min(from, counted.start), Math.max(to, counted.end));
+    for (const event of [...own.filter(said), ...connected])
       if (
         event.allDay
           ? event.start < to && event.end > from
@@ -118,6 +140,34 @@ export function dayBook(
           done: task.completed,
         });
     }
+    // What comes round again is on its other days too: the ones it was done for, and those ahead.
+    for (const task of tasks)
+      if (
+        task.repeat &&
+        !task.completed &&
+        task.dueDate &&
+        key > task.dueDate &&
+        daysOf(task.repeat, task.dueDate, key, key).length
+      )
+        items.push({
+          id: `due:${task.id}@${key}`,
+          kind: 'due',
+          label: task.title,
+          task,
+          ahead: true,
+        });
+    for (const done of data.dones) {
+      const task = done.due === key && byId.get(done.taskId);
+      if (task && task.dueDate !== key)
+        items.push({
+          id: `done:${done.id}`,
+          kind: 'due',
+          label: task.title,
+          task,
+          done: true,
+          past: done,
+        });
+    }
     for (const plan of data.plans) {
       const task = recordDay(plan.startAt) === key && byId.get(plan.taskId);
       if (task)
@@ -129,7 +179,7 @@ export function dayBook(
           to: plan.endAt,
           task,
           plan,
-          done: task.completed,
+          done: planDone(data, plan, task),
         });
     }
     // Whole days first, the longest on top; then by the clock.
@@ -153,19 +203,23 @@ export function dayBook(
     /** One thing by its name, whatever day it has gone to. */
     find(id: string): DayItem | undefined {
       const [kind, rest] = [id.slice(0, id.indexOf(':')), id.slice(id.indexOf(':') + 1)];
-      if (id === 'goal') return goal || undefined;
+      if (kind === 'goal') return goals.find((goal) => goal.id === id);
+      if (kind === 'own') {
+        const event = ownById(data.events, id);
+        return event && ofEvent(event);
+      }
       if (kind === 'plan') {
         const plan = data.plans.find((one) => one.id === rest);
         return plan && read(recordDay(plan.startAt)).find((item) => item.id === id);
       }
       if (kind === 'due' || kind === 'start') {
-        const task = byId.get(rest),
+        const task = byId.get(rest.split('@')[0]),
           day = task && (kind === 'due' ? task.dueDate : task.startDate);
         return task && day
           ? { id, kind, label: task.title, task, done: task.completed }
           : undefined;
       }
-      const event = calendarEvents(data).find((one) => one.id === id);
+      const event = connectedEvents(data).find((one) => one.id === id);
       return event && ofEvent(event);
     },
   };
@@ -215,7 +269,7 @@ const shortName = (key: string) => {
 
 /** When something is, as the day it is shown on would say it. */
 export function whenOf(item: DayItem, key: string) {
-  if (item.kind === 'due') return '마감';
+  if (item.kind === 'due') return item.task?.dueTime ? `${item.task.dueTime} 마감` : '마감';
   if (item.kind === 'start') return '시작하는 날';
   if (item.days) {
     const [first, last] = item.days,
@@ -234,6 +288,7 @@ export function whereOf(item: DayItem, data: Snapshot) {
   return projectTitle(data.projects.find((one) => one.id === item.task?.projectId));
 }
 export function colourOf(item: DayItem, data: Snapshot) {
+  if (item.event) return item.event.color || '';
   return data.projects.find((one) => one.id === item.task?.projectId)?.color || '';
 }
 /** "지금", "47분 뒤": for what is on today and still ahead, or going on. */
@@ -242,4 +297,17 @@ export function soon(item: DayItem, now: number) {
   if (item.at <= now) return '지금';
   const seconds = (item.at - now) / 1000;
   return seconds < 12 * 3600 ? `${span(Math.max(60, seconds))} 뒤` : '';
+}
+/** The first hour of a day that is free, from nine o'clock or from now. */
+export function freeHour(items: DayItem[], day: string, now: number, today: string) {
+  const HALF = 1800000,
+    { end } = dayRange(day);
+  let at = Math.max(
+    fromDay(day).getTime() + 9 * 2 * HALF,
+    day === today ? Math.ceil((now + 60000) / HALF) * HALF : 0,
+  );
+  const busy = items.filter((item) => item.at !== undefined);
+  while (at + 2 * HALF < end && busy.some((one) => one.at! < at + 2 * HALF && one.to! > at))
+    at += HALF;
+  return at;
 }

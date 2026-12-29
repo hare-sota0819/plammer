@@ -1197,6 +1197,35 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.phone .context-menu .menu-back {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: auto;
+  height: 30px;
+  padding: 0;
+  background: none;
+  font-size: 19px;
+}
+.menu-back svg {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-left: -6px;
+}
+.phone .menu-dot {
+  width: 12px;
+  height: 12px;
+  margin: 0;
+}
+.phone .context-menu .menu-group button.tall {
+  height: 64px;
+}
+.phone .context-menu .menu-go {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+}
 .phone .menu-group {
   display: grid;
   padding: 0 16px;
@@ -1236,10 +1265,15 @@
   height: 22px;
   stroke-width: 1.8;
 }
-.phone .context-menu small {
+.phone .context-menu .menu-group > small {
   padding: 14px 0 2px;
   font-size: 13px;
   font-weight: 600;
+}
+.phone .context-menu button small {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
 }
 
 @media (prefers-reduced-motion: reduce) {

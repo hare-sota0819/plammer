@@ -17,7 +17,8 @@ import {
 } from 'lucide-react';
 import type { Snapshot, Task } from './types';
 import type { MenuEntry } from './ContextMenu';
-import { goalAmount, goalProgress, shiftDay, studyDay } from './statistics';
+import { dayGoal } from './day-goal';
+import { goalAmount, shiftDay } from './statistics';
 import StepsEditor from './StepsEditor';
 import { dayQueue } from './queue';
 import { UNITS } from './ui';
@@ -371,7 +372,6 @@ export function DayPlan({
   day,
   today,
   seconds,
-  sessions,
   onOpen,
   run,
   menu,
@@ -380,14 +380,12 @@ export function DayPlan({
   day: string;
   today: string;
   seconds: number;
-  sessions: number;
   onOpen: (task: Task) => void;
   run: Run;
   /** On a phone a row's small buttons give way to one that opens them as a menu. */
   menu?: (event: MouseEvent, label: string, items: MenuEntry[]) => void;
 }) {
-  const settings = data.settings,
-    startHour = settings.dayStartHour;
+  const settings = data.settings;
   // With carry-over on, unfinished tasks from earlier days stay in today's queue. Optional
   // tasks are the exception: they are the ones meant to be dropped.
   const stored = dayQueue(data, day, today);
@@ -491,11 +489,8 @@ export function DayPlan({
       },
     ]);
   };
-  const tasksCompleted = data.tasks.filter(
-    (task) => task.completed && task.completedAt && studyDay(task.completedAt, startHour) === day,
-  ).length;
   // A day still ahead has nothing to measure against the goal.
-  const goal = day > today ? null : goalProgress(settings, { seconds, sessions, tasksCompleted });
+  const goal = day > today ? null : dayGoal(data, day, seconds);
   // Amount and review count are study habits; work mode leaves them out here too.
   const study = settings.useMode !== 'work';
   const next = queue.find((task) => !task.completed);

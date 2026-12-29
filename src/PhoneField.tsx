@@ -1,37 +1,28 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createElement, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import DateInput, { dayText, nextMonday, shiftDay as shift } from './DateInput';
 import { OVERLAY } from './overlay';
 import { usePhone, usePullDown } from './phone';
-import { dayKey, fromDay } from './utils';
+import TimeField from './TimeField';
+import { dayKey, fromDay, getWeekStart } from './utils';
 
 /**
- * Fields for choosing a day, a time or one of a list. In the desktop window they are the system's
- * own controls, as before. On a phone each is a row that says what is chosen and opens a sheet to
- * choose in: a month to tap a day on, wheels for the time, a list with a tick.
+ * Fields for choosing a day, a time or one of a list. In the desktop window a day and a time are
+ * typed or picked from what comes up under them. On a phone each is a row that says what is chosen
+ * and opens a sheet to choose in: a month to tap a day on, wheels for the time, a list with a tick.
  */
 
 const pad = (value: number) => String(value).padStart(2, '0');
 const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
 
-/** 12월 27일 (일), with the year when it is not this one. */
-export function dayText(day: string) {
-  const date = fromDay(day);
-  if (Number.isNaN(date.getTime())) return '';
-  const year = date.getFullYear() === new Date().getFullYear() ? '' : `${date.getFullYear()}년 `;
-  return `${year}${date.getMonth() + 1}월 ${date.getDate()}일 (${WEEK[date.getDay()]})`;
-}
+export { dayText };
 /** A time of day the way the rest of the app writes it: 15:05, on the 24-hour clock. */
 export function clockText(time: string) {
   const [hour, minute] = time.split(':').map(Number);
   if (!Number.isFinite(hour) || !Number.isFinite(minute)) return '';
   return `${pad(hour)}:${pad(minute)}`;
 }
-const shift = (day: string, days: number) => {
-  const date = fromDay(day);
-  date.setDate(date.getDate() + days);
-  return dayKey(date);
-};
 /** Today and the days next to it are called by name. */
 function near(day: string) {
   const today = dayKey(new Date());
@@ -147,7 +138,8 @@ function Month({
     const date = fromDay(value || today);
     return { year: date.getFullYear(), month: date.getMonth() };
   });
-  const lead = new Date(shown.year, shown.month, 1).getDay(),
+  const from = getWeekStart(),
+    lead = (new Date(shown.year, shown.month, 1).getDay() - from + 7) % 7,
     count = new Date(shown.year, shown.month + 1, 0).getDate();
   const turn = (by: number) => {
     const date = new Date(shown.year, shown.month + by, 1);
@@ -167,8 +159,8 @@ function Month({
         </button>
       </div>
       <div className="cal-week" aria-hidden="true">
-        {WEEK.map((name) => (
-          <span key={name}>{name}</span>
+        {WEEK.map((_, index) => (
+          <span key={index}>{WEEK[(index + from) % 7]}</span>
         ))}
       </div>
       <div className="cal-grid">
@@ -418,7 +410,7 @@ export function DaySheet({
   const quick = [
     ['오늘', today],
     ['내일', shift(today, 1)],
-    ['다음 주', shift(today, 7)],
+    ['다음 주', nextMonday(today)],
   ].filter(([, day]) => (!min || day >= min) && (!max || day <= max));
   return (
     <PickSheet title={title} onClose={onClose} onClear={onClear}>
@@ -442,8 +434,8 @@ export function DaySheet({
 }
 
 /**
- * A day where the row is drawn by whoever uses it: only the control. In the desktop window the
- * system's own; on a phone a button that says the day and opens the month.
+ * A day where the row is drawn by whoever uses it: only the control. On a phone a button that says
+ * the day and opens the month.
  */
 export function DateField({
   title,
@@ -467,15 +459,14 @@ export function DateField({
     [open, setOpen] = useState(false);
   if (!phone)
     return (
-      <input
-        type="date"
-        aria-label={title}
+      <DateInput
+        label={title}
         required={required}
         disabled={disabled}
         min={min}
         max={max}
         value={value}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={onChange}
       />
     );
   const pick = (day: string) => {
@@ -536,15 +527,15 @@ export function DateRow({
     return (
       <label className="field">
         <Above labels={labels} />
-        <input
-          type="date"
-          aria-label={name}
+        <DateInput
+          label={name}
+          empty={empty}
           required={required}
           disabled={labels.disabled}
           min={min}
           max={max}
           value={value}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={onChange}
         />
       </label>
     );
@@ -601,23 +592,31 @@ export function DateTimeRow({
 }) {
   const phone = usePhone(),
     [open, setOpen] = useState(false);
-  if (!phone)
-    return (
-      <label className="field">
-        <Above labels={labels} />
-        <input
-          type="datetime-local"
-          required={required}
-          disabled={labels.disabled}
-          min={min}
-          max={max}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-        />
-      </label>
-    );
   const now = new Date();
   const [day = '', time = ''] = value.split('T');
+  if (!phone)
+    return (
+      <div className="field" role="group" aria-label={labels.title}>
+        <Above labels={labels} />
+        <div className="day-time">
+          <DateInput
+            label={`${labels.title} 날짜`}
+            required={required}
+            disabled={labels.disabled}
+            min={min?.slice(0, 10)}
+            max={max?.slice(0, 10)}
+            value={day}
+            onChange={(next) => onChange(`${next}T${time}`)}
+          />
+          <TimeField
+            label={`${labels.title} 시각`}
+            disabled={labels.disabled}
+            value={time}
+            onChange={(next) => onChange(`${day}T${next}`)}
+          />
+        </div>
+      </div>
+    );
   const said = (
     <>
       {near(day) && <em>{near(day)}</em>}
@@ -652,6 +651,41 @@ export function DateTimeRow({
   );
 }
 
+/** A time of day by itself, which may be left out. For a phone. */
+export function TimeRow({
+  value,
+  onChange,
+  empty = '없음',
+  ...labels
+}: Labels & { value: string; onChange: (time: string) => void; empty?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Row
+        labels={labels}
+        none={!value}
+        shown={value ? clockText(value) : empty}
+        open={() => {
+          if (!value) onChange('18:00');
+          setOpen(true);
+        }}
+      />
+      {open && value && (
+        <PickSheet
+          title={labels.title}
+          onClose={() => setOpen(false)}
+          onClear={() => {
+            onChange('');
+            setOpen(false);
+          }}
+        >
+          <Clock value={value} step={5} onChange={onChange} />
+        </PickSheet>
+      )}
+    </>
+  );
+}
+
 export type Option = {
   value: string;
   label: string;
@@ -662,14 +696,15 @@ export type Option = {
   /** Grey words after it. */
   note?: string;
 };
-/** The desktop control for a list of options, grouped where they name a group. */
-function Select({
+/** One of a list in the desktop window, grouped where the options name a group. */
+export function Select({
   options,
   value,
   onChange,
   name,
   required,
   disabled,
+  empty = '',
 }: {
   options: Option[];
   value: string;
@@ -677,12 +712,15 @@ function Select({
   name?: string;
   required?: boolean;
   disabled?: boolean;
+  /** What stands in it while what is chosen is none of the options. */
+  empty?: string;
 }) {
   const groups = [...new Set(options.map((option) => option.group || ''))];
   const item = (option: Option) => (
     <option key={option.value} value={option.value}>
-      {option.label}
-      {option.note ? ` · ${option.note}` : ''}
+      {option.color && <i className="dot" style={{ background: option.color }} />}
+      <span>{option.label}</span>
+      {option.note ? <small>{` · ${option.note}`}</small> : null}
     </option>
   );
   return (
@@ -693,6 +731,13 @@ function Select({
       value={value}
       onChange={(event) => onChange(event.target.value)}
     >
+      {/* The chosen one as it stands in the list, with its colour. */}
+      <button type="button">{createElement('selectedcontent')}</button>
+      {!options.some((option) => option.value === value) && (
+        <option value={value} disabled>
+          {empty}
+        </option>
+      )}
       {groups.map((group) =>
         group ? (
           <optgroup key={group} label={group}>

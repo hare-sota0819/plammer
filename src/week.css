@@ -1,0 +1,406 @@
+/* A week by the hour. Days are ruled apart by one hairline, as in the month; what is planned is
+   filled in its project's colour, what is only on the calendar is a pale slip with a coloured
+   edge, and what was really done is a line down the left of each day. */
+.week {
+  --gutter: 52px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin-top: 6px;
+}
+.view-calendar:has(.week) {
+  overflow: hidden;
+}
+.month-view:has(> .week) {
+  height: 100%;
+  min-height: 0;
+}
+.week-head,
+.week-whole {
+  display: grid;
+  grid-template-columns: var(--gutter) repeat(7, minmax(0, 1fr));
+  flex: none;
+  padding-right: var(--bar-wide, 0px);
+}
+.week-head > button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 8px;
+  font-size: 13px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.week-head > button:hover:not(:disabled) {
+  background: none;
+}
+.week-head b {
+  min-width: 24px;
+  padding: 0 5px;
+  border-radius: 12px;
+  text-align: center;
+  font-size: 15px;
+  line-height: 24px;
+  font-weight: 650;
+  color: var(--text);
+  transition: background-color 0.12s;
+}
+.week-head > button:hover b {
+  background: var(--sel);
+}
+.week-head .past b {
+  color: var(--text-2);
+}
+.week-head > .today {
+  color: var(--text);
+  font-weight: 600;
+}
+.week-head > .today b,
+.week-head > .today:hover b {
+  padding: 0;
+  background: var(--text);
+  color: var(--main);
+}
+.week-head small {
+  margin-left: auto;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+  text-overflow: ellipsis;
+}
+
+/* ---- Whole days ---- */
+.week-whole {
+  max-height: 168px;
+  overflow-y: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--rule-2);
+}
+.week-gutter {
+  padding: 5px 8px 0 0;
+  font-size: 12px;
+  line-height: 18px;
+  text-align: right;
+  color: var(--text-3);
+}
+.week-cell.month-day {
+  display: block;
+  min-height: calc(var(--lanes) * 22px + 10px);
+  padding: 0;
+  border-left: 1px solid var(--rule);
+}
+.week-cell:hover::after {
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+}
+.month-day.week-cell > .week-band {
+  position: absolute;
+  z-index: 1;
+  top: calc(4px + var(--lane) * 22px);
+  left: 2px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: calc(100% - 5px);
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 12px;
+  line-height: 20px;
+  text-align: left;
+  touch-action: manipulation;
+}
+.week-band > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.week-band small {
+  flex: none;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.week-band:is(:hover, .lit):not(.band, :disabled) {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.month-day.week-cell > .week-band.band {
+  width: calc(100% * var(--reach) + var(--reach) * 1px - 6px);
+  background: color-mix(in oklab, var(--c) 24%, var(--main));
+  font-weight: 500;
+}
+.month-day.week-cell > .week-band.band:is(:hover, .lit) {
+  background: color-mix(in oklab, var(--c) 36%, var(--main));
+}
+.month-day.week-cell > .week-band.band.goal {
+  background: var(--point);
+  color: var(--point-ink);
+  font-weight: 600;
+}
+.week-band.from {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+.week-band.on {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+.week-band.done > span {
+  color: var(--text-3);
+  text-decoration: line-through;
+  text-decoration-color: var(--rule-2);
+}
+.week-band.past:not(.goal) {
+  color: var(--text-2);
+}
+
+/* ---- The hours ---- */
+.week-scroll {
+  position: relative;
+  flex: 1;
+  display: grid;
+  grid-template-columns: var(--gutter) minmax(0, 1fr);
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.week-hours {
+  position: relative;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-3);
+}
+.week-hours time {
+  position: absolute;
+  right: 8px;
+  transform: translateY(-50%);
+}
+.week-hours .now {
+  right: 4px;
+  z-index: 3;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: var(--point);
+  color: var(--point-ink);
+  font-weight: 650;
+  line-height: 18px;
+}
+.week-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0 calc(var(--tall) - 1px),
+    var(--rule) calc(var(--tall) - 1px) var(--tall)
+  );
+  cursor: default;
+  user-select: none;
+}
+.week-day {
+  position: relative;
+  min-width: 0;
+  border-left: 1px solid var(--rule);
+}
+.week-day.today {
+  background: color-mix(in srgb, var(--text) 2.5%, transparent);
+}
+/* Where a press would put something new, before it is pressed. */
+.week-spot {
+  position: absolute;
+  left: 9px;
+  right: 6px;
+  height: 25px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  font-size: 12px;
+  line-height: 25px;
+  color: var(--text-2);
+  pointer-events: none;
+}
+.week-did {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  width: 5px;
+  border-radius: 0 2px 2px 0;
+  background: var(--c);
+}
+.week-day:hover .week-did:hover {
+  width: 8px;
+}
+.week-block {
+  --gap: 9px;
+  --wide: calc((100% - var(--gap) - 5px) / var(--lanes, 1));
+  position: absolute;
+  z-index: 1;
+  left: calc(var(--gap) + var(--lane, 0) * var(--wide));
+  width: calc(var(--wide) - 1px);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 3px 6px 0 8px;
+  overflow: hidden;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 16px;
+  text-align: left;
+  outline-offset: -2px;
+  transition:
+    box-shadow 0.12s,
+    background-color 0.12s;
+}
+.week-block > b {
+  flex: none;
+  max-height: 32px;
+  overflow: hidden;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.week-block > span {
+  flex: none;
+  overflow: hidden;
+  color: color-mix(in srgb, currentColor 72%, transparent);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A plan is something to do: it is filled. */
+.week-block.plan {
+  background: color-mix(in oklab, var(--c) 34%, var(--main));
+}
+/* An event is something that is on: pale, held by its calendar's colour along the edge. */
+.week-block.event {
+  background: color-mix(in oklab, var(--c) 13%, var(--main));
+}
+.week-block.event::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--c);
+}
+.week-block:is(:hover, .lit) {
+  z-index: 2;
+  box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--c) 72%, var(--text));
+}
+.week-block.short {
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
+  padding-top: 0;
+}
+.week-block.short > b {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.week-block.past {
+  color: var(--text-2);
+}
+.week-block.past.plan {
+  background: color-mix(in oklab, var(--c) 20%, var(--main));
+}
+.week-block.past.event {
+  background: color-mix(in oklab, var(--c) 8%, var(--main));
+}
+.week-block.done > b {
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+}
+.week-block.away,
+.week-band.away {
+  opacity: 0.35;
+}
+.week-block.fresh {
+  background: var(--text);
+  color: var(--main);
+  z-index: 3;
+}
+.week-block.riding {
+  z-index: 4;
+  pointer-events: none;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.2);
+}
+.week-block.riding:not(.fresh) {
+  box-shadow:
+    0 0 0 1.5px color-mix(in oklab, var(--c) 72%, var(--text)),
+    0 8px 22px rgba(0, 0, 0, 0.18);
+}
+.week-block.just {
+  animation: week-just 1.6s both;
+}
+@keyframes week-just {
+  0%,
+  55% {
+    box-shadow: 0 0 0 3px var(--point);
+  }
+}
+.week-block .grip {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 6px;
+  cursor: ns-resize;
+}
+.week-block .grip.from {
+  top: 0;
+}
+.week-block .grip.to {
+  bottom: 0;
+}
+.week-block.short .grip {
+  height: 4px;
+}
+.week-now {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  right: 0;
+  height: 2px;
+  margin-top: -1px;
+  background: var(--text);
+  pointer-events: none;
+}
+.week-now::before {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text);
+}
+html.drawing-out,
+html.drawing-out * {
+  cursor: ns-resize !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .week-block {
+    animation-duration: 0.01s !important;
+  }
+}
+
+.month-mark.did {
+  width: 5px;
+  height: 13px;
+  border-radius: 0 2px 2px 0;
+}
+
+/* 월 | 주, at the end of the line of the month's figures. */
+.calendar-look.segmented {
+  flex: none;
+  margin-left: 6px;
+}
+.calendar-look.segmented > button {
+  height: 26px;
+  padding: 0 11px;
+  font-size: 13px;
+}

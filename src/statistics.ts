@@ -185,6 +185,27 @@ export function goalAmount(type: GoalProgress['type'], amount: number) {
     ? formatDuration(amount * 60).replace(/ 0분$/, '')
     : `${amount}${type === 'sessions' ? '세션' : '개'}`;
 }
+/** A session this short is a slip of the finger: its time counts, but not as a session. */
+export const countsAsSession = (session: Pick<Session, 'seconds'>) => session.seconds >= 60;
+/**
+ * The preferences with the daily goal as it was on a day: a goal changed since is not held against
+ * the days before it. `log` is written whenever it changes (electron/store.cjs, logGoal).
+ */
+export function goalOn(
+  settings: Preferences,
+  log: { from: string; type: string; target: number; min: number }[],
+  day: string,
+): Preferences {
+  const then = log.filter((line) => line.from <= day).at(-1);
+  return then
+    ? {
+        ...settings,
+        dailyGoalType: then.type as Preferences['dailyGoalType'],
+        dailyGoalTarget: then.target,
+        dailyGoalMin: then.min,
+      }
+    : settings;
+}
 /** Progress toward the daily goal. Time goals are counted in minutes. */
 export function goalProgress(
   settings: Preferences,

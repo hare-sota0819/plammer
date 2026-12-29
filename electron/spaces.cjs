@@ -57,6 +57,7 @@ const NOTHING = {
   goalName: '',
   goalDate: '',
   goalEndDate: '',
+  pointColor: 'lime',
   empty: true,
 };
 
@@ -86,6 +87,7 @@ function summarize(store) {
     goalName: preferences.goalName || '',
     goalDate: preferences.goalDate || '',
     goalEndDate: preferences.goalEndDate || '',
+    pointColor: preferences.pointColor || 'lime',
     // Nothing in it at all, archived or not: such a space can go without a backup.
     empty: !row(
       'SELECT (SELECT COUNT(*) FROM projects)+(SELECT COUNT(*) FROM tasks)+(SELECT COUNT(*) FROM sessions)+(SELECT COUNT(*) FROM events) AS count',

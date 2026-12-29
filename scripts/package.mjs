@@ -43,7 +43,7 @@ fs.writeFileSync(
 );
 fs.cpSync('dist', path.join(stage, 'dist'), { recursive: true });
 fs.mkdirSync(path.join(stage, 'electron'));
-for (const file of fs.readdirSync('electron').filter((file) => file.endsWith('.cjs')))
+for (const file of fs.readdirSync('electron').filter((file) => /\.[cm]js$/.test(file)))
   fs.copyFileSync(path.join('electron', file), path.join(stage, 'electron', file));
 // Google sign-in for the release: the OAuth client comes from the build's environment (a GitHub
 // secret) or a local, untracked .google-client.json. It never lives in the repository. Google

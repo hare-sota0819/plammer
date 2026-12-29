@@ -1,5 +1,5 @@
 import type { MouseEvent } from 'react';
-import type { DialogState, Project, Session, Snapshot, Task, TimerState } from './types';
+import type { DialogState, Plan, Project, Session, Snapshot, Task, TimerState } from './types';
 import type { MenuEntry } from './ContextMenu';
 import type { DayCards } from './DayCard';
 
@@ -36,6 +36,10 @@ export type Ctx = {
   pick: (anchor: HTMLElement | null, projectId?: string) => void;
   run: Run;
   toast: (message: string, way?: Way) => void;
+  /** Says what was done, with the way to take it back: the steps it was done in (journal.cjs). */
+  undoable: (message: string, ...steps: (number | undefined)[]) => void;
+  /** Ticks a task off or takes the tick back; with a plan that repeats, only that time of it. */
+  finish: (task: Task, done: boolean, plan?: Plan) => void;
   /** The card that says what a day holds, and lets it be changed there. */
   cards: DayCards;
   /** Points out where a thing has gone, on the day it is on now. */

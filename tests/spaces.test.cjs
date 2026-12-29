@@ -76,6 +76,7 @@ test('an install from before spaces becomes the first space, untouched and in it
       goalName: '기말고사',
       goalDate: '2026-12-20',
       goalEndDate: '',
+      pointColor: 'lime',
       empty: false,
     },
   );

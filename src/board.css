@@ -1,0 +1,447 @@
+/* ---- Several tasks at once, and what was deleted lately ---- */
+.task-choose {
+  padding: 0;
+  font-size: 13px;
+  line-height: 28px;
+  color: var(--text-2);
+}
+.task-choose:hover:not(:disabled) {
+  background: none;
+  color: var(--text);
+}
+.task-choose[aria-pressed='true'] {
+  font-weight: 600;
+  color: var(--text);
+}
+.task-pick {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1.5px solid var(--rule-2);
+  border-radius: 6px;
+}
+.task-pick:hover:not(:disabled) {
+  background: none;
+  border-color: var(--text-2);
+}
+.task-pick[aria-checked='true'],
+.task-pick[aria-checked='true']:hover {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--main);
+}
+.task-pick svg {
+  width: 13px;
+  height: 13px;
+}
+.task-card.picked,
+.task-card.picked:hover {
+  background: color-mix(in srgb, var(--point) 26%, transparent);
+}
+.task-board.choosing {
+  padding-bottom: 72px;
+  user-select: none;
+}
+.task-card-main .again {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 0;
+}
+.task-card-main .when:not(.again) ~ .again {
+  margin-left: 0;
+}
+.again svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pick-bar {
+  position: sticky;
+  z-index: 6;
+  bottom: 14px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+  max-width: 100%;
+  margin: 24px auto 0;
+  padding: 5px 6px 5px 16px;
+  border-radius: 12px;
+  background: var(--text);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.24);
+  color: var(--main);
+  font-size: 13px;
+  line-height: 20px;
+  animation: pick-in 0.18s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+@keyframes pick-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+.pick-bar b {
+  margin-right: 10px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.pick-bar button {
+  flex: none;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.pick-bar button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--main) 18%, transparent);
+}
+.pick-bar .danger {
+  color: color-mix(in oklab, var(--red) 55%, var(--main));
+}
+.pick-bar .close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  margin-left: 4px;
+  padding: 0;
+}
+.pick-bar .close svg {
+  width: 16px;
+  height: 16px;
+}
+
+.trash {
+  margin-top: 40px;
+}
+.trash .board-head h2 {
+  font-size: 16px;
+}
+.trash-sure {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.trash-sure .text-button {
+  margin: 0 !important;
+}
+.trash .danger {
+  color: var(--red);
+}
+.trash-note {
+  margin: -4px 0 6px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--text-2);
+}
+.trash ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.trash li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  border-top: 1px solid var(--rule);
+}
+.trash li > div {
+  flex: 1;
+  min-width: 0;
+}
+.trash li b,
+.trash li small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trash li b {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+}
+.trash li small {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-2);
+}
+.trash li .secondary {
+  flex: none;
+  height: 30px;
+  padding: 0 11px;
+  font-size: 13px;
+}
+.trash li .icon-button {
+  opacity: 0.55;
+}
+.trash li .icon-button:hover {
+  opacity: 1;
+}
+.trash-more {
+  margin: 8px 0 0 -8px;
+}
+/* ---- The days that are counted down to ---- */
+.goal-list {
+  margin: 0 -8px;
+  padding: 0;
+  list-style: none;
+}
+.goal-list li {
+  display: flex;
+  align-items: center;
+  border-radius: 10px;
+}
+.goal-list li:hover {
+  background: var(--sel);
+}
+.goal-open {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 9px 8px;
+  text-align: left;
+}
+.goal-open:hover:not(:disabled),
+.goal-pin:hover:not(:disabled) {
+  background: none;
+}
+.goal-count {
+  flex: none;
+  min-width: 62px;
+  padding: 0 8px;
+  border-radius: 7px;
+  background: var(--sel);
+  text-align: center;
+  font-size: 14px;
+  line-height: 28px;
+  font-weight: 700;
+}
+li:hover .goal-count {
+  background: var(--navsel);
+}
+.goal-list .top .goal-count {
+  background: var(--point);
+  color: var(--point-ink);
+}
+.goal-open > span {
+  min-width: 0;
+}
+.goal-open strong,
+.goal-open small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.goal-open strong {
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+}
+.goal-open small {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-2);
+}
+.goal-pin {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  color: var(--text-3);
+  opacity: 0;
+}
+.goal-pin svg {
+  width: 16px;
+  height: 16px;
+}
+li:hover .goal-pin,
+.goal-pin:focus-visible,
+.goal-pin[aria-pressed='true'] {
+  opacity: 1;
+}
+.goal-pin[aria-pressed='true'] {
+  color: var(--text);
+}
+.goal-pin[aria-pressed='true'] svg {
+  fill: currentColor;
+}
+.goal-gone {
+  margin: 18px 0 4px;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+.goal-list.gone strong {
+  font-weight: 500;
+  color: var(--text-2);
+}
+.goal-new {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  margin: 10px 0 0 -8px;
+  padding: 0 10px 0 8px;
+  border-radius: 8px;
+  font-weight: 500;
+}
+.goal-new svg {
+  width: 16px;
+  height: 16px;
+}
+.goal-back {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: -8px 0 12px -6px;
+  padding: 2px 8px 2px 2px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.goal-back svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* ---- Every key there is ---- */
+.keys-list {
+  columns: 2;
+  column-gap: 36px;
+}
+.keys-list section {
+  break-inside: avoid;
+  margin-bottom: 20px;
+}
+.keys-list h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+.keys-list dl {
+  margin: 0;
+}
+.keys-list dl > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+  border-top: 1px solid var(--rule);
+}
+.keys-list dt {
+  font-size: 14px;
+  line-height: 20px;
+  padding: 5px 0;
+  word-break: keep-all;
+}
+.keys-list dd {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin: 0;
+}
+.keys-list dd > span {
+  margin: 0 3px;
+  color: var(--text-3);
+}
+.keys-list kbd {
+  min-width: 22px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--sel);
+  text-align: center;
+  font: inherit;
+  font-size: 12px;
+  line-height: 22px;
+  color: var(--text);
+}
+@media (max-width: 719px) {
+  .keys-list {
+    columns: 1;
+  }
+}
+
+/* ---- A workspace's mark ---- */
+.space-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--m);
+  color: oklch(from var(--m) clamp(0.2, (0.62 - l) * 100000, 1) 0 0);
+  font-style: normal;
+  font-size: 11px;
+  line-height: 20px;
+  font-weight: 750;
+}
+.space-button {
+  gap: 8px !important;
+}
+.context-menu[aria-label='워크스페이스'] {
+  width: 264px;
+}
+.context-menu[aria-label='워크스페이스'] button {
+  gap: 11px;
+  height: 34px;
+  padding: 0 10px 0 9px;
+}
+.context-menu[aria-label='워크스페이스'] button.tall {
+  height: 48px;
+}
+/* The tick stands at the end, where the eye ends up after the name. */
+.context-menu[aria-label='워크스페이스'] button > i:first-child {
+  order: 3;
+  display: block;
+  width: 14px;
+  text-align: right;
+}
+.context-menu[aria-label='워크스페이스'] button:not([aria-checked]) > i:first-child {
+  display: none;
+}
+.context-menu[aria-label='워크스페이스'] button .space-mark {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 28px;
+}
+.context-menu[aria-label='워크스페이스'] button[aria-checked='true'] > span {
+  font-weight: 600;
+}
+.context-menu[aria-label='워크스페이스'] button small {
+  font-weight: 400;
+}
+.context-menu button .space-tool {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  color: var(--text-2);
+}
+.space-tool svg {
+  width: 16px;
+  height: 16px;
+}

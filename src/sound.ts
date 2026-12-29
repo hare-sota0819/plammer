@@ -40,3 +40,35 @@ export function playSound(sound: string, volume: number) {
     /* No audio device: the notification still shows. */
   }
 }
+/** The small sounds of the app itself: something ticked off, the timer set going. */
+export function tap(what: 'done' | 'start', volume: number) {
+  if (volume <= 0) return;
+  try {
+    context ??= new AudioContext();
+    const start = context.currentTime + 0.005,
+      level = Math.min(1, volume / 100) * 0.16;
+    // A soft knock of wood: a short tone that falls, one for a start and two rising for done.
+    const notes: [number, number][] =
+      what === 'done'
+        ? [
+            [620, 0],
+            [930, 0.075],
+          ]
+        : [[520, 0]];
+    for (const [frequency, offset] of notes) {
+      const oscillator = context.createOscillator(),
+        gain = context.createGain();
+      oscillator.type = 'triangle';
+      oscillator.frequency.setValueAtTime(frequency * 1.12, start + offset);
+      oscillator.frequency.exponentialRampToValueAtTime(frequency, start + offset + 0.03);
+      gain.gain.setValueAtTime(0, start + offset);
+      gain.gain.linearRampToValueAtTime(level, start + offset + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + offset + 0.13);
+      oscillator.connect(gain).connect(context.destination);
+      oscillator.start(start + offset);
+      oscillator.stop(start + offset + 0.16);
+    }
+  } catch {
+    /* No audio device. */
+  }
+}

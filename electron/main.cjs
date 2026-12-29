@@ -401,13 +401,11 @@ async function carryEvent(id, calendarId) {
   if (kind === 'google' && calendarId) return google.moveEvent(id, calendarId);
   if (kind === 'google') {
     const { skips, ...whole } = await google.wholeOf(id);
-    const { undo } = store.step('일정 옮기기', () => {
-      const event = store.addEvent(whole);
-      if (skips.length) store.writeEvent({ ...event, skips });
-      return { undo: event.id };
-    });
+    // No step of the journal: taken back here alone, the event would be in both places or neither.
+    const event = store.addEvent(whole);
+    if (skips.length) store.writeEvent({ ...event, skips });
     google.deleteEvent({ id, scope: 'all', notify: false });
-    return { event: { id: `own:${undo}` } };
+    return { event: { id: `own:${event.id}` } };
   }
   const own = store.event(rest.split('@')[0]);
   if (!own) throw new Error('일정을 찾을 수 없어요.');
@@ -420,7 +418,9 @@ async function carryEvent(id, calendarId) {
     },
     { skips: own.skips },
   );
-  store.step('일정 옮기기', () => store.deleteEvent(own.id, { scope: 'all' }));
+  const rows = store.rowsOf({ events: [own.id] });
+  store.dropRows(rows);
+  store.journal.lose(rows);
   return made;
 }
 function broadcast() {
@@ -1528,6 +1528,7 @@ function setupIPC() {
             other.within(() => other.insertRows(rows));
           });
           store.dropRows(rows);
+          store.journal.lose(rows);
           spaces.noteSummary(entry);
           result = { name: entry.name };
           break;
