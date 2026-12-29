@@ -525,7 +525,17 @@ export default function DayView({
           : item.kind === 'loose' && item.parts.length > 1
             ? `${item.parts.length}번에 나눠`
             : '';
-    const open = itemMenu(item);
+    const open = itemMenu(item),
+      // A calendar's event has no task to go to: it opens beside itself.
+      show = (event: MouseEvent<HTMLElement>) =>
+        task
+          ? ctx.selectTask(task)
+          : item.event &&
+            ctx.cards.hold(
+              event.currentTarget.closest<HTMLElement>('.day-item')!,
+              day,
+              item.event.id,
+            );
     const project = ctx.project(task),
       startable = item.kind === 'plan' && task && !task.completed && current?.taskId !== task.id,
       picture = task ? projectPicture(project, task.title) : '';
@@ -543,6 +553,7 @@ export default function DayView({
         data-key={item.key}
         className={`day-item ${item.kind} pc${selected ? ' selected' : ''}${done ? ' done' : ''}${passed ? ' passed' : ''}${timed ? ' live' : ''}${aimed?.key === item.key ? ' lifted' : ''}${drawn ? ' drawn' : ''} lines-${place.lines}`}
         style={{ ...pc(project?.color), top: place.top, height: place.height }}
+        {...(item.event ? { 'data-card-at': '' } : {})}
       >
         <div
           className={`day-hold${movable ? ' movable' : ''}`}
@@ -552,7 +563,7 @@ export default function DayView({
             className={`day-cap cap${item.kind === 'event' ? ' event' : ''}${passed ? ' passed' : ''}`}
             tabIndex={-1}
             title={`${title}\n${times}${seconds >= 1 ? `\n${duration(seconds)} 집중${did && ` · ${did}`}` : ''}`}
-            onClick={() => task && ctx.selectTask(task)}
+            onClick={show}
             onContextMenu={open}
           >
             <Capsule
@@ -608,13 +619,8 @@ export default function DayView({
               {place.lines > 2 && where && <span className="s">{where}</span>}
             </>
           );
-          return task ? (
-            <button
-              className="day-open num"
-              title={title}
-              onClick={() => ctx.selectTask(task)}
-              onContextMenu={open}
-            >
+          return task || item.event ? (
+            <button className="day-open num" title={title} onClick={show} onContextMenu={open}>
               {words}
             </button>
           ) : (
@@ -853,15 +859,30 @@ export default function DayView({
             )}
         </div>
       </header>
-      <div className="day-week" role="group" aria-label="이번 주" ref={strip}>
+      <div
+        className="day-week"
+        role="group"
+        aria-label="이번 주"
+        ref={strip}
+        onPointerLeave={ctx.cards.leave}
+      >
         {days.map((d) => (
           <button
             key={d.key}
             className={`${d.key === day ? 'on' : ''}${d.key === today ? ' today' : ''}${d.total ? '' : ' off'}`}
             aria-pressed={d.key === day}
             aria-label={`${d.date.getMonth() + 1}월 ${d.date.getDate()}일 ${WEEKDAYS[d.date.getDay()]}요일, 집중 ${span(d.total)}`}
-            title={d.bars.map(([p, s]) => `${p.isInbox ? '미분류' : p.name} ${span(s)}`).join('\n')}
-            onClick={() => setDay(d.key)}
+            data-card-at="under"
+            // Another day of the week says what is on it before it is gone to.
+            onPointerEnter={(event) => {
+              if (event.pointerType !== 'mouse') return;
+              if (d.key === day) ctx.cards.leave();
+              else ctx.cards.look(event.currentTarget, d.key);
+            }}
+            onClick={() => {
+              ctx.cards.close();
+              setDay(d.key);
+            }}
           >
             <span className="num">
               {WEEKDAYS[d.date.getDay()]} <b>{d.date.getDate()}</b>
@@ -911,7 +932,13 @@ export default function DayView({
         <p className="all-day">
           <span>종일</span>
           {allDay.map((event) => (
-            <b key={event.id}>{event.title}</b>
+            <button
+              key={event.id}
+              data-card-at="under"
+              onClick={(press) => ctx.cards.hold(press.currentTarget, day, event.id)}
+            >
+              {event.title}
+            </button>
           ))}
         </p>
       )}

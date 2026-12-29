@@ -3568,6 +3568,15 @@ test('Google Calendar: first run offers it, events join the timeline, plans are 
     for (const hidden of ['취소된 약속', '거절한 회의', '숨은 휴일'])
       await expect(lane).not.toContainText(hidden);
     await expect(lane.locator('.day-item.event')).toHaveCount(2);
+    // Pressed, an event opens beside itself; so does what lasts the whole day.
+    const opened = win.getByRole('dialog', { name: /^\d+월 \d+일 .요일$/ });
+    await lane.locator('.day-item.event', { hasText: '화학 실험' }).locator('.day-open').click();
+    await expect(opened.getByLabel('일정 이름')).toHaveValue('화학 실험');
+    await win.keyboard.press('Escape');
+    await win.locator('.all-day').getByRole('button', { name: '기말 주간' }).click();
+    await expect(opened.getByLabel('하루 종일')).toBeChecked();
+    await win.keyboard.press('Escape');
+    await expect(opened).toHaveCount(0);
     const status = (window) => window.locator('.connection-status', { hasText: 'Google 캘린더' });
     await expect(status(win)).toContainText(/캘린더 연결됨 · 동기화 \d\d:\d\d/);
     // The sign-in is kept on disk, never in the clear inside the database.
@@ -4575,6 +4584,7 @@ test('looking at another task leaves the timer with its own, and only starting t
       calendar: async () => {
         await nav('달력').click();
         await win.locator('.month-item.due', { hasText: 'Looked at' }).click();
+        await win.locator('.day-card').getByRole('button', { name: '업무 열기' }).click();
         await nav('오늘').click();
       },
       all: async () => {

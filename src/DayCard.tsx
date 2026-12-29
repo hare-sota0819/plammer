@@ -87,14 +87,14 @@ const EDGE = 8,
   GAP = 9;
 type Side = 'right' | 'left' | 'below' | 'above';
 /** Beside what it is about, on whichever side there is room, and over or under it where there is none. */
-function beside(at: DOMRect, width: number, height: number) {
+function beside(at: DOMRect, width: number, height: number, under = false) {
   const top = 36,
     bar = document.querySelector('.timer-bar')?.getBoundingClientRect().top ?? innerHeight,
     foot = Math.max(top + 200, Math.min(innerHeight, bar) - EDGE);
   const side: Side =
-    at.right + GAP + width <= innerWidth - EDGE
+    !under && at.right + GAP + width <= innerWidth - EDGE
       ? 'right'
-      : at.left - GAP - width >= EDGE
+      : !under && at.left - GAP - width >= EDGE
         ? 'left'
         : at.bottom + GAP + height <= foot || at.top - GAP - height < top
           ? 'below'
@@ -174,7 +174,13 @@ export default function DayCard({
     const width = card.offsetWidth,
       room = innerHeight - 36 - EDGE - 40,
       height = Math.min(page.current.offsetHeight, room),
-      spot = beside(shown.at.getBoundingClientRect(), width, height);
+      // Of days in a row the next one stays in sight.
+      spot = beside(
+        shown.at.getBoundingClientRect(),
+        width,
+        height,
+        shown.at.dataset.cardAt === 'under',
+      );
     frame.current.style.height = `${height}px`;
     card.style.transform = `translate(${Math.round(spot.x)}px, ${Math.round(spot.y)}px)`;
     card.style.setProperty('--tip', `${Math.round(spot.tip)}px`);
