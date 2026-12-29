@@ -587,6 +587,7 @@ export default function WeekView({
                           height: tall - 2,
                           '--lane': lane,
                           '--lanes': lanes,
+                          '--rows': Math.floor((tall - 7) / 16),
                         } as CSSProperties
                       }
                       aria-label={`${item.label}, ${whenOf(item, key)}`}
@@ -608,7 +609,7 @@ export default function WeekView({
                       <b>{item.label}</b>
                       <span className="num">
                         {timeOf(item.at!)}
-                        {!short && lanes === 1 && `–${timeOf(item.to!)}`}
+                        {!short && lanes === 1 && <em>–{timeOf(item.to!)}</em>}
                       </span>
                       {tall > 74 && item.event?.place && <span>{item.event.place}</span>}
                       <i

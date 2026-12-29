@@ -241,6 +241,7 @@
   z-index: 1;
   left: calc(var(--gap) + var(--lane, 0) * var(--wide));
   width: calc(var(--wide) - 1px);
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -261,6 +262,7 @@
   overflow: hidden;
   font-weight: 600;
   overflow-wrap: anywhere;
+  word-break: keep-all;
 }
 .week-block > span {
   flex: none;
@@ -268,6 +270,23 @@
   color: color-mix(in srgb, currentColor 72%, transparent);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.week-block em {
+  font-style: normal;
+}
+/* Half a time says nothing: a narrow block has the start, a narrower one its name alone, in all its rows. */
+@container (max-width: 84px) {
+  .week-block > span > em {
+    display: none;
+  }
+}
+@container (max-width: 34px) {
+  .week-block:not(.short) > span {
+    display: none;
+  }
+  .week-block:not(.short) > b {
+    max-height: calc(var(--rows, 2) * 16px);
+  }
 }
 /* A plan is something to do: it is filled. */
 .week-block.plan {

@@ -3,6 +3,7 @@ import {
   ArrowUpRight,
   Bell,
   CalendarDays,
+  Clock,
   Copy,
   MapPin,
   Palette,
@@ -969,6 +970,7 @@ export default function ItemEditor({
                 <>
                   <DateRow
                     label="시작"
+                    icon={<Clock size={20} />}
                     title="시작하는 날"
                     required
                     value={form.day1}
@@ -976,6 +978,7 @@ export default function ItemEditor({
                   />
                   <DateRow
                     label="끝"
+                    icon={<></>}
                     title="끝나는 날"
                     required
                     min={form.day1}
@@ -987,6 +990,7 @@ export default function ItemEditor({
                 <>
                   <DateTimeRow
                     label="시작"
+                    icon={<Clock size={20} />}
                     title="시작하는 때"
                     required
                     value={`${form.day1}T${form.time1}`}
@@ -994,6 +998,7 @@ export default function ItemEditor({
                   />
                   <DateTimeRow
                     label="끝"
+                    icon={<></>}
                     title="끝나는 때"
                     required
                     value={`${form.day2}T${form.time2}`}
