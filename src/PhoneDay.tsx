@@ -501,16 +501,21 @@ function Words({
   waits: string;
   current: Ctx['current'];
 }) {
-  const over = overOf(item);
-  const times =
-    live && item.kind === 'loose'
+  const over = overOf(item),
+    // A plan that goes on past midnight is said with all of its time, not only this day's part.
+    { plan } = item,
+    whole = plan && plan.endAt - plan.startAt > item.end - item.start ? plan : null;
+  const times = whole
+    ? `${whole.startAt < item.start ? '전날 ' : ''}${timeOf(whole.startAt)} – ${whole.endAt > item.end ? '다음 날 ' : ''}${timeOf(whole.endAt)}`
+    : live && item.kind === 'loose'
       ? `${timeOf(item.from)}부터`
       : `${timeOf(item.kind === 'plan' ? item.start : item.from)} – ${timeOf(item.kind === 'plan' ? item.end : item.to)}`;
   return (
     <>
       <span className="w">
         {times}
-        {item.kind === 'plan' && ` · ${span((item.end - item.start) / 1000)}`}
+        {item.kind === 'plan' &&
+          ` · ${span((whole ? whole.endAt - whole.startAt : item.end - item.start) / 1000)}`}
         {item.kind === 'event' && item.event?.calendar && ` · ${item.event.calendar}`}
       </span>
       <b>{title}</b>
