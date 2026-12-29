@@ -45,6 +45,7 @@ const ownSetting = (key) =>
     'sampleNotesCleared:v1',
     'projectColours:v2',
     'googlePlanTimes',
+    'googleOwed',
   ].includes(key) || key.startsWith('due:');
 const NOTHING = {
   projects: 0,

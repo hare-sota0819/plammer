@@ -5,8 +5,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { GoogleCalendar, eventOf, calendarOf, SCOPES } = require('../electron/google.cjs');
 const { Store } = require('../electron/store.cjs');
+const { startFakeGoogle } = require('./fake-google.cjs');
 
-const calendar = { id: 'me@example.com', title: '내 캘린더' };
+const calendar = { id: 'me@example.com', title: '내 캘린더', writable: true };
 
 test('Google events become timeline blocks; cancelled and declined ones are left out', () => {
   const timed = eventOf(
@@ -26,6 +27,13 @@ test('Google events become timeline blocks; cancelled and declined ones are left
     allDay: false,
     calendar: '내 캘린더',
     planId: '',
+    place: '',
+    notes: '',
+    guests: [],
+    repeats: false,
+    by: '',
+    held: '',
+    tag: '',
   });
   // All-day events run from local midnight to local midnight.
   const allDay = eventOf(
@@ -136,4 +144,414 @@ test('a plan follows its event when that is moved in Google, and only then', asy
   store.deletePlan(plan.id);
   google.followPlans([event(at, at + hour)]);
   assert.deepEqual(store.getSetting('googlePlanTimes'), {});
+});
+
+// ---- Changing what is in Google Calendar ----
+const ME = 'me@example.com',
+  CLUB = 'club@group.calendar.google.com',
+  HOLIDAYS = 'holidays@group.v.calendar.google.com';
+const HOUR = 3600000,
+  noon = new Date();
+noon.setDate(noon.getDate() + 3);
+noon.setHours(12, 0, 0, 0);
+const NOON = noon.getTime(),
+  iso = (time) => ({ dateTime: new Date(time).toISOString() }),
+  dayOf = (offset) => {
+    const date = new Date(noon);
+    date.setDate(date.getDate() + offset);
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  };
+const self = { email: ME, self: true },
+  guest = { email: 'kim@example.com', displayName: '김밤식', responseStatus: 'accepted' };
+
+/** The app's side of Google Calendar, signed in to a stand-in for Google's. */
+async function connected(t, events) {
+  const fake = await startFakeGoogle({
+    calendars: [
+      { id: ME, summary: ME, primary: true, accessRole: 'owner', selected: true },
+      { id: CLUB, summary: '야구 동아리', accessRole: 'writer', selected: true },
+      { id: HOLIDAYS, summary: '휴일', accessRole: 'reader', selected: true },
+    ],
+    events,
+  });
+  const store = new Store(':memory:'),
+    userData = fs.mkdtempSync(path.join(os.tmpdir(), 'archive-google-'));
+  Object.assign(process.env, fake.env);
+  fake.state.refresh.add('r-test');
+  fs.writeFileSync(
+    path.join(userData, 'google-token.bin'),
+    JSON.stringify({ refreshToken: 'r-test', account: ME }),
+  );
+  store.setSetting('preferences', { googleEnabled: true });
+  const google = new GoogleCalendar(store, { userData, appPath: userData, testing: true });
+  t.after(async () => {
+    for (const name of Object.keys(fake.env)) delete process.env[name];
+    store.close();
+    fs.rmSync(userData, { recursive: true, force: true });
+    await fake.close();
+  });
+  await google.sync({ force: true });
+  const find = (id, where = ME) =>
+    google.state.events.find((event) => event.id === `google:${where}:${id}`);
+  return { fake, store, google, find };
+}
+
+test('an event made in Google is changed in place: only what is new is sent, and it can be put back', async (t) => {
+  const { fake, google, find } = await connected(t, {
+    [ME]: [
+      {
+        id: 'dentist',
+        summary: '치과',
+        location: '3층',
+        description: '<b>신분증</b><br>챙기기 &amp; 일찍 가기',
+        organizer: self,
+        creator: self,
+        start: iso(NOON),
+        end: iso(NOON + HOUR),
+      },
+    ],
+  });
+  const seen = find('dentist');
+  assert.equal(seen.notes, '신분증\n챙기기 & 일찍 가기');
+  assert.equal(seen.held, '');
+  const { event, before } = await google.editEvent({
+    id: seen.id,
+    was: seen,
+    title: ' 치과 검진 ',
+    allDay: false,
+    start: NOON + 2 * HOUR,
+    end: NOON + 3 * HOUR,
+  });
+  assert.deepEqual(
+    [event.title, event.start, event.end],
+    ['치과 검진', NOON + 2 * HOUR, NOON + 3 * HOUR],
+  );
+  // Shown at once, without reading everything again.
+  assert.equal(find('dentist').title, '치과 검진');
+  const there = fake.state.events[ME][0];
+  assert.equal(there.location, '3층');
+  assert.equal(there.id, 'dentist');
+  assert.deepEqual(Object.keys(fake.state.changed[0].body).sort(), ['end', 'start', 'summary']);
+  // Back to how it was, name only: its times are not sent along.
+  await google.editEvent({ id: seen.id, was: event, title: '치과' });
+  assert.deepEqual(fake.state.changed[1].body, { summary: '치과' });
+  assert.equal(before.title, '치과');
+  // Nothing was made or taken away on the way.
+  assert.deepEqual([fake.state.created, fake.state.deleted], [[], []]);
+});
+
+test('a change that makes no sense is refused before Google hears of it', async (t) => {
+  const { fake, google, find } = await connected(t, {
+    [ME]: [{ id: 'a', summary: 'A', organizer: self, start: iso(NOON), end: iso(NOON + HOUR) }],
+  });
+  const was = find('a'),
+    change = (more) => google.editEvent({ id: was.id, was, ...more });
+  await assert.rejects(change({ title: '  ' }), /이름/);
+  await assert.rejects(change({ start: NOON, end: NOON }), /끝나는 때/);
+  await assert.rejects(change({ start: NOON, end: 'soon' }), /시각/);
+  await assert.rejects(change({ allDay: true, start: dayOf(1), end: dayOf(0) }), /끝나는 때/);
+  await assert.rejects(google.editEvent({ id: 'google:x:y', title: 'B' }), /찾을 수 없어요/);
+  assert.equal(fake.state.changed.length, 0);
+});
+
+test('whole days: the last day is the one named, and an event goes from hours to days and back', async (t) => {
+  const { fake, google, find } = await connected(t, {
+    [ME]: [
+      {
+        id: 'trip',
+        summary: '여행',
+        organizer: self,
+        start: { date: dayOf(0) },
+        end: { date: dayOf(2) },
+      },
+    ],
+  });
+  let was = find('trip');
+  let { event } = await google.editEvent({
+    id: was.id,
+    was,
+    allDay: true,
+    start: dayOf(1),
+    end: dayOf(1),
+  });
+  assert.deepEqual(
+    [fake.state.events[ME][0].start, fake.state.events[ME][0].end],
+    [{ date: dayOf(1) }, { date: dayOf(2) }],
+  );
+  ({ event } = await google.editEvent({
+    id: was.id,
+    was: event,
+    allDay: false,
+    start: NOON,
+    end: NOON + HOUR,
+  }));
+  assert.equal(event.allDay, false);
+  assert.deepEqual(fake.state.events[ME][0].start, iso(NOON));
+  ({ event } = await google.editEvent({
+    id: was.id,
+    was: event,
+    allDay: true,
+    start: dayOf(0),
+    end: dayOf(0),
+  }));
+  assert.deepEqual(fake.state.events[ME][0].start, { date: dayOf(0) });
+});
+
+test('a repeating event: one day or every day is asked, and every day takes a name only', async (t) => {
+  const days = [0, 7, 14].map((offset) => ({
+    id: `class_${offset}`,
+    recurringEventId: 'class',
+    summary: '스터디',
+    organizer: self,
+    start: { ...iso(NOON + offset * 24 * HOUR), timeZone: 'Asia/Seoul' },
+    end: { ...iso(NOON + offset * 24 * HOUR + HOUR), timeZone: 'Asia/Seoul' },
+  }));
+  const { fake, google, find } = await connected(t, {
+    [ME]: [
+      {
+        id: 'class',
+        summary: '스터디',
+        organizer: self,
+        recurrence: ['RRULE:FREQ=WEEKLY'],
+        start: days[0].start,
+        end: days[0].end,
+      },
+      ...days,
+    ],
+  });
+  const was = find('class_7'),
+    later = { start: was.start + HOUR, end: was.end + HOUR };
+  assert.equal(was.repeats, true);
+  assert.deepEqual(await google.editEvent({ id: was.id, was, ...later }), { ask: 'repeat' });
+  assert.equal(fake.state.changed.length, 0);
+  await assert.rejects(
+    google.editEvent({ id: was.id, was, ...later, scope: 'all' }),
+    /Google 캘린더에서 바꿀 수 있어요/,
+  );
+  await google.editEvent({ id: was.id, was, ...later, scope: 'one' });
+  assert.deepEqual(
+    fake.state.changed.map((one) => one.id),
+    ['class_7'],
+  );
+  assert.equal(fake.state.changed[0].body.start.timeZone, 'Asia/Seoul');
+  // The others stay where they are.
+  assert.equal(
+    find('class_14').start,
+    days[2].start.dateTime && Date.parse(days[2].start.dateTime),
+  );
+  await google.editEvent({ id: was.id, was: find('class_7'), title: '회로 스터디', scope: 'all' });
+  assert.deepEqual(fake.state.changed[1], {
+    calendarId: ME,
+    id: 'class',
+    body: { summary: '회로 스터디' },
+    notify: 'none',
+  });
+  await google.sync({ force: true });
+  assert.deepEqual(
+    google.state.events.map((event) => event.title),
+    ['회로 스터디', '회로 스터디', '회로 스터디'],
+  );
+});
+
+test('guests are only written to when that was chosen, and never without being asked about', async (t) => {
+  const { fake, google, find } = await connected(t, {
+    [ME]: [
+      {
+        id: 'meet',
+        summary: '미팅',
+        organizer: self,
+        attendees: [self, guest, { email: 'room@example.com', resource: true }],
+        start: iso(NOON),
+        end: iso(NOON + HOUR),
+      },
+    ],
+  });
+  let was = find('meet');
+  assert.deepEqual(was.guests, [{ name: '김밤식', answer: 'accepted' }]);
+  assert.deepEqual(await google.editEvent({ id: was.id, was, title: '납품 미팅' }), {
+    ask: 'guests',
+  });
+  assert.equal(fake.state.changed.length, 0);
+  await google.editEvent({ id: was.id, was, title: '납품 미팅', notify: false });
+  assert.deepEqual(fake.state.mails, []);
+  was = find('meet');
+  await google.editEvent({ id: was.id, was, title: '견적 미팅', notify: true });
+  assert.deepEqual(fake.state.mails, [{ id: 'meet', notify: 'all' }]);
+  // The guests themselves are left as they were.
+  assert.equal(fake.state.events[ME][0].attendees.length, 3);
+});
+
+test('what is not the user’s to change says why and is not sent', async (t) => {
+  const times = { start: iso(NOON), end: iso(NOON + HOUR) },
+    club = { email: CLUB, self: true };
+  const { fake, google, find } = await connected(t, {
+    [ME]: [
+      {
+        id: 'invited',
+        summary: '면담',
+        organizer: { email: 'prof@example.com', displayName: '박교수' },
+        attendees: [self, guest],
+        ...times,
+      },
+      { id: 'birthday', summary: '생일', eventType: 'birthday', organizer: self, ...times },
+    ],
+    [CLUB]: [
+      {
+        id: 'game',
+        summary: '경기',
+        organizer: club,
+        creator: { email: 'captain@example.com' },
+        ...times,
+      },
+    ],
+    [HOLIDAYS]: [{ id: 'ny', summary: '새해', start: { date: dayOf(0) }, end: { date: dayOf(1) } }],
+  });
+  assert.deepEqual(
+    [find('invited'), find('birthday'), find('ny', HOLIDAYS), find('game', CLUB)].map((event) => [
+      event.held,
+      event.by,
+    ]),
+    [
+      ['invited', '박교수'],
+      ['kind', ''],
+      ['calendar', ''],
+      // Somebody else's, on a calendar the user writes in too: it can be changed.
+      ['', 'captain@example.com'],
+    ],
+  );
+  for (const was of [find('invited'), find('birthday'), find('ny', HOLIDAYS)])
+    await assert.rejects(google.editEvent({ id: was.id, was, title: 'X' }), /보기만/);
+  assert.equal(fake.state.changed.length, 0);
+  await google.editEvent({
+    id: find('game', CLUB).id,
+    was: find('game', CLUB),
+    title: '친선 경기',
+  });
+  assert.equal(fake.state.events[CLUB][0].summary, '친선 경기');
+  assert.equal(google.pageOf('google:x:y'), 'https://calendar.google.com/');
+});
+
+test('changed in Google at the same time: nothing is written over, unless that is then chosen', async (t) => {
+  const { fake, google, find } = await connected(t, {
+    [ME]: [{ id: 'a', summary: 'A', organizer: self, start: iso(NOON), end: iso(NOON + HOUR) }],
+  });
+  const was = find('a');
+  fake.change(ME, 'a', { start: iso(NOON + 3 * HOUR), end: iso(NOON + 4 * HOUR) });
+  const met = await google.editEvent({ id: was.id, was, title: 'B' });
+  assert.equal(met.changed.start, NOON + 3 * HOUR);
+  assert.equal(fake.state.events[ME][0].summary, 'A');
+  assert.equal(find('a').start, NOON + 3 * HOUR);
+  // Told what it is now, the user wants their own all the same.
+  const { event } = await google.editEvent({
+    id: was.id,
+    was,
+    title: 'B',
+    start: NOON,
+    end: NOON + HOUR,
+    over: true,
+  });
+  assert.deepEqual([event.title, event.start], ['B', NOON]);
+  // Something else about it changed, which the user need not be asked about.
+  const again = find('a');
+  fake.change(ME, 'a', { colorId: '5' });
+  assert.equal((await google.editEvent({ id: was.id, was: again, title: 'C' })).event.title, 'C');
+  assert.equal(fake.state.events[ME][0].colorId, '5');
+  // Deleted there meanwhile.
+  const last = find('a');
+  fake.change(ME, 'a', { status: 'cancelled' });
+  assert.deepEqual(await google.editEvent({ id: was.id, was: last, title: 'D' }), { gone: true });
+  assert.equal(find('a'), undefined);
+});
+
+test('out of reach: an event of Google’s is not changed here either, a plan is and Google hears of it later', async (t) => {
+  const { fake, store, google, find } = await connected(t, {
+    [ME]: [{ id: 'a', summary: 'A', organizer: self, start: iso(NOON), end: iso(NOON + HOUR) }],
+  });
+  const project = store.addProject({ name: 'Test' }),
+    task = store.addTask({ projectId: project.id, title: '밤식빵 굽기' }),
+    plan = (at) => store.addPlan({ taskId: task.id, startAt: at, endAt: at + HOUR });
+  const first = plan(NOON + 5 * HOUR),
+    second = plan(NOON + 7 * HOUR);
+  assert.deepEqual(await google.carryPlan(first.id), {});
+  assert.deepEqual(await google.carryPlan(second.id), {});
+  const copy = (id) =>
+    fake.state.events[ME].find((event) => event.id === store.plan(id)?.googleEventId);
+  assert.equal(copy(first.id).summary, '밤식빵 굽기');
+  // Moved: the same event, not another one in its place.
+  store.movePlan(first.id, { startAt: NOON + 6 * HOUR, endAt: NOON + 7 * HOUR });
+  await google.carryPlan(first.id);
+  assert.equal(Date.parse(copy(first.id).start.dateTime), NOON + 6 * HOUR);
+  assert.deepEqual([fake.state.created.length, fake.state.deleted.length], [2, 0]);
+
+  fake.state.down = true;
+  const was = find('a');
+  await assert.rejects(google.editEvent({ id: was.id, was, title: 'B' }), /인터넷 연결/);
+  assert.equal(find('a').title, 'A');
+  store.movePlan(first.id, { startAt: NOON + 8 * HOUR, endAt: NOON + 9 * HOUR });
+  assert.deepEqual(await google.carryPlan(first.id), { googleLater: true });
+  store.updateTask(task.id, { title: '밤식빵 반죽' });
+  assert.deepEqual(await google.renamePlans(task.id), {});
+  const third = plan(NOON + 10 * HOUR);
+  assert.deepEqual(await google.carryPlan(third.id), { googleLater: true });
+  const gone = store.plan(second.id);
+  store.deletePlan(second.id);
+  assert.deepEqual(await google.forgetPlan(gone), { googleLater: true });
+
+  fake.state.down = false;
+  await google.sync({ force: true });
+  assert.deepEqual(
+    [copy(first.id), copy(third.id)].map((event) => [
+      event.summary,
+      Date.parse(event.start.dateTime),
+    ]),
+    [
+      ['밤식빵 반죽', NOON + 8 * HOUR],
+      ['밤식빵 반죽', NOON + 10 * HOUR],
+    ],
+  );
+  assert.equal(fake.state.deleted.length, 1);
+  assert.deepEqual(google.owed(), { plans: {}, gone: [] });
+  // Moved here while out of reach, and in Google after that: the later one holds.
+  fake.state.down = true;
+  store.movePlan(first.id, { startAt: NOON, endAt: NOON + HOUR });
+  await google.carryPlan(first.id);
+  fake.state.down = false;
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  fake.change(ME, copy(first.id).id, {
+    start: iso(NOON + 12 * HOUR),
+    end: iso(NOON + 13 * HOUR),
+  });
+  await google.sync({ force: true });
+  assert.equal(store.plan(first.id).startAt, NOON + 12 * HOUR);
+});
+
+test('a plan is copied once however often it is asked for, and made again after it was deleted there', async (t) => {
+  const { fake, store, google } = await connected(t, { [ME]: [] });
+  const project = store.addProject({ name: 'Test' }),
+    task = store.addTask({ projectId: project.id, title: 'Task' }),
+    plan = store.addPlan({ taskId: task.id, startAt: NOON, endAt: NOON + HOUR });
+  // The first answer never arrived, so the plan does not know of its copy.
+  await google.addPlan(plan, task);
+  await google.carryPlan(plan.id);
+  assert.equal(fake.state.events[ME].length, 1);
+  fake.change(ME, store.plan(plan.id).googleEventId, { status: 'cancelled' });
+  store.movePlan(plan.id, { startAt: NOON + HOUR, endAt: NOON + 2 * HOUR });
+  await google.carryPlan(plan.id);
+  const live = fake.state.events[ME].filter((event) => event.status !== 'cancelled');
+  assert.equal(live.length, 1);
+  assert.equal(live[0].id, store.plan(plan.id).googleEventId);
+  assert.equal(Date.parse(live[0].start.dateTime), NOON + HOUR);
+});
+
+test('turning to a month further off reads it too', async (t) => {
+  const { google } = await connected(t, { [ME]: [] });
+  const { start, end } = google.state.range;
+  await google.look({ start: end - 10 * 24 * HOUR, end });
+  assert.ok(Math.abs(google.state.range.end - end) < HOUR);
+  await google.look({ start: end, end: end + 31 * 24 * HOUR });
+  assert.ok(google.state.range.end >= end + 31 * 24 * HOUR);
+  assert.ok(Math.abs(google.state.range.start - start) < HOUR);
+  // Not for ever: a year and a little is as far as it goes.
+  await google.look({ start: end, end: end + 9999 * 24 * HOUR });
+  assert.ok(google.state.range.end < Date.now() + 401 * 24 * HOUR);
 });
