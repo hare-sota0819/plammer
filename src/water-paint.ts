@@ -247,7 +247,10 @@ function plain(ink: CanvasRenderingContext2D, s: Scene) {
     ink.fillStyle = colour;
     ink.fill();
   };
-  if (s.at < H - 0.5) fill(ROWS - 1, s.tilt, css(s.tones.top));
+  // As in the shader: dark glass is behind it in a timer, and light on the page.
+  const { body, light, top } = s.tones,
+    rear = s.glass ? top : (body.map((of, i) => of + (light[i] - of) * 0.3) as Lab);
+  if (s.at < H - 0.5) fill(ROWS - 1, s.tilt, css(rear));
   const into = ink.createLinearGradient(0, s.at, 0, 0);
   into.addColorStop(0, css(s.tones.light));
   into.addColorStop(0.35, css(s.tones.body));
