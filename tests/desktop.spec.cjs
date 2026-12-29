@@ -3907,6 +3907,10 @@ test('a day of the month says what it holds when the mouse rests on it, and a pr
     expect((await snapshot()).tasks.find((task) => task.title === '보고서').dueDate).toBe(key(20));
     await cell(12).click({ position: { x: 60, y: 14 } });
     await card.locator('.card-row', { hasText: '09:00' }).click();
+    // The card grows and slides for what was opened in it; the bar is taken once that is over.
+    await expect
+      .poll(() => card.evaluate((el) => el.getAnimations({ subtree: true }).length))
+      .toBe(0);
     const bar = card.locator('.strip-mine'),
       box = await bar.boundingBox();
     await win.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
