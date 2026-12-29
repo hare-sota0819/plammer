@@ -41,6 +41,18 @@
 .task-card.picked:hover {
   background: color-mix(in srgb, var(--point) 26%, transparent);
 }
+@media (prefers-color-scheme: dark) {
+  .task-card.picked,
+  .task-card.picked:hover {
+    background: color-mix(in srgb, var(--point) 13%, transparent);
+  }
+}
+.phone .choosing .task-card {
+  margin: 0 -10px;
+  padding-right: 10px;
+  padding-left: 10px;
+  border-radius: 12px;
+}
 .task-board.choosing {
   padding-bottom: 72px;
   user-select: none;

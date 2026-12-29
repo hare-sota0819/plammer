@@ -69,10 +69,9 @@ export default function Fill({
       made.stop();
     };
   }, [dir, glass, turn]);
-  useLayoutEffect(
-    () => water.current?.set(level, running, counting),
-    [level, running, counting, dir, glass, turn],
-  );
+  useLayoutEffect(() => {
+    water.current?.set(level, running, counting);
+  }, [level, running, counting, dir, glass, turn]);
   const seen = useRef(knock);
   useEffect(() => {
     // Over a timer it is only a minute that went by: a low wave, from one wall to the other.

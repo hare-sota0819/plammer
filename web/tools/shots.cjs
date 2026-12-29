@@ -208,6 +208,14 @@ const S = {
   settings: { go: (p) => more(p, '설정') },
   guide: { go: (p) => more(p, '사용 안내') },
   add: { go: (p) => add(p) },
+  'event-new': { go: (p) => add(p, '새 일정') },
+  'three-days': {
+    go: async (p) => {
+      await tab(p, '달력');
+      await p.getByRole('button', { name: '3일', exact: true }).click();
+    },
+  },
+  finder: { go: (p) => more(p, '찾기') },
   'task-new': { go: (p) => add(p, '새 업무') },
   'plan-new': { go: (p) => add(p, '시간 계획 추가') },
   'record-new': { go: (p) => add(p, '집중 기록 추가') },
@@ -233,7 +241,7 @@ const S = {
   'pick-datetime': {
     go: async (p) => {
       await add(p, '집중 기록 추가');
-      await p.getByRole('button', { name: '시작 일시' }).click();
+      await p.getByRole('button', { name: /^시작/ }).click();
     },
   },
   'task-menu': {

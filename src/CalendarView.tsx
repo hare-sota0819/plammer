@@ -166,7 +166,9 @@ export default function CalendarView({
     small = square.width < SMALL,
     shape = `${small ? ' small' : ''}${square.width < TIGHT ? ' tight' : ''}${square.width >= TIMED ? ' timed' : ''}`;
   // A card belongs to the month it was opened over.
-  useEffect(() => cards.close(), [month, weekFrom, byWeek]);
+  useEffect(() => {
+    cards.close();
+  }, [month, weekFrom, byWeek]);
   // What went to another month is shown there.
   useEffect(() => {
     if (!flash || days.includes(flash.day)) return;

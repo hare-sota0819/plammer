@@ -92,7 +92,8 @@ async function check(page, url) {
   }
 
   // After its last plan the day goes on to midnight, and takes another one there.
-  const midnight = new Date().setHours(0, 0, 0, 0),
+  // The page's own midnight: its clock may stand in another zone than this one's.
+  const midnight = await page.evaluate(() => new Date().setHours(0, 0, 0, 0)),
     [task] = (await command(page, 'snapshot')).tasks;
   assert.ok(task, 'what was added is gone after a reload');
   await command(page, 'plan:add', {
@@ -137,6 +138,82 @@ async function check(page, url) {
   await page.locator('.month-day.today .month-item', { hasText: '반죽' }).waitFor();
   const renamed = (await command(page, 'snapshot')).tasks.find((one) => one.id === task.id);
   assert.equal(renamed.title, '반죽 치대기');
+
+  // An event of one's own, every week, with no account anywhere.
+  const tab = (name) =>
+    page
+      .getByRole('navigation', { name: '화면 전환' })
+      .getByRole('button', { name, exact: true })
+      .click();
+  const state = () => command(page, 'snapshot');
+  await go('추가');
+  await page.getByRole('menuitem', { name: '새 일정' }).click();
+  await settled(page, '.event-modal');
+  await page.getByLabel('일정 이름').fill('화학 수업');
+  await wide('a new event');
+  await go('저장');
+  await page.locator('.event-modal').waitFor({ state: 'detached' });
+  await page.locator('.month-day.today .month-item', { hasText: '화학 수업' }).waitFor();
+  assert.deepEqual(
+    (await state()).events.map((event) => event.title),
+    ['화학 수업'],
+  );
+  // Three days by the hour have room beside each other; the month comes back as it was.
+  await go('3일');
+  await page.locator('.week-block', { hasText: '화학 수업' }).waitFor();
+  assert.equal(await page.locator('.week-day').count(), 3);
+  await wide('three days');
+  await go('월');
+
+  // What is found is found from one place, and what is deleted waits to be had back.
+  const other = (await state()).tasks.find((one) => one.id !== task.id);
+  await tab('더보기');
+  await page.getByRole('button', { name: '찾기' }).click();
+  await page.getByRole('combobox', { name: '무엇이든 찾기' }).fill(other.title);
+  await page.getByRole('option', { name: other.title }).first().waitFor();
+  await wide('the finder');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(400);
+  await command(page, 'task:delete', { id: other.id });
+  assert.ok(!(await state()).tasks.some((one) => one.id === other.id));
+  await page.getByRole('button', { name: '아카이브' }).click();
+  await page.locator('.trash li', { hasText: other.title }).waitFor();
+  await wide('the archive');
+  await page
+    .locator('.trash li', { hasText: other.title })
+    .getByRole('button', { name: '되살리기' })
+    .click();
+  await page.locator('.trash li', { hasText: other.title }).waitFor({ state: 'detached' });
+  assert.ok((await state()).tasks.some((one) => one.id === other.id));
+
+  // A list to choose from is looked at and closed again, and everything is still there.
+  await go('추가');
+  await page.getByRole('menuitem', { name: '새 업무' }).click();
+  await settled(page, '.modal');
+  await page
+    .getByRole('button', { name: /^프로젝트/ })
+    .last()
+    .click();
+  await settled(page, '.pick-sheet');
+  await wide('a list to choose from');
+  await page.keyboard.press('Escape');
+  await page.locator('.pick-sheet').waitFor({ state: 'detached' });
+  await go('취소');
+  await page.locator('.modal').waitFor({ state: 'detached' });
+  await page.getByRole('navigation', { name: '화면 전환' }).waitFor();
+
+  // Another workspace starts empty, and the first is as it was left.
+  const before = await state();
+  await command(page, 'space:add', { name: '겨울방학' });
+  await page.waitForTimeout(500);
+  assert.deepEqual((await state()).tasks, []);
+  await command(page, 'space:open', { id: before.spaces.current });
+  await page.waitForTimeout(500);
+  const back = await state();
+  assert.deepEqual(
+    [back.tasks.length, back.events.length, back.spaces.list.length],
+    [before.tasks.length, before.events.length, 2],
+  );
 }
 
 module.exports = { check };

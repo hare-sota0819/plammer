@@ -278,6 +278,8 @@
   outline: none;
 }
 .phone .item-colours {
+  height: auto;
+  min-height: 28px;
   gap: 9px;
   margin-left: auto;
 }
@@ -318,6 +320,9 @@
   font-size: 17px;
 }
 
+.phone .modal .item-open .field > .row-text {
+  padding-left: 0;
+}
 /* A day with its time beside it. */
 .day-and-time {
   display: grid;

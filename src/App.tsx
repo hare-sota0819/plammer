@@ -2600,7 +2600,7 @@ function SettingsDialog({
               <small>
                 {isWeb
                   ? '프로젝트와 집중 기록은 이 브라우저 안에만 저장돼요.'
-                  : '프로젝트와 집중 기록은 로컬 SQLite에 저장돼요.'}
+                  : `프로젝트와 집중 기록은 이 ${deviceName} 안에만 저장돼요.`}
               </small>
             </span>
             {!isWeb && (

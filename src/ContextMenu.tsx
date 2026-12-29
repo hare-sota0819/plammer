@@ -24,6 +24,7 @@ import {
   Download,
   FolderPlus,
   LayoutTemplate,
+  Flag,
   Hourglass,
   ListMinus,
   ListPlus,
@@ -45,6 +46,7 @@ import { useDimmed, usePhone, usePullDown, useSlideOut } from './phone';
 const ICONS: [RegExp, ReactNode][] = [
   [/삭제|지우기|비우기/, <Trash2 />],
   [/^길이/, <Hourglass />],
+  [/^중요도/, <Flag />],
   [/복제/, <Copy />],
   [/프로젝트로/, <FolderInput />],
   [/새 목표/, <Target />],

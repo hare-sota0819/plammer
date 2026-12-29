@@ -21,6 +21,11 @@ async function main() {
   page.on('pageerror', (error) => errors.push(error.message));
   try {
     await check(page, `http://127.0.0.1:${server.address().port}${FOLDER}`);
+    // Larger writing: the page is laid out as on a narrower screen and fills this one.
+    const wide = await page.evaluate(() => innerWidth);
+    await page.evaluate(() => window.focusdesk.command('settings:update', { textSize: 125 }));
+    await page.waitForFunction((was) => innerWidth < was * 0.85, wide);
+    await page.screenshot({ path: path.join(out, 'large.png') });
     if (errors.length) throw new Error(`errors on the page: ${errors.join(' / ')}`);
     console.log('ok   phone screens in WebKit');
   } finally {

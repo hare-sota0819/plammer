@@ -61,8 +61,8 @@
 .week-head > .today b,
 .week-head > .today:hover b {
   padding: 0;
-  background: var(--text);
-  color: var(--main);
+  background: var(--point);
+  color: var(--point-ink);
 }
 .week-head small {
   margin-left: auto;

@@ -761,7 +761,10 @@ function List({
 }) {
   const groups = [...new Set(options.map((option) => option.group || ''))];
   const on = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => on.current?.scrollIntoView({ block: 'center' }), []);
+  // Newer browsers give a promise back for it, which is no way to undo an effect.
+  useLayoutEffect(() => {
+    void on.current?.scrollIntoView({ block: 'center' });
+  }, []);
   return (
     <div className="pick-list">
       {groups.map((group) => (

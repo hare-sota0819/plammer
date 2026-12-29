@@ -529,3 +529,47 @@ test('the ZIP writer makes files the reader and its own entries agree on', async
   assert.ok(fs.readFileSync(path.join(dir, 'out', 'big.bin')).equals(big));
   assert.equal(fs.statSync(path.join(dir, 'out', 'empty')).size, 0);
 });
+
+test('a whole project goes to another space with its tasks, plans and records, and cannot be sent nowhere', () => {
+  const { dir, project, task } = install(),
+    spaces = new Spaces(dir),
+    { store } = spaces;
+  try {
+    const hour = 3600000;
+    store.addPlan({ taskId: task.id, startAt: 10 * hour, endAt: 11 * hour });
+    const stays = store.addProject({ name: '밤식빵 가게' });
+    store.addTask({ projectId: stays.id, title: '원가표' });
+    const { id } = spaces.add('겨울방학');
+    let stopped = 0;
+    assert.throws(() => spaces.send(project.id, spaces.index.current), /옮길 워크스페이스/);
+    assert.throws(() => spaces.send('nothing', id), /옮길 워크스페이스/);
+    assert.equal(spaces.send(project.id, id, () => stopped++).name, '겨울방학');
+    assert.equal(stopped, 1);
+    // Gone from here, and what is not its own stays.
+    assert.deepEqual(
+      [store.projects().map((p) => p.name), store.tasks().map((t) => t.title)],
+      [['밤식빵 가게'], ['원가표']],
+    );
+    assert.deepEqual([store.plans(), store.sessions()], [[], []]);
+    // There, whole and as it was.
+    spaces.open(id);
+    assert.deepEqual(
+      store.projects().map((p) => [p.id, p.name]),
+      [[project.id, '공학수학']],
+    );
+    assert.deepEqual(
+      store.tasks().map((t) => [t.id, t.title]),
+      [[task.id, '오답 정리']],
+    );
+    assert.deepEqual(
+      store.plans().map((p) => [p.startAt, p.endAt]),
+      [[10 * hour, 11 * hour]],
+    );
+    assert.deepEqual(
+      store.sessions().map((s) => s.id),
+      ['first'],
+    );
+  } finally {
+    store.close();
+  }
+});

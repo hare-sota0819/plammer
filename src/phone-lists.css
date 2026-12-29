@@ -406,6 +406,13 @@ b.more-tile {
 .phone .project-group + .project-group {
   border-top: 1px solid color-mix(in srgb, var(--text) 9%, transparent);
 }
+/* The first that is shown: those before it are along the bottom. */
+.phone .main-nav button[data-nav='calendar'] + button {
+  border-top: 0;
+}
+.phone .sidebar .main-nav button {
+  gap: 14px;
+}
 .phone .main-nav button > span {
   margin-left: auto;
   font-size: 16px;
@@ -1158,4 +1165,89 @@ b.more-tile {
 .phone .task-filters .completed-visibility {
   margin-right: auto;
   white-space: nowrap;
+}
+
+/* ---- A small phone, or larger writing on any ---- */
+.phone .day-meter p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.phone .project-tree,
+.phone .insights :is(.task-panel, .queue, .unscheduled) {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.phone .insights .queue-heading > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.phone .insights .queue-heading .text-button {
+  flex: none;
+}
+@media (max-width: 350px) {
+  .phone .day-meter p {
+    font-size: 12px;
+    letter-spacing: -0.02em;
+  }
+  .phone .month-title {
+    font-size: 19px;
+  }
+  .phone .task-filters {
+    gap: 6px;
+  }
+  .phone .task-filters .completed-visibility {
+    gap: 6px;
+    font-size: 14px;
+  }
+  .phone .pick-bar {
+    padding-left: 10px;
+  }
+  .phone .pick-bar b {
+    margin-right: 2px;
+  }
+  .phone .pick-bar button:not(.close) {
+    padding: 0 7px;
+  }
+  .phone .pick-bar .close {
+    width: 26px;
+    margin-left: 0;
+  }
+  .phone .month-view .day-move {
+    margin-left: auto;
+  }
+  .phone .calendar-look.segmented {
+    margin-left: 6px;
+  }
+  .phone .calendar-look.segmented > button {
+    padding: 0 9px;
+  }
+  /* The mark on the bar says it too. */
+  .phone .insights .goal-bar em {
+    display: none;
+  }
+  .phone .insights .queue-heading > span {
+    display: none;
+  }
+  .phone .insights .queue-heading .text-button {
+    margin-left: auto;
+  }
+  .phone .item-colours {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 12px 0;
+  }
+  .phone .week {
+    --gutter: 38px;
+  }
+}
+.phone .modal .setting-row > span:first-child {
+  min-width: 0;
+}
+.phone .modal .setting-row > span:only-child,
+.phone .modal .setting-row > span:only-child small {
+  flex: 1 1 0;
+  white-space: normal;
 }
