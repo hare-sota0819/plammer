@@ -6,6 +6,13 @@ const assert = require('node:assert/strict');
 const command = (page, name, payload) =>
   page.evaluate(([n, p]) => window.focusdesk.command(n, p), [name, payload]);
 
+/** It slides in, for as long as the machine takes to draw that; then it stands. */
+const settled = (page, selector) =>
+  page.waitForFunction((sheet) => {
+    const box = [...document.querySelectorAll(sheet)].find((el) => el.getClientRects().length);
+    return !!box && box.getAnimations().every((move) => move.playState === 'finished');
+  }, selector);
+
 /** How a sheet stands: the room over the screen's bottom, and the emptiness under its last line. */
 const standing = (page, selector) =>
   page.evaluate((sheet) => {
@@ -70,8 +77,7 @@ async function check(page, url) {
   ];
   for (const [sheet, open] of sheets) {
     await open();
-    // It slides in.
-    await page.waitForTimeout(500);
+    await settled(page, sheet);
     const at = await standing(page, sheet);
     assert.ok(at, `${sheet} did not open`);
     assert.ok(at.over >= -1 && at.over <= 1, `${sheet} stands ${at.over}px off the bottom`);
