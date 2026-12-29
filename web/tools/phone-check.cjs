@@ -88,6 +88,26 @@ async function check(page, url) {
     await page.waitForTimeout(400);
   }
 
+  // After its last plan the day goes on to midnight, and takes another one there.
+  const midnight = new Date().setHours(0, 0, 0, 0),
+    [task] = (await command(page, 'snapshot')).tasks;
+  await command(page, 'plan:add', {
+    taskId: task.id,
+    startAt: midnight,
+    endAt: midnight + 1800000,
+    google: false,
+  });
+  // In the day's last minutes there is no room left for one.
+  if (Date.now() < midnight + 23.5 * 3600000) {
+    const rest = page.locator('.pd-gap').last();
+    assert.equal(await rest.locator('.to').textContent(), '00:00');
+    await rest.locator('.pd-free').click();
+    await page.getByRole('dialog', { name: '시간 계획 추가' }).waitFor();
+    await wide('a plan for later');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(400);
+  }
+
   // Another month can be come to, and this one gone back to.
   const go = (name) => page.getByRole('button', { name, exact: true }).click();
   await go('달력');

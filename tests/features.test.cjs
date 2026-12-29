@@ -1446,8 +1446,8 @@ test('on the line of a day nothing touches, hides or runs into anything else', a
       fixed: true,
       ...more,
     }),
-    lay = (slots, now) =>
-      dayLine(slots, { from: day, to: at(24), now, padFrom: at(8), padTo: at(18) });
+    lay = (slots, now, open = now ?? day) =>
+      dayLine(slots, { from: day, to: at(24), now, open, padFrom: at(8), padTo: at(18) });
   const clear = (line) => {
     for (let i = 1; i < line.rows.length; i++) {
       const above = line.rows[i - 1],
@@ -1483,10 +1483,14 @@ test('on the line of a day nothing touches, hides or runs into anything else', a
   ]);
   clear(roomy);
   assert.ok(Math.abs(roomy.rows[1].after.height / roomy.rows[0].after.height - 2) < 0.02);
-  // But the hours asleep do not take a screen.
-  const night = lay([slot('a', at(0, 5), at(0, 55)), slot('b', at(9), at(11))], at(0, 40));
+  // But the hours asleep do not take a screen, and once they are over even less of one.
+  const asleep = [slot('a', at(0, 5), at(0, 55)), slot('b', at(9), at(11))],
+    night = lay(asleep, at(0, 40)),
+    slept = lay(asleep, at(12));
   clear(night);
-  assert.ok(night.rows[0].after.height > 120 && night.rows[0].after.height < 180);
+  clear(slept);
+  assert.ok(night.rows[0].after.height > 250 && night.rows[0].after.height < 300);
+  assert.ok(slept.rows[0].after.height > 120 && slept.rows[0].after.height < 180);
   // A full one folds them, but an empty hour is still seen.
   const full = lay(
     Array.from({ length: 12 }, (_, i) => slot(String(i), at(8 + i), at(8 + i, i === 5 ? 20 : 60))),
@@ -1519,7 +1523,8 @@ test('on the line of a day nothing touches, hides or runs into anything else', a
   assert.ok(
     pause.now.y > pause.rows[0].top + pause.rows[0].height && pause.now.y < pause.rows[1].top,
   );
-  assert.ok(lay([slot('a', at(9), at(10))], at(7)).now.y < 100);
+  const early = lay([slot('a', at(9), at(10))], at(7));
+  assert.ok(early.now.y > 100 && early.now.y < early.rows[0].top);
   // A short thing done inside a longer plan: now is after it, never above a time that has passed.
   const within = lay(
     [
@@ -1535,10 +1540,14 @@ test('on the line of a day nothing touches, hides or runs into anything else', a
   assert.ok(within.now.y < within.rows[2].top);
   const evening = lay([slot('a', at(9), at(10))], at(22));
   assert.ok(evening.now.y > evening.rows[0].top + 100 && evening.now.y <= evening.height);
-  // Nothing at all: the usual hours of a day.
+  // Nothing at all: every hour of the day, and all of them the same.
   const none = lay([], at(9));
   assert.equal(none.rows.length, 0);
-  assert.ok(none.height >= 600 && none.marks.length >= 10);
+  assert.equal(none.marks.length, 25);
+  for (let hour = 1; hour <= 24; hour++)
+    assert.ok(Math.abs(none.place(at(hour)) - none.place(at(hour - 1)) - none.height / 24) < 0.01);
+  // One that is over takes a screen.
+  assert.ok(lay([], undefined, at(24)).height <= 620);
   // What went past its plan has that much more of a capsule, and never too little to see.
   const [met, past, long1] = lay([
     slot('met', at(9), at(9, 30)),
@@ -1554,6 +1563,63 @@ test('on the line of a day nothing touches, hides or runs into anything else', a
   for (const minutes of [15, 25, 60, 115, 120, 170])
     assert.ok(Math.abs(long(tall(minutes * 60000)) / 60000 - minutes) < 1.5, String(minutes));
   assert.equal(long(10), 5 * 60000);
+});
+
+test('the line of a day goes from its first minute to its last, whatever is on it', async () => {
+  const { dayLine } = await import('../src/day-layout.ts');
+  const { dayRange, firstStart, setDayStartHour } = await import('../src/utils.ts');
+  const HOUR = 3600000,
+    key = '2026-12-28',
+    slot = (from, to) => ({ key: String(from), from, to, length: to - from, fixed: true });
+  try {
+    for (const begins of [0, 5]) {
+      setDayStartHour(begins);
+      const { start, end } = dayRange(key),
+        at = (hour) => start + hour * HOUR,
+        days = {
+          empty: [],
+          morning: [slot(at(9), at(10))],
+          night: [slot(at(22), at(23))],
+          midnight: [slot(at(9), at(10)), slot(at(22.5), at(24))],
+          full: Array.from({ length: 12 }, (_, i) => slot(at(8 + i), at(9 + i))),
+          whole: [slot(at(0), at(24))],
+        };
+      for (const [name, slots] of Object.entries(days))
+        for (const now of [undefined, at(0.1), at(7.5), at(16), at(23.3), at(23.95)]) {
+          const said = `${begins} ${name} ${now && (now - start) / HOUR}`,
+            open = now ?? start,
+            line = dayLine(slots, {
+              from: start,
+              to: end,
+              now,
+              open,
+              padFrom: at(8 - begins),
+              padTo: at(18 - begins),
+            });
+          assert.equal(line.time(0), start, said);
+          assert.equal(line.time(line.height), end, said);
+          assert.equal(line.tail.to, end, said);
+          assert.ok(!line.now || (line.now.y >= 0 && line.now.y <= line.height), said);
+          // Every hour still to come and still free is wide enough to press a quarter of it.
+          for (let from = at(0); from < end; from += HOUR / 4) {
+            const to = from + HOUR / 4;
+            if (from < open || slots.some((s) => s.from < to && s.to > from)) continue;
+            assert.ok(line.place(to) - line.place(from) > 5, `${said} ${(from - start) / HOUR}`);
+          }
+          // And the times beside the line reach its end.
+          if (!slots.length || line.tail.height > 30)
+            assert.equal(line.marks.at(-1).time, end, said);
+        }
+      // The first plan is offered on the day it is for, however late it is.
+      for (let now = start; now < end; now += 7 * 60000) {
+        const first = firstStart(key, now);
+        assert.ok(first < end && first > now - 5 * 60000, String((now - start) / HOUR));
+      }
+      assert.equal(new Date(firstStart(key, start - HOUR)).getHours(), 9);
+    }
+  } finally {
+    setDayStartHour(0);
+  }
 });
 
 test('a colour code is read with or without its #, in three digits or six', async () => {

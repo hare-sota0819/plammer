@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { CalendarDays, ListChecks, LoaderCircle, PenLine } from 'lucide-react';
 import type { Plan, Snapshot } from './types';
-import { dayKey, errors, fromDay, inboxId, projectTitle, recordDay, span } from './utils';
+import { dayKey, errors, firstStart, inboxId, projectTitle, span } from './utils';
 import { usePhone } from './phone';
 import { MinutesInput } from './LengthField';
 import { ChoiceRow, DateRow, Segments, StartWheel } from './PhoneField';
@@ -69,16 +69,7 @@ export default function PlanForm({
       !task.completed &&
       projects.some((project) => project.id === task.projectId),
   );
-  // Today starts at the next half hour; any other day at 9:00.
-  const [first] = useState(() =>
-    plan
-      ? plan.startAt
-      : from
-        ? from
-        : day === recordDay(Date.now())
-          ? Math.ceil((Date.now() + 60000) / 1800000) * 1800000
-          : fromDay(day).getTime() + 9 * 3600000,
-  );
+  const [first] = useState(() => (plan ? plan.startAt : from ? from : firstStart(day, Date.now())));
   const [selected, setSelected] = useState(
     plan?.taskId || open.find((task) => task.id === taskId)?.id || open[0]?.id || NEW,
   );

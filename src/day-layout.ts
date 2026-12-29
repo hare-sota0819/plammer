@@ -6,6 +6,9 @@
 // another in the order they begin, and the line between them says that they overlap. What is left
 // of the height goes to the empty hours: on a day with room they keep their true length, and on a
 // full one they fold up. The clock beside the line says the times.
+//
+// The line goes from the day's first minute to its last, whatever is on it: any hour that is still
+// to come can be pressed to plan something there, so none of those folds until it can't be hit.
 
 const MINUTE = 60000,
   HOUR = 60 * MINUTE;
@@ -20,10 +23,13 @@ const BESIDE = 30;
 /** An hour with nothing in it on a day with room, and the height a day has before they fold. */
 const WIDE = 62,
   VIEW = 620;
-/** Hours asleep are not worth a screen: no empty stretch between two things is higher than this,
-    and none before the first or after the last higher than the second. */
+/** Hours asleep are not worth a screen: an empty stretch between two things stops growing here, and
+    one before the first or after the last at the second. */
 const FAR = 168,
   EDGE = 250;
+/** But an hour still to come is never lower than this: its time stands beside it with air around it,
+    and a quarter of it is wide enough to press. A day whose hours would have to be is a full one. */
+const OPEN = 34;
 /** The least an empty stretch takes: enough to be seen as one, and a little more for a longer one. */
 const least = (ms: number) => (ms < 5 * MINUTE ? 0 : 16 + Math.min(6, ms / HOUR) * 12);
 /** Words of three lines, and of four, need a capsule this tall. */
@@ -145,9 +151,18 @@ export function overlap(all: Pick<Slot, 'key' | 'from' | 'to' | 'fixed'>[], inde
 
 export function dayLine(
   slots: Slot[],
-  opts: { from: number; to: number; now?: number; padFrom: number; padTo: number },
+  opts: {
+    from: number;
+    to: number;
+    now?: number;
+    /** From when on something can still be planned: now, or all of the day, or none of it. */
+    open: number;
+    /** The hours a day is mostly about: it is these that are to fit on a screen. */
+    padFrom: number;
+    padTo: number;
+  },
 ): DayLine {
-  const { from, to, now } = opts,
+  const { from, to, now, open } = opts,
     all = [...slots].sort((a, b) => a.from - b.from || b.to - a.to),
     first = all[0]?.from ?? now ?? opts.padFrom,
     // How far the day has been spoken for by each point: one long thing can outlast those after it.
@@ -175,38 +190,53 @@ export function dayLine(
   const busy = all.reduce((sum, slot) => sum + high(slot), 0) + joins.reduce((a, b) => a + b, 0),
     spans = (start: number, stop: number) =>
       [first - start, ...between.map((b) => b.free), stop - last].reduce((a, b) => a + b, 0) / HOUR;
-  let start = Math.max(from, Math.min(opts.padFrom, floor(first), ...known.map(floor))),
-    stop = Math.min(
-      to,
-      Math.max(opts.padTo, ceil(last), ...known.map((time) => ceil(time + HOUR))),
-    ),
-    px = Math.min(WIDE, (VIEW - busy) / Math.max(0.5, spans(start, stop)));
-  if (all.length && px < 34) {
-    start = Math.max(from, Math.min(first, ...known));
-    stop = Math.min(to, Math.max(last, ...known));
-    px = Math.min(WIDE, Math.max(0, (VIEW - busy) / Math.max(0.5, spans(start, stop))));
-  }
-  const empty = (ms: number) =>
-    ms <= 0 ? 0 : GAP + Math.max(Math.min(FAR, (ms / HOUR) * px) - GAP, least(ms));
-  const edge = (ms: number) =>
-    ms <= 0 ? 0 : Math.max(Math.min(all.length ? EDGE : Infinity, (ms / HOUR) * px), least(ms));
+  const pace = (start: number, stop: number) =>
+    Math.min(WIDE, Math.max(0, (VIEW - busy) / Math.max(0.5, spans(start, stop))));
+  let px = pace(
+    Math.max(from, Math.min(opts.padFrom, floor(first), ...known.map(floor))),
+    Math.min(to, Math.max(opts.padTo, ceil(last), ...known.map((time) => ceil(time + HOUR)))),
+  );
+  if (px < OPEN) px = pace(Math.min(first, ...known), Math.max(last, ...known));
+  // With nothing on it a day is a ruler: every hour the same. One gone by takes a screen and no more.
+  if (!all.length) px = open >= to ? (VIEW / (to - from)) * HOUR : WIDE;
+  /** An empty stretch: how high it is, and how far down it now is. */
+  const empty = (start: number, stop: number, most: number, spare = 0) => {
+    if (stop <= start) return { gone: 0, height: 0 };
+    const past = Math.max(0, Math.min(stop, open) - start) / HOUR,
+      ahead = (stop - start) / HOUR - past;
+    if (!all.length) return { gone: past * px, height: (past + ahead) * px };
+    const gone = Math.min(most, past * px),
+      rest = Math.max(Math.min(most, ahead * px), ahead * OPEN),
+      height = Math.max(gone + rest, spare + least(stop - start)),
+      // The pointer keeps clear of what is above and under it.
+      clear = 0.35 * Math.min(height, 40);
+    return {
+      gone: Math.min(height - clear, Math.max(clear, (gone / Math.max(1, gone + rest)) * height)),
+      height,
+    };
+  };
 
-  const lead = { from: start, to: first, height: edge(first - start) },
+  const before = empty(from, first, EDGE),
+    lead = { from, to: first, height: before.height },
     rows: Row[] = [],
     marks: DayLine['marks'] = [],
-    points: { time: number; y: number }[] = [{ time: start, y: 0 }];
+    points: { time: number; y: number }[] = [{ time: from, y: 0 }];
   const point = (time: number, y: number) => {
-    const before = points.at(-1)!;
-    if (time > before.time) points.push({ time, y });
+    if (time > points.at(-1)!.time) points.push({ time, y });
   };
+  // The hours gone by can be closer together than those to come: the line bends at now.
+  const bend = (start: number, stop: number, y: number, gone: number) => {
+    if (open > start && open < stop) point(open, y + gone);
+  };
+  bend(from, first, 0, before.gone);
   let y = lead.height,
     here: DayLine['now'] = null;
-  if (now !== undefined && now < first)
-    here = { y: ((now - start) / Math.max(1, first - start)) * lead.height, row: '' };
+  if (now !== undefined && now < first) here = { y: before.gone, row: '' };
   all.forEach((slot, index) => {
     const height = high(slot),
       next = between[index],
-      after = next ? { ...next, height: next.free ? empty(next.free) : joins[index] } : null;
+      gap = next?.free ? empty(reach[index], reach[index] + next.free, FAR, GAP) : null,
+      after = next ? { ...next, height: gap?.height ?? joins[index] } : null;
     rows.push({
       key: slot.key,
       top: y,
@@ -226,30 +256,22 @@ export function dayLine(
     if (after) {
       if (now !== undefined && index === current && !inside)
         // Something longer above it may still go on: then now is a little way down.
-        here = {
-          y:
-            y +
-            Math.max(
-              0.35 * Math.min(after.height, 40),
-              after.free && ((now - reach[index]) / after.free) * after.height,
-            ),
-          row: '',
-        };
+        here = { y: y + (gap?.gone ?? 0.35 * after.height), row: '' };
+      if (gap) bend(reach[index], reach[index] + after.free, y, gap.gone);
       // When it ended is in the words too: beside the line it is there where there is room for it.
       if (after.free >= 25 * MINUTE && height >= CAP + 8 && slot.to === reach[index])
         marks.push({ time: reach[index], y, soft: false });
       y += after.height;
     }
   });
-  const tail = { from: last, to: stop, height: edge(stop - last) };
+  const after = empty(last, to, EDGE),
+    tail = { from: last, to, height: after.height };
   if (all.length && rows.at(-1)!.height >= CAP + 8 && all.at(-1)!.to === last)
     marks.push({ time: last, y, soft: false });
   if (now !== undefined && now >= first && !here)
-    here = {
-      y: y + (Math.max(0, now - last) / Math.max(1, stop - last)) * tail.height,
-      row: '',
-    };
-  point(stop, y + tail.height);
+    here = { y: y + (all.length ? after.gone : 0), row: '' };
+  bend(last, to, y, after.gone);
+  point(to, y + tail.height);
   y += tail.height;
 
   const at = (value: number, a: 'time' | 'y', b: 'time' | 'y') => {
@@ -262,25 +284,33 @@ export function dayLine(
     }
     return points.at(-1)![b];
   };
-  // Whole hours beside the empty stretches, as far apart as reads well and clear of the other times.
-  const open = [
+  // Where the day ends and begins, then whole hours beside the empty stretches, as far apart as
+  // reads well and clear of the other times.
+  const say = (time: number, y: number) => {
+    if (marks.every((mark) => Math.abs(mark.y - y) >= 22)) marks.push({ time, y, soft: true });
+  };
+  say(to, y);
+  say(from, 0);
+  const parts = [
     lead,
     tail,
-    ...rows.map((row, i) => ({
-      from: reach[i],
-      to: all[i + 1]?.from ?? 0,
-      height: row.after?.free ? row.after.height : 0,
-    })),
+    ...rows.map((_, i) => ({ from: reach[i], to: all[i + 1]?.from ?? 0 })),
   ];
-  for (const part of open) {
-    if (part.height < 26) continue;
-    const hour = (HOUR / (part.to - part.from)) * part.height,
+  for (const part of parts.flatMap(({ from, to }) =>
+    open > from && open < to
+      ? [
+          { from, to: open },
+          { from: open, to },
+        ]
+      : [{ from, to }],
+  )) {
+    const height = at(part.to, 'time', 'y') - at(part.from, 'time', 'y');
+    if (part.to <= part.from || height < 26) continue;
+    const hour = (HOUR / (part.to - part.from)) * height,
       step = [1, 2, 3, 6].find((n) => n * hour >= 26) ?? 6;
     for (let time = floor(part.from); time <= part.to; time += HOUR) {
-      const place = at(time, 'time', 'y');
-      if (time < part.from || new Date(time).getHours() % step) continue;
-      if (marks.every((mark) => Math.abs(mark.y - place) >= 22))
-        marks.push({ time, y: place, soft: true });
+      if (time >= part.from && !(new Date(time).getHours() % step))
+        say(time, at(time, 'time', 'y'));
     }
   }
   marks.sort((a, b) => a.y - b.y);
