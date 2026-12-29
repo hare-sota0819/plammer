@@ -107,7 +107,9 @@ function eventOf(item, calendar) {
     start,
     end: Math.max(end, start),
     allDay,
-    calendar: calendar.title,
+    // The account's own calendar is called by its address unless it was given a name.
+    calendar: calendar.primary && calendar.title === calendar.id ? 'Google 캘린더' : calendar.title,
+    calendarId: calendar.id,
     // Set on events this app made for a time plan, so the plan is not drawn twice.
     planId: item.extendedProperties?.private?.archivePlanId || '',
     place: item.location || '',
@@ -755,6 +757,16 @@ class GoogleCalendar {
     return /^https:\/\/(www|calendar)\.google\.com\/calendar\//.test(link)
       ? link
       : 'https://calendar.google.com/';
+  }
+
+  /** Where an event is held, when that is a page: whoever wrote it, only an https one is opened. */
+  placeOf(id) {
+    const place = String(this.raw.get(String(id || ''))?.item.location || '').trim();
+    try {
+      return !/\s/.test(place) && new URL(place).protocol === 'https:' ? new URL(place).href : '';
+    } catch {
+      return '';
+    }
   }
 
   /**

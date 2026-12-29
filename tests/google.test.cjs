@@ -26,6 +26,7 @@ test('Google events become timeline blocks; cancelled and declined ones are left
     end: Date.parse('2026-12-02T02:30:00Z'),
     allDay: false,
     calendar: '내 캘린더',
+    calendarId: 'me@example.com',
     planId: '',
     place: '',
     notes: '',

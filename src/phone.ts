@@ -225,13 +225,18 @@ export function usePullDown(
  * A sheet that is taken away, whatever took it away, goes down the way it came: a copy of it that
  * cannot be touched stays behind for the moment that takes.
  */
-export function useSlideOut(panel: RefObject<HTMLElement | null>, active: boolean) {
+export function useSlideOut(
+  panel: RefObject<HTMLElement | null>,
+  active: boolean,
+  /** It has gone down by itself already. */
+  gone?: RefObject<boolean>,
+) {
   useLayoutEffect(() => {
     const sheet = panel.current;
     if (!sheet || !active) return;
     return () => {
       const app = sheet.closest('.phone');
-      if (!app || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      if (!app || gone?.current || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
       const veil = document.createElement('div'),
         copy = sheet.cloneNode(true) as HTMLElement,
         from = sheet.style.transform || 'none';

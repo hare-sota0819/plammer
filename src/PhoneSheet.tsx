@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { overlayOpen } from './overlay';
-import { useDimmed, usePullDown } from './phone';
+import { useDimmed, usePullDown, useSlideOut } from './phone';
 
 /**
  * A panel that comes up from the bottom of a phone, over what was being looked at. It goes away
@@ -23,7 +23,11 @@ export default function PhoneSheet({
   const [leaving, setLeaving] = useState(false),
     done = useRef(onClose);
   done.current = onClose;
-  const close = () => setLeaving(true);
+  const gone = useRef(false);
+  const close = () => {
+    gone.current = true;
+    setLeaving(true);
+  };
   useEffect(() => {
     if (!leaving) return;
     const timer = window.setTimeout(() => done.current(), 200);
@@ -38,6 +42,8 @@ export default function PhoneSheet({
     return () => document.removeEventListener('keydown', key);
   }, []);
   usePullDown(handle, panel, close);
+  // Taken away by what was pressed in it, it goes down as well.
+  useSlideOut(panel, true, gone);
   useDimmed(!leaving);
   return (
     <div

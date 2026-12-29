@@ -1290,9 +1290,11 @@ function setupIPC() {
           if (result.event?.repeats && p.scope === 'all') syncGoogle(true);
           break;
         }
-        case 'google:open':
-          void shell.openExternal(google.pageOf(p.id));
+        case 'google:open': {
+          const page = p.place ? google.placeOf(p.id) : google.pageOf(p.id);
+          if (page) void shell.openExternal(page);
           return null;
+        }
         case 'google:disconnect':
           store.updatePreferences({ googleEnabled: false });
           result = await google.disconnect();

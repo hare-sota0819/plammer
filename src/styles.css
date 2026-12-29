@@ -444,7 +444,7 @@ h3 {
   color: var(--red);
 }
 
-/* ---- Tick boxes, radios and switches. A switch is the checkbox in .study-toggle. ---- */
+/* ---- Tick boxes, radios and switches. A switch is the checkbox in .study-toggle, or a .toggle. ---- */
 input:is([type='checkbox'], [type='radio']) {
   appearance: none;
   flex: none;
@@ -482,7 +482,7 @@ input:is([type='checkbox'], [type='radio']):disabled {
   opacity: 0.4;
   cursor: default;
 }
-.study-toggle input[type='checkbox'] {
+:is(.study-toggle input, input.toggle)[type='checkbox'] {
   justify-items: start;
   width: 36px;
   height: 20px;
@@ -492,7 +492,7 @@ input:is([type='checkbox'], [type='radio']):disabled {
   background: var(--rule-2);
   transition: background 0.15s;
 }
-.study-toggle input[type='checkbox']::before {
+:is(.study-toggle input, input.toggle)[type='checkbox']::before {
   content: '';
   width: 16px;
   height: 16px;
@@ -501,10 +501,10 @@ input:is([type='checkbox'], [type='radio']):disabled {
   clip-path: none;
   transition: transform 0.15s;
 }
-.study-toggle input[type='checkbox']:checked {
+:is(.study-toggle input, input.toggle)[type='checkbox']:checked {
   background: var(--text);
 }
-.study-toggle input[type='checkbox']:checked::before {
+:is(.study-toggle input, input.toggle)[type='checkbox']:checked::before {
   transform: translateX(16px);
 }
 /* A tick box and its words. */

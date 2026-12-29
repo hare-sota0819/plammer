@@ -967,6 +967,188 @@
   line-height: 22px;
 }
 
+/* ---- A day of the month, and one thing of it ---- */
+.day-sheet {
+  --card: var(--side);
+}
+.day-sheet .card-day {
+  padding: 4px 0 0;
+}
+.day-sheet .card-day h3 {
+  font-size: 22px;
+  line-height: 30px;
+  letter-spacing: -0.02em;
+}
+.day-sheet .card-day > header span {
+  font-size: 16px;
+}
+.day-sheet .card-rows {
+  margin: 10px -10px 0;
+}
+.day-sheet .card-row {
+  grid-template-columns: 12px minmax(0, 1fr) auto;
+  gap: 0 12px;
+  padding: 9px 10px 10px;
+  border-radius: 12px;
+  font-size: 16px;
+  line-height: 22px;
+}
+.day-sheet .card-row small {
+  margin-top: 1px;
+  font-size: 14px;
+  line-height: 19px;
+}
+.day-sheet .card-row > .month-mark {
+  margin-top: 7px;
+  width: 9px;
+  height: 9px;
+}
+.day-sheet .card-row > .month-mark:is(.plan, .event, .goal) {
+  width: 5px;
+  height: auto;
+  margin: 2px 0;
+}
+.day-sheet .card-row em {
+  font-size: 14px;
+}
+.day-sheet :is(.card-none, .card-more) {
+  font-size: 16px;
+  line-height: 22px;
+}
+.day-sheet .card-focus {
+  margin-top: 14px;
+  padding-top: 16px;
+  font-size: 15px;
+  line-height: 23px;
+}
+.day-sheet .focus-line {
+  gap: 3px;
+  margin: 8px 0 10px;
+}
+.day-sheet .focus-line i {
+  height: 8px;
+  border-radius: 4px;
+}
+.day-sheet .card-day > footer {
+  gap: 8px;
+  margin: 20px 0 0;
+}
+.day-sheet .card-day > footer button {
+  height: 44px;
+  padding: 0 16px 0 12px;
+  border-radius: 22px;
+  background: var(--sel);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+.day-sheet .card-day > footer .go {
+  padding: 0 0 0 8px;
+  background: none;
+  font-weight: 500;
+}
+.day-sheet .card-back {
+  height: 44px;
+  margin: -6px 0 0 -6px;
+  padding: 0 12px 0 0;
+  font-size: 16px;
+}
+.day-sheet .card-back svg {
+  width: 22px;
+  height: 22px;
+}
+.day-sheet .item-open {
+  padding: 4px 0 0;
+}
+.day-sheet .item-kind {
+  font-size: 15px;
+  line-height: 21px;
+}
+.day-sheet .item-name {
+  margin-top: 3px;
+  padding: 4px 8px;
+  border-radius: 10px;
+  font-size: 23px;
+  line-height: 31px;
+}
+.day-sheet .field-rows {
+  margin: 14px 0 0;
+}
+.day-sheet .day-strip {
+  margin-top: 18px;
+}
+.day-sheet .strip-track {
+  height: 44px;
+  border-radius: 13px;
+}
+.day-sheet .strip-other {
+  top: 9px;
+  bottom: 9px;
+  border-radius: 8px;
+}
+.day-sheet .strip-mine {
+  min-width: 14px;
+  border-radius: 13px;
+  box-shadow: 0 0 0 2.5px var(--card);
+}
+.day-sheet .strip-mine > i {
+  left: -14px;
+  width: calc(14px + min(8px, 20%));
+}
+.day-sheet .strip-mine > i:last-child {
+  right: -14px;
+}
+.day-sheet .strip-hours {
+  height: 20px;
+  margin-top: 5px;
+  font-size: 13px;
+  line-height: 20px;
+}
+.day-sheet :is(.strip-clash, .item-note, .item-ask p, .item-held) {
+  font-size: 15px;
+  line-height: 22px;
+}
+.day-sheet .item-foot {
+  margin-top: 20px;
+}
+.day-sheet .item-foot > div:not(.item-ask, .item-ways),
+.day-sheet .item-ask > div {
+  gap: 10px;
+}
+.day-sheet .item-foot :is(.primary, .secondary) {
+  flex: 1 1 0;
+  height: 52px;
+  border-radius: 26px;
+  font-size: 16px;
+  font-weight: 650;
+}
+.day-sheet .item-foot .secondary {
+  flex: 0 0 auto;
+  padding: 0 22px;
+  border: 0;
+  background: var(--sel);
+  font-weight: 500;
+}
+.day-sheet .item-ways {
+  gap: 8px;
+  margin: 0;
+}
+.day-sheet .item-ways button {
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 22px;
+  background: var(--sel);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+.day-sheet .item-ways .danger {
+  background: none;
+  padding-right: 0;
+  font-weight: 500;
+  color: var(--red);
+}
+
 /* ---- Menus come up from the bottom, as a phone's do: blocks of lines, each with its picture ---- */
 /* A popover is given "fit-content" for its height by the browser itself. With its bottom held and
    a most it may be, Safari makes that most of it, and a grid then hands the rest to its rows: the

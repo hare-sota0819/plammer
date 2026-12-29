@@ -811,16 +811,6 @@ b.more-tile {
   background: var(--sel);
   font-weight: 600;
 }
-/* A day of the month is pressed anywhere in its square. */
-.phone .month-day {
-  position: relative;
-}
-.phone .month-date::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-}
-
 /* A button on a row of settings: the same small pill whatever the row is about. */
 .phone .setting-row :is(.text-button, .secondary, .muted-button),
 .phone .setting-row :is(.text-button, .secondary, .muted-button):hover:not(:disabled) {

@@ -1,6 +1,7 @@
 import type { MouseEvent } from 'react';
 import type { DialogState, Project, Session, Snapshot, Task, TimerState } from './types';
 import type { MenuEntry } from './ContextMenu';
+import type { DayCards } from './DayCard';
 
 type Run = <T = unknown>(name: string, payload?: unknown) => Promise<T | undefined>;
 /**
@@ -8,6 +9,8 @@ type Run = <T = unknown>(name: string, payload?: unknown) => Promise<T | undefin
  * the day it ended on, in seconds, and `at` when it was seen to end.
  */
 export type Finished = { session: Session; total: number; at: number };
+/** What a note at the bottom of the window lets be done about it, such as taking it back. */
+export type Way = { label: string; run: () => void };
 /** What the parts of the workspace outside App need to draw themselves and to act. */
 export type Ctx = {
   data: Snapshot;
@@ -32,7 +35,11 @@ export type Ctx = {
   /** Opens the list for moving to another task, under the control that asks: a project's tasks, or the projects. */
   pick: (anchor: HTMLElement | null, projectId?: string) => void;
   run: Run;
-  toast: (message: string) => void;
+  toast: (message: string, way?: Way) => void;
+  /** The card that says what a day holds, and lets it be changed there. */
+  cards: DayCards;
+  /** Points out where a thing has gone, on the day it is on now. */
+  point: (id: string, day: string) => void;
   taskSeconds: (id: string) => number;
   dayTaskSeconds: (id: string) => number;
   projectSeconds: (id: string) => number;
