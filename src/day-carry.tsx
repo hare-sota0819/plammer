@@ -67,7 +67,8 @@ export function useCarry({
       row = event.currentTarget.closest<HTMLElement>('.day-item'),
       cap = row?.querySelector<HTMLElement>('.day-cap'),
       page = row?.parentElement;
-    if (event.button !== 0 || event.pointerType === 'touch' || !plan || carry) return;
+    if (event.button !== 0 || event.pointerType === 'touch' || !plan || (carry && !carry.dropped))
+      return;
     if (!row || !cap || !page) return;
     event.stopPropagation();
     const from = { x: event.clientX, y: event.clientY },
@@ -106,7 +107,9 @@ export function useCarry({
         now = { key: item.key, end, from: kept, to: kept + length };
       }
       const next = now;
-      setCarry((old) => (old?.from === next.from && old.to === next.to ? old : next));
+      setCarry((old) =>
+        old && !old.dropped && old.from === next.from && old.to === next.to ? old : next,
+      );
       place();
     };
     const roll = () => {
@@ -159,9 +162,11 @@ export function useCarry({
       // The others make room for it, and are seen doing so.
       document.documentElement.classList.add('settling');
       setTimeout(() => document.documentElement.classList.remove('settling'), 400);
-      setCarry({ ...to, dropped: true });
+      const dropped = { ...to, dropped: true };
+      setCarry(dropped);
+      // By then something may have been taken again, and that is not to be let go of.
       void run('plan:move', { id: plan.id, startAt: to.from, endAt: to.to }).finally(() =>
-        setCarry(null),
+        setCarry((old) => (old === dropped ? null : old)),
       );
     };
     const up = () => finish(true),

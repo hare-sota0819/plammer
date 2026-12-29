@@ -1,6 +1,7 @@
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { CalendarEvent, Plan, Task } from './types';
 import type { Ctx } from './ctx';
+import { usePhone, useSwipe } from './phone';
 import { isMac } from './platform';
 import ViewHead from './ViewHead';
 import Layers from './Layers';
@@ -27,8 +28,6 @@ const WELL = 100,
   // How far up the fullest day of the month comes, and the least a day with a record shows.
   BRIM = 0.8,
   FLOOR = 0.07,
-  // Below this the time is written above the surface: across it, neither reads.
-  SHALLOW = 0.24,
   // A month whose fullest day is short is not drawn as if it were full.
   FULL = 2 * 3600;
 
@@ -78,6 +77,10 @@ export default function CalendarView({
 }) {
   const { data, day, today, now } = ctx;
   const [month, setMonth] = useState(monthOf(day));
+  // A finger turns the month as it turns the day.
+  const phone = usePhone(),
+    grid = useRef<HTMLDivElement>(null);
+  useSwipe(grid, (step) => setMonth((shown) => shiftMonth(shown, step)), phone);
   const first = fromDay(`${month}-01`),
     start = shiftDay(`${month}-01`, -first.getDay());
   const last = new Date(first.getFullYear(), first.getMonth() + 1, 0),
@@ -245,7 +248,12 @@ export default function CalendarView({
                   <path d="M6 1 1 6l5 5" />
                 </svg>
               </button>
-              <button onClick={() => setMonth(monthOf(today))}>이번 달</button>
+              <button
+                className={month === monthOf(today) ? 'here' : ''}
+                onClick={() => setMonth(monthOf(today))}
+              >
+                이번 달
+              </button>
               <button aria-label="다음 달" onClick={() => setMonth(shiftMonth(month, 1))}>
                 <svg viewBox="0 0 7 12" aria-hidden="true">
                   <path d="m1 1 5 5-5 5" />
@@ -261,7 +269,13 @@ export default function CalendarView({
       >
         <p className="month-legend" aria-hidden="true">
           <i className="month-mark well" />
-          집중한 시간{monthFocus > 0 && `(가장 높으면 ${hm(most)})`}
+          집중한 시간
+          {days.some((key) => (focus.get(key) || 0) > 0 && met(key)) && (
+            <>
+              <i className="month-mark met" />
+              목표 채운 날
+            </>
+          )}
           <i className="month-mark due" />
           마감
           <i className="month-mark plan" />
@@ -270,7 +284,7 @@ export default function CalendarView({
           캘린더 일정
         </p>
       </ViewHead>
-      <div className="month-grid" role="grid" aria-label={`${year}년 ${number}월`}>
+      <div className="month-grid" ref={grid} role="grid" aria-label={`${year}년 ${number}월`}>
         <div className="month-week" role="row">
           {WEEKDAYS.map((name) => (
             <span key={name} className="month-weekday" role="columnheader">
@@ -286,7 +300,9 @@ export default function CalendarView({
                 seconds = focus.get(key) || 0,
                 reached = seconds > 0 && met(key),
                 level = Math.max(FLOOR, Math.min(1, seconds / most) * BRIM),
-                shown = items.slice(0, items.length > LINES ? LINES - 1 : LINES);
+                // The time at the foot of a day with a record takes a line's place.
+                lines = seconds ? LINES - 1 : LINES,
+                shown = items.slice(0, items.length > lines ? lines - 1 : lines);
               return (
                 <div
                   key={key}
@@ -320,12 +336,7 @@ export default function CalendarView({
                             : [];
                         })}
                       />
-                      <span
-                        className={`month-focus${reached ? ' met' : ''}`}
-                        style={
-                          level < SHALLOW ? { bottom: `calc(${level * 100}% + 4px)` } : undefined
-                        }
-                      >
+                      <span className={`month-focus${reached ? ' met' : ''}`}>
                         {amount(seconds)}
                       </span>
                     </button>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { platform } from './platform';
 
 /** The app opened in a browser instead of in the desktop window. */
@@ -86,6 +86,40 @@ export function installLongPress() {
 }
 
 /**
+ * A phone's keyboard lies over the page instead of making it shorter, and what is held to the
+ * bottom of the screen, a sheet's button say, goes under it. How much is left to see is told to
+ * the stylesheets: --view-h and --view-top for the part in sight, --kb for what is covered.
+ */
+export function installKeyboard() {
+  const view = window.visualViewport,
+    root = document.documentElement;
+  if (!isWeb || !view) return;
+  const read = () => {
+    const covered = Math.round(root.clientHeight - view.height - view.offsetTop),
+      typing = document.activeElement?.matches('input, textarea, [contenteditable]');
+    // Zoomed in, less of the page is in sight too; and the address bar's coming and going is small.
+    const up = !!typing && view.scale < 1.05 && root.clientHeight - view.height > 120;
+    if (!up) {
+      if (root.dataset.keyboard) window.scrollTo(0, 0);
+      delete root.dataset.keyboard;
+      for (const name of ['--view-h', '--view-top', '--kb']) root.style.removeProperty(name);
+      return;
+    }
+    const shown = !!root.dataset.keyboard;
+    root.dataset.keyboard = 'up';
+    root.style.setProperty('--view-h', `${Math.round(view.height)}px`);
+    root.style.setProperty('--view-top', `${Math.round(view.offsetTop)}px`);
+    root.style.setProperty('--kb', `${Math.max(0, covered)}px`);
+    // Safari has already moved the field into sight, but by the page's old height.
+    if (!shown) document.activeElement?.scrollIntoView({ block: 'nearest' });
+  };
+  view.addEventListener('resize', read);
+  view.addEventListener('scroll', read);
+  document.addEventListener('focusin', read);
+  document.addEventListener('focusout', () => setTimeout(read, 60));
+}
+
+/**
  * A sideways flick across something turns it: 1 for the next one (finger moving left), -1 for the
  * one before. Slow drags and anything more down than across are left to scrolling.
  */
@@ -142,24 +176,36 @@ export function usePullDown(
     if (!grip || !sheet || !active) return;
     let from = 0,
       at = 0,
-      pulled = 0;
+      pulled = 0,
+      held = false;
     const down = (event: TouchEvent) => {
+      // A menu longer than the screen is scrolled by the same finger.
+      held = grip !== sheet || sheet.scrollHeight <= sheet.clientHeight + 1;
+      if (!held) return;
       from = event.touches[0].clientY;
       at = event.timeStamp;
       pulled = 0;
       sheet.style.transition = 'none';
     };
     const move = (event: TouchEvent) => {
+      if (!held) return;
       pulled = Math.max(0, event.touches[0].clientY - from);
       sheet.style.transform = `translateY(${pulled}px)`;
       // The page behind must not scroll along.
       if (event.cancelable) event.preventDefault();
     };
     const up = (event: TouchEvent) => {
+      if (!held) return;
       const fast = pulled > 24 && pulled / Math.max(1, event.timeStamp - at) > 0.6;
-      sheet.style.transition = '';
-      sheet.style.transform = '';
-      if (pulled > 96 || fast) latest.current();
+      const settle = () => {
+        sheet.style.transition = '';
+        sheet.style.transform = '';
+      };
+      if (pulled > 96 || fast) {
+        // It goes on down from where the finger left it, not from the top again.
+        latest.current();
+        requestAnimationFrame(settle);
+      } else settle();
       pulled = 0;
     };
     grip.addEventListener('touchstart', down, { passive: true });
@@ -173,4 +219,77 @@ export function usePullDown(
       grip.removeEventListener('touchcancel', up);
     };
   }, [handle, panel, active]);
+}
+
+/**
+ * A sheet that is taken away, whatever took it away, goes down the way it came: a copy of it that
+ * cannot be touched stays behind for the moment that takes.
+ */
+export function useSlideOut(panel: RefObject<HTMLElement | null>, active: boolean) {
+  useLayoutEffect(() => {
+    const sheet = panel.current;
+    if (!sheet || !active) return;
+    return () => {
+      const app = sheet.closest('.phone');
+      if (!app || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const veil = document.createElement('div'),
+        copy = sheet.cloneNode(true) as HTMLElement,
+        from = sheet.style.transform || 'none';
+      veil.className = 'sheet-gone';
+      veil.setAttribute('aria-hidden', 'true');
+      veil.inert = true;
+      copy.removeAttribute('popover');
+      copy.removeAttribute('role');
+      for (const named of [copy, ...copy.querySelectorAll('[id]')]) named.removeAttribute('id');
+      veil.append(copy);
+      app.append(veil);
+      copy.scrollTop = sheet.scrollTop;
+      const timing = {
+        duration: 200,
+        easing: 'cubic-bezier(0.4, 0, 1, 1)',
+        fill: 'forwards',
+      } as const;
+      veil.animate([{}, { backgroundColor: 'transparent' }], timing);
+      copy.animate([{ transform: from }, { transform: 'translateY(100%)' }], timing).onfinish =
+        () => veil.remove();
+      // A page put to sleep in the middle of it never hears that it finished.
+      setTimeout(() => veil.remove(), 600);
+    };
+  }, [panel, active]);
+}
+
+let dims = 0;
+/**
+ * While a sheet dims the page, the strip the phone draws over it, with the clock in it, is dimmed
+ * along: left white it cuts across the top.
+ */
+export function useDimmed(active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    const theme = () => document.head.querySelector<HTMLMetaElement>('meta[data-dimmed]');
+    if (!dims++) {
+      const meta = document.createElement('meta'),
+        probe = document.createElement('i');
+      // The scrim laid over the page's own colour, worked out by the browser.
+      document.querySelector('.phone')?.append(probe);
+      const [page, scrim] = ['--main', '--scrim'].map((name) => {
+        probe.style.backgroundColor = `var(${name})`;
+        return (
+          getComputedStyle(probe)
+            .backgroundColor.match(/[\d.]+/g)
+            ?.map(Number) || []
+        );
+      });
+      probe.remove();
+      if (page.length < 3 || scrim.length < 3) return () => void dims--;
+      const a = scrim[3] ?? 1;
+      meta.name = 'theme-color';
+      meta.dataset.dimmed = '';
+      meta.content = `rgb(${[0, 1, 2].map((i) => Math.round(page[i] * (1 - a) + scrim[i] * a)).join(', ')})`;
+      document.head.prepend(meta);
+    }
+    return () => {
+      if (!--dims) theme()?.remove();
+    };
+  }, [active]);
 }

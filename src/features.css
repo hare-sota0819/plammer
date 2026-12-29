@@ -115,12 +115,23 @@
 
 /* ---- Importance, steps, postponing ---- */
 .priority {
+  display: inline-block;
   margin-right: 6px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
   font-style: normal;
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 11px;
+  line-height: 17px;
+  font-weight: 600;
+  letter-spacing: 0;
   color: var(--text-2);
   white-space: nowrap;
+  vertical-align: 1px;
+}
+.priority.must {
+  background: var(--text);
+  color: var(--main);
 }
 .task-steps {
   display: grid !important;

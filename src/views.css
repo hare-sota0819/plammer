@@ -33,18 +33,12 @@
   align-items: center;
   gap: 18px;
   min-height: 32px;
-  margin-top: 6px;
+  margin-top: 8px;
   font-size: 13px;
   line-height: 20px;
 }
 .page-tools > button {
   flex: none;
-  padding: 0;
-  border-radius: 3px;
-  color: var(--text-2);
-}
-.page-tools > button:hover {
-  color: var(--text);
 }
 .search-box {
   position: relative;
@@ -178,7 +172,8 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  min-height: 116px;
+  /* Five weeks stand in a window of 800, with nothing of the last one under the timer. */
+  min-height: 104px;
   padding: 6px 8px;
 }
 .month-day + .month-day {
@@ -421,7 +416,12 @@
 .task-card .text-button {
   margin: 0 -8px 0 0;
 }
-.board-head .icon-button,
+.board-head .icon-button {
+  margin: 0 -6px 0 auto;
+}
+.board-head .text-button + .icon-button {
+  margin-left: 0;
+}
 .task-card .icon-button {
   position: absolute;
   right: -36px;
@@ -532,7 +532,138 @@
 .is-completed .task-card-duration {
   color: var(--text-2);
 }
-.large-empty,
+/* Nothing here: said large enough to be the page, with the way to begin under it. */
+.empty {
+  padding: 8px 0;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--text-2);
+  word-break: keep-all;
+}
+.empty > b {
+  display: block;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+.empty > p {
+  max-width: 420px;
+  margin: 4px 0 0;
+  text-wrap: pretty;
+}
+.empty-go,
+.empty-go:hover:not(:disabled) {
+  height: 36px;
+  margin-top: 16px;
+  padding: 0 14px;
+  border-radius: 6px;
+  background: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--main);
+}
+.empty-go:hover:not(:disabled) {
+  opacity: 0.86;
+}
+.empty.small > b {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.empty.small > p {
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 20px;
+}
+/* First tasks to begin with, each a tap away. */
+.empty > .empty-hint {
+  margin-top: 28px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--text-3);
+}
+.empty-first {
+  max-width: 420px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.empty-first li + li {
+  border-top: 1px solid var(--rule);
+}
+.empty-first button,
+.empty-first button:hover:not(:disabled) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 52px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  font-size: 15px;
+  text-align: left;
+  color: var(--text);
+}
+.empty-first button:hover:not(:disabled) > span {
+  text-decoration: underline;
+  text-decoration-color: var(--rule-2);
+  text-underline-offset: 4px;
+}
+.empty-first span {
+  flex: 1;
+}
+.empty-first button > svg {
+  flex: none;
+  color: var(--text-2);
+}
+/* The capsules a day is made of, small and pale. */
+.empty-first i,
+.empty-caps i {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 36px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--c) 20%, var(--main));
+  color: var(--ct);
+}
+.empty-first i svg,
+.empty-caps i svg {
+  fill: currentColor;
+}
+.empty-first .own {
+  font-weight: 600;
+}
+.empty-first .own i {
+  background: var(--sel);
+  color: var(--text);
+}
+.empty-first .own i svg {
+  fill: none;
+}
+.empty-caps {
+  display: flex;
+  align-items: flex-end;
+  gap: 7px;
+  height: 64px;
+  margin-bottom: 18px;
+}
+.empty-caps i {
+  width: 32px;
+  height: 46px;
+  border-radius: 16px;
+}
+.empty-caps i:nth-child(2) {
+  height: 62px;
+}
+.empty-caps i:nth-child(3) {
+  height: 36px;
+}
 .view-main .quiet-empty {
   padding: 6px 0;
   font-size: 14px;
@@ -605,13 +736,6 @@
   .task-card:has(.icon-button:focus-visible) .task-card-duration {
     visibility: hidden;
   }
-  .board-head .icon-button {
-    position: static;
-    margin: 0 -6px 0 auto;
-  }
-  .board-head .text-button + .icon-button {
-    margin-left: 0;
-  }
 }
 @container (max-width: 660px) {
   .month-items,
@@ -644,9 +768,10 @@
   .month-day.wet {
     padding-bottom: 22px;
   }
+  /* Under the number, clear of the time that stands on the water. */
   .month-dots {
     display: flex;
-    margin: auto 0 4px;
+    margin: 2px 0 0;
   }
 }
 /* Two lines to a task, so that its title keeps its room. */

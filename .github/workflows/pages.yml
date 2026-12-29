@@ -44,6 +44,13 @@ jobs:
         env:
           ELECTRON_DISABLE_SANDBOX: 1
 
+      # Safari's engine draws some things differently, and most phones here are iPhones.
+      - name: Get WebKit
+        run: npx playwright install --with-deps webkit
+
+      - name: Open it in WebKit
+        run: node web/tools/webkit.cjs webkit
+
       - uses: actions/upload-pages-artifact@v5
         if: github.event_name != 'pull_request'
         with:

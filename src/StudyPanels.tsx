@@ -33,13 +33,13 @@ type Run = <T = unknown>(name: string, payload?: unknown) => Promise<T | undefin
 export const PRIORITIES = [
   { value: 2, label: '꼭' },
   { value: 1, label: '보통' },
-  { value: 0, label: '여유되면' },
+  { value: 0, label: '여유 되면' },
 ];
 export function PriorityBadge({ task }: { task: Task }) {
   if (task.priority === 1) return null;
   return (
     <i className={`priority ${task.priority === 2 ? 'must' : 'optional'}`}>
-      {task.priority === 2 ? '꼭' : '여유되면'}
+      {task.priority === 2 ? '꼭' : '여유 되면'}
     </i>
   );
 }
@@ -524,7 +524,7 @@ export function DayPlan({
             ) : goal.min > 0 && goal.min < goal.target ? (
               <em>
                 최소 {goalAmount(goal.type, goal.min)}
-                {goal.reachedMin && ' 통과'}
+                {goal.reachedMin && ' 채움'}
               </em>
             ) : null}
           </div>
@@ -542,7 +542,7 @@ export function DayPlan({
             <h2>{day === today ? '오늘 큐' : '이날 큐'}</h2>
             {/* The whole list is rarely finished, so the must-do count comes first. */}
             <span>
-              {must.length > 0 && `꼭 ${mustDone}/${must.length} · 전체 `}
+              {must.length > 0 && `꼭 할 일 ${mustDone}/${must.length} · 전체 `}
               {done}/{queue.length}
             </span>
             {must.length > 0 && mustDone === must.length && <em>꼭 할 일 끝</em>}

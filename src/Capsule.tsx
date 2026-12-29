@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import Fill from './Fill';
 import { pictureSpot, waterline } from './day-layout';
 import './capsule.css';
@@ -38,8 +38,7 @@ export default function Capsule({
   /** Where its plan ended, when more was spent on it: a cut across it, and the rest under it. */
   end?: number;
 }) {
-  const ink = useRef<HTMLSpanElement>(null),
-    at = waterline(share, height, live),
+  const at = waterline(share, height, live),
     top = pictureSpot(end ?? height, at);
   return (
     <>
@@ -49,17 +48,14 @@ export default function Capsule({
         </b>
       )}
       {at > 0 && (
-        <Fill
-          dir="down"
-          level={at / height}
-          running={running}
-          turn={turn}
-          knock={knock}
-          ink={ink}
-        />
+        <Fill dir="down" level={at / height} running={running} turn={turn} knock={knock} />
       )}
       {at > 0 && picture && (
-        <span className="cap-ink" ref={ink} aria-hidden="true">
+        <span
+          className="cap-ink"
+          style={{ clipPath: `inset(0 0 ${Math.max(0, height - at)}px)` }}
+          aria-hidden="true"
+        >
           <b className="cap-picture" style={{ top }}>
             {picture}
           </b>

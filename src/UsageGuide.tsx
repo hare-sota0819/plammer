@@ -3,46 +3,44 @@ import { isMac } from './platform';
 import { isWeb } from './phone';
 import { webGuide } from './WebGuide';
 import { Marked } from './ui';
+import { WaterStage } from './WelcomeStage';
 
 const desktopPages = [
   {
     title: '프로젝트를 만들고, 할 일을 담아요',
     mark: '프로젝트',
     short: '프로젝트',
-    description: '큰 작업은 프로젝트로, 오늘 할 일은 업무로 나누세요.',
+    description: '큰 작업은 프로젝트로, 오늘 할 일은 업무로 나눠요.',
     steps: [
-      ['프로젝트 만들기', '왼쪽 ‘프로젝트’ 옆 + 버튼을 누르고 이름과 색상을 정해 주세요.'],
       [
-        '업무 추가하기',
-        '프로젝트 옆 + 버튼으로 업무를 추가하세요. 마감일, 태그, 메모도 함께 적을 수 있어요.',
+        '만들고 담기',
+        '왼쪽 ‘프로젝트’ 옆 + 버튼으로 만들고, 프로젝트 옆 + 버튼으로 업무를 담아요. 업무는 이름만 적어도 돼요.',
       ],
       [
-        '완료하고 정리하기',
-        '업무 완료 버튼으로 체크하고, 프로젝트의 ··· 버튼에서 보관하거나 삭제할 수 있어요. 보관한 항목은 아카이브에서 다시 볼 수 있어요.',
+        '시간 정하기',
+        '오른쪽 목록에서 + 버튼을 누르면 시간표에 캡슐로 놓여요. 끌어서 다른 시각으로 옮길 수 있어요.',
+      ],
+      [
+        '끝내고 치우기',
+        '동그라미를 누르면 완료예요. 우클릭하면 수정·오늘 큐·보관 메뉴가 열리고, 보관한 것은 아카이브에 있어요.',
       ],
     ],
-    tip: '처음에는 빈 워크스페이스로 시작해요. 필요한 프로젝트만 직접 만들어 주세요. 프로젝트와 업무는 끌어서 순서를 바꾸고, 우클릭하면 수정·바로 시작·오늘 큐·구성 저장 메뉴가 열려요.',
+    tip: '',
   },
   {
     title: '할 일을 선택하고, 집중을 시작해요',
     mark: '집중',
     short: '시간 측정',
-    description: '정해 둔 시간만큼, 또는 원하는 만큼 자유롭게 집중하세요.',
+    description: '재생을 눌러 보세요. 30분을 3초로 줄여 드릴게요.',
     steps: [
       [
-        '업무 선택하기',
-        '왼쪽에서 업무를 누르면 오른쪽에 업무 내용이, 아래쪽 타이머에 업무 이름이 나와요.',
+        '시작하기',
+        `업무를 고르고 아래 타이머를 눌러요. 재는 중에 다른 업무를 열어 봐도 계속 재고, ${isMac ? 'Mac이 잠자는' : 'PC가 절전인'} 동안은 빼고 세요.`,
       ],
-      [
-        '측정 방식 고르기',
-        '뽀모도로는 1–240분을 지정해 카운트다운하고, 자율 측정은 제한 없이 시간을 측정해요. 시작·일시정지·종료 버튼으로 조절하세요.',
-      ],
-      [
-        '기록 확인하기',
-        '종료한 세션은 타임라인에 저장돼요. 상단 날짜로 지난 기록을 보고, 시간표 위 ‘기록 추가’로 빠진 시간을 입력할 수 있어요.',
-      ],
+      ['재는 방법 두 가지', '뽀모도로는 정한 시간만큼 줄어들고, 자율 측정은 멈출 때까지 늘어나요.'],
+      ['깜빡한 시간 넣기', '시간표 위 ‘기록 추가’로 나중에 넣을 수 있어요.'],
     ],
-    tip: `아래쪽 ‘미니 타이머’를 열면 다른 앱에서도 확인할 수 있어요. 미니 타이머는 평소에 작은 표시로 접혀 있고, 마우스를 올리면 펼쳐져요. 동시에 한 세션만 측정하며, 일시정지와 ${isMac ? 'Mac 잠자기' : 'PC 절전'} 시간은 제외돼요. 휴식 타이머·하루 목표·오늘 큐는 설정의 ‘공부 방식’에서 켜고, 쌓인 기록은 왼쪽 ‘통계’에서, 한 달의 마감과 계획은 ‘달력’에서 볼 수 있어요. 재는 중에 다른 업무를 열어 봐도 계속 재고, 그 업무의 ‘집중 시작’을 눌러야 바뀌어요.`,
+    tip: '아래쪽 ‘미니 타이머’를 켜면 다른 창 위에 작은 표시로 남고, 마우스를 올리면 펼쳐져요. 휴식, 하루 목표, 오늘 큐는 설정의 ‘공부 방식’에서 켜요.',
   },
   isMac
     ? {
@@ -71,23 +69,23 @@ const desktopPages = [
         title: '창을 닫아도 기록은 이어져요',
         mark: '기록',
         short: '트레이·보관',
-        description: `${__APP_NAME__}는 작업 표시줄 트레이에서 계속 실행되고, 기록은 이 PC에 저장돼요.`,
+        description: '측정은 트레이에서 계속되고, 기록은 이 PC에 저장돼요.',
         steps: [
           [
             '트레이에서 열고 끄기',
-            `창을 닫아도 측정은 계속되고, 측정 중이면 미니 타이머가 나타나요. 트레이 아이콘을 누르면 다시 열리고, 우클릭 메뉴의 ‘${__APP_NAME__} 종료’로 완전히 끌 수 있어요.`,
+            `트레이 아이콘을 누르면 다시 열리고, 우클릭 메뉴의 ‘${__APP_NAME__} 종료’로 완전히 꺼요. 측정 중에 창을 닫으면 미니 타이머가 나타나요.`,
           ],
           [
             '이 PC에 보관하기',
-            '프로젝트와 집중 기록은 이 PC에만 저장돼요. ‘설정 → 저장 폴더’로 위치를 열 수 있고, 앱을 종료한 뒤 폴더를 복사하면 백업이 돼요.',
+            '‘설정 → 저장 폴더’로 위치를 열 수 있어요. 앱을 종료한 뒤 폴더를 복사하면 백업이 돼요.',
           ],
           [
             '워크스페이스를 나눠 새로 시작하기',
-            '왼쪽 위 워크스페이스 이름을 누르면 빈 워크스페이스를 새로 만들 수 있어요. 지난 워크스페이스의 프로젝트와 기록은 그대로 남고, ‘설정 → 워크스페이스’에서 ZIP으로 내보내거나 지울 수 있어요.',
+            '왼쪽 위 워크스페이스 이름을 눌러 새로 만들어요. 지난 것은 그대로 남고, ‘설정 → 워크스페이스’에서 내보내거나 지울 수 있어요.',
           ],
           [
             '다른 기기로 옮기기',
-            `‘설정 → 집중 기록 옮기기’에서 종료한 세션을 파일로 내보내고, 다른 PC나 Mac의 ${__APP_NAME__}에서 가져와 합칠 수 있어요.`,
+            `‘설정 → 집중 기록 옮기기’에서 내보낸 파일을 다른 기기의 ${__APP_NAME__}에서 가져오면 합쳐져요.`,
           ],
         ],
         tip: '트레이 아이콘이 안 보이면 작업 표시줄의 ‘숨겨진 아이콘 표시(∧)’를 확인하세요. Apple 미리알림·캘린더 연동은 macOS 전용이에요.',
@@ -100,7 +98,7 @@ export const guidePages = isWeb ? webGuide(matchMedia('(max-width: 719px)').matc
 const example = { '--pc': '#4f83cc' } as CSSProperties;
 
 /** The part of the app a page is about, drawn small. The last page has none: it is not on screen. */
-function Preview({ index }: { index: number }) {
+function Preview({ index, onDone }: { index: number; onDone: () => void }) {
   if (index === 0)
     return (
       <div className="guide-preview guide-list" aria-hidden="true">
@@ -112,32 +110,28 @@ function Preview({ index }: { index: number }) {
         <span className="done">완료한 업무</span>
       </div>
     );
+  // The same small timer the first run lets be tried.
   if (index === 1)
     return (
-      <div className="guide-preview guide-bar pc" style={example} aria-hidden="true">
-        <i>
-          <svg viewBox="0 0 16 16">
-            <path d="M3 0.5v15l12-7.5z" />
-          </svg>
-        </i>
-        <div>
-          <strong className="num">30:00</strong>
-          <span>뽀모도로 · 시작</span>
-        </div>
+      <div className="guide-preview guide-stage">
+        <WaterStage use="" onDone={onDone} height={140} />
       </div>
     );
   return null;
 }
 
 export function GuidePage({ index }: { index: number }) {
-  const page = guidePages[index];
+  const page = guidePages[index],
+    [tried, setTried] = useState(false);
   return (
     <section className="guide-page" aria-label={page.short}>
       <h2 tabIndex={-1}>
         <Marked text={page.title} word={page.mark} />
       </h2>
-      <p className="guide-description">{page.description}</p>
-      <Preview index={index} />
+      <p className="guide-description" aria-live="polite">
+        {tried ? '30분을 3초 만에 끝내셨네요.' : page.description}
+      </p>
+      <Preview index={index} onDone={() => setTried(true)} />
       <ol className="guide-steps">
         {page.steps.map(([title, body], i) => (
           <li key={title}>
@@ -149,7 +143,7 @@ export function GuidePage({ index }: { index: number }) {
           </li>
         ))}
       </ol>
-      <p className="guide-tip">{page.tip}</p>
+      {page.tip && <p className="guide-tip">{page.tip}</p>}
     </section>
   );
 }
@@ -170,9 +164,9 @@ export default function UsageGuide() {
           </button>
         ))}
       </nav>
-      <GuidePage index={page} />
+      <GuidePage index={page} key={page} />
       {page < guidePages.length - 1 && (
-        <button type="button" className="secondary guide-next" onClick={() => setPage(page + 1)}>
+        <button type="button" className="primary guide-next" onClick={() => setPage(page + 1)}>
           다음: {guidePages[page + 1].short}
         </button>
       )}

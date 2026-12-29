@@ -1,61 +1,14 @@
-/* Anything that fills up. --wc is the water's colour. It is deeper further in and paler towards its
-   surface, as light goes into water, and one wave stands in it at the edge of the light. Full, it
-   is paler towards its end. A colour that is itself nearly white is its own palest tone. The wave
-   ahead of the surface is half way to what is empty. --at is where the surface is (water.ts). */
-.water,
-.cap-end {
-  --bright: clamp(0, (l - 0.8) * 100000, 1);
-  --wl: oklch(from var(--wc) calc(l + 0.055 - 0.055 * var(--bright)) c h);
-  --wm: oklch(from var(--wc) calc(l - 0.04 * var(--bright)) c h);
-  --wd: oklch(from var(--wc) calc(l - 0.042 - 0.034 * var(--bright)) c h);
-}
+/* Water in a vessel (water.ts draws it). Its colour is --wc, said here as a colour of its own so
+   that a change of it can be seen coming and followed. */
 .water {
-  --way: to bottom;
   position: absolute;
   inset: 0;
-  overflow: hidden;
+  width: 100%;
+  height: 100%;
   border-radius: inherit;
+  color: var(--wc);
   pointer-events: none;
-}
-.water.right {
-  --way: to right;
-}
-.water.up {
-  --way: to top;
-}
-.water i {
-  position: absolute;
-  inset: 0;
-}
-.water .w-front {
-  background: linear-gradient(
-    var(--way),
-    color-mix(in oklab, var(--wm), var(--wl) 45%) calc(var(--at) - 24px),
-    var(--wl) calc(var(--at) - 4px)
-  );
-}
-.water .w-mid {
-  background: linear-gradient(
-    var(--way),
-    color-mix(in oklab, var(--wm), var(--wd) 60%) calc(var(--at) - 52px),
-    var(--wm) calc(var(--at) - 12px)
-  );
-}
-.water .w-deep {
-  background: var(--wd);
-}
-.water.full .w-front {
-  background: var(--wm);
-}
-.water.full .w-mid {
-  background: linear-gradient(
-    var(--way),
-    var(--wm) 20%,
-    color-mix(in oklab, var(--wm), var(--wl) 80%) calc(var(--at) - 9px)
-  );
-}
-.water > .w-back {
-  background: color-mix(in oklab, var(--wc) 52%, var(--wb, var(--main)));
+  transition: color 0.35s;
 }
 /* Water that stands: twice as wide as its box, so it can slide past it. */
 .layers {

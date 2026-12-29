@@ -225,6 +225,10 @@
 .pd-join::before {
   content: none;
 }
+.pd-line.blank .pd-join::before {
+  content: '';
+  background: var(--sel);
+}
 .pd-join > i {
   position: absolute;
   inset: 0 auto 0 calc(var(--time) + var(--cap) / 2 - 1.5px);
@@ -283,7 +287,12 @@
   bottom: auto;
   background: var(--track-past);
 }
-.pd-gap.now::after {
+.pd-gap:is(.now, .lead) > span {
+  /* Beside the moment it speaks of. */
+  align-self: start;
+  margin-top: calc(var(--now, 0px) - 9px);
+}
+.pd-gap:is(.now, .lead)::after {
   content: '';
   position: absolute;
   left: calc(var(--time) + var(--cap) / 2 - 5px);
@@ -432,41 +441,73 @@ button.pd-text:active {
   transform: scale(0.88);
 }
 
-/* ---- Nothing yet ---- */
+/* ---- Nothing yet: a first capsule to press, and the shapes of the rest of a day ---- */
 .pd-line.empty {
-  padding: 56px 32px 40px;
+  padding: 44px 20px 40px;
 }
-.phone .pd-line .day-empty {
-  position: static;
-  font-size: 15px;
-  line-height: 22px;
-  text-align: center;
-  color: var(--text-2);
+.pd-first,
+.pd-first:hover:not(:disabled) {
+  --h: 88px;
+  width: 100%;
+  padding: 0 10px 0 0;
+  border-radius: 0;
+  background: none;
+  text-align: left;
 }
-.phone .pd-line .day-empty b {
-  display: block;
-  margin-bottom: 4px;
-  font-size: 17px;
-  line-height: 24px;
-  font-weight: 650;
-  letter-spacing: -0.02em;
-  color: var(--text);
+.pd-first .pd-cap {
+  grid-column: 2;
+  display: grid;
+  place-items: center;
+  border-radius: 24px;
+  background: var(--point);
+  color: var(--point-ink);
 }
-
-.pd-plan,
-.pd-plan:hover:not(:disabled) {
-  display: block;
-  height: 44px;
-  margin: 20px auto 0;
-  padding: 0 20px;
-  border-radius: 22px;
-  background: var(--text) !important;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--main);
+.pd-first .pd-cap svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
 }
-.pd-plan:active {
-  opacity: 0.8;
+.pd-first .pd-text b {
+  font-size: 19px;
+  line-height: 26px;
+  font-weight: 700;
+}
+.pd-first:active .pd-cap {
+  transform: scale(0.95);
+}
+.pd-pale {
+  opacity: calc(0.9 - var(--i) * 0.28);
+}
+.pd-pale .pd-cap {
+  grid-column: 2;
+  border-radius: 24px;
+  background: var(--sel);
+}
+.pd-pale .pd-text {
+  gap: 8px;
+}
+.pd-pale s {
+  width: 76px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--sel);
+}
+.pd-pale s + s {
+  width: 136px;
+  height: 11px;
+  border-radius: 6px;
+}
+.pd-pale[style*='--i: 1'] s + s {
+  width: 96px;
+}
+.pd-pale[style*='--i: 2'] s + s {
+  width: 168px;
+}
+.pd-line.blank .pd-gap.lead {
+  height: 40px;
 }
 /* ---- What is under the line ---- */
 .phone .day-finished,

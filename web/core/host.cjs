@@ -62,7 +62,7 @@ function createHost({
     return {
       id: SPACE,
       // Named after its user: with one space there is nothing else to tell apart.
-      name: saved.username ? `@${saved.username}` : brand.name,
+      name: saved.username ? `${saved.username}님` : brand.name,
       createdAt: 0,
       current: true,
       projects: row(

@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import { usePhone } from './phone';
 import { studyDayStart, type DayTotal } from './statistics';
 import { fromDay, hm, span, timeOf } from './utils';
 
@@ -65,7 +66,8 @@ export function DayLines({
   onOpen: (day: string) => void;
 }) {
   const many = days.length > 7,
-    H = 300;
+    // On a phone the days' names and hours are to stand over the timer without being scrolled to.
+    H = usePhone() ? 260 : 300;
   // Each stretch on each day it touches, in hours from that day's beginning.
   const drawn = days.map(({ day }) => {
     const begins = studyDayStart(day, startHour),
@@ -149,7 +151,13 @@ export function DayLines({
             <span className="name num">{label(day.day, index)}</span>
             {!many && (
               <b className="num">
-                {day.seconds >= 60 ? hm(day.seconds) : day.seconds ? '1분 미만' : ''}
+                {day.seconds >= 60
+                  ? hm(day.seconds)
+                  : day.seconds
+                    ? '1분 미만'
+                    : days.some((other) => other.seconds)
+                      ? '–'
+                      : ''}
               </b>
             )}
           </button>

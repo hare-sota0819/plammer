@@ -45,6 +45,11 @@
   flex: 1 1 100%;
   margin: 0;
 }
+.phone .stats-view .page-side,
+.phone .stats-view .page-tools {
+  gap: 0;
+  margin-left: 0;
+}
 .phone .task-filters {
   justify-content: space-between;
   min-height: 36px;
@@ -85,6 +90,14 @@
 }
 .phone .insights .goal-bar b {
   font-size: 15px;
+}
+.phone .insights .goal-bar > div:first-child {
+  white-space: nowrap;
+}
+.phone .insights .goal-bar em {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .phone .insights .goal-bar em {
   font-size: 13px;
@@ -151,9 +164,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.phone .insights .priority {
-  font-size: 13px;
-  font-weight: 600;
+.phone .priority {
+  font-size: 12px;
+  line-height: 19px;
 }
 /* A row held and carried to another place in the queue: it rides as a card, the rest step aside. */
 .phone .insights .queue-row[data-hold] {
@@ -218,6 +231,7 @@
   min-height: 60px;
   padding: 0;
   border-top: 1px solid var(--rule);
+  border-bottom: 0;
 }
 .phone .unscheduled li:first-child {
   border-top: 0;
@@ -273,7 +287,7 @@
   background: var(--main);
 }
 .phone .sidebar > .phone-title {
-  margin: 0 4px 14px;
+  margin: 0 0 14px;
 }
 /* A tile at the start of a row: what the row is, before its words are read. */
 .more-tile {
@@ -302,12 +316,18 @@ b.more-tile {
   display: grid;
   gap: 2px;
   margin: 0 0 20px;
-  padding: 14px 8px 8px 16px;
+  padding: 14px 16px 8px;
   border-radius: 16px;
   background: var(--sel);
 }
 .phone .space-button {
   justify-self: start;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+}
+.phone .side-me button:active {
+  opacity: 0.55;
 }
 .phone .goal-button,
 .phone .goal-button:hover:not(:disabled) {
@@ -318,7 +338,7 @@ b.more-tile {
   width: 100%;
   min-height: 44px;
   margin: 0;
-  padding: 0 8px 0 0;
+  padding: 0;
   background: none;
   font-size: 16px;
   text-align: left;
@@ -343,6 +363,7 @@ b.more-tile {
   color: var(--main);
 }
 .phone .goal-button span {
+  font-size: 16px;
   color: var(--text-2);
 }
 /* The screens along the bottom are not listed a second time. */
@@ -354,11 +375,12 @@ b.more-tile {
 .phone .side-foot {
   display: grid;
   margin: 0;
-  padding: 0 12px 0 14px;
+  padding: 0 16px;
   border: 0;
   border-radius: 16px;
   background: var(--sel);
 }
+.phone .sidebar .side-foot button:has(> .icon, > .more-tile),
 .phone .main-nav button,
 .phone .side-foot button,
 .phone .main-nav button:hover:not(:disabled),
@@ -399,7 +421,7 @@ b.more-tile {
 .phone .sidebar-section-title {
   min-height: 44px;
   margin: 18px 0 2px;
-  padding: 0 0 0 6px;
+  padding: 0;
   font-size: 14px;
   font-weight: 600;
   color: var(--text-2);
@@ -533,6 +555,23 @@ b.more-tile {
   min-height: 48px;
   font-size: 17px;
 }
+/* A put-away project's own line: its name, how much is in it, and the way back out. */
+.phone .board-head h2 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.phone :is(.board-head, .task-card) .text-button,
+.phone :is(.board-head, .task-card) .text-button:hover:not(:disabled) {
+  flex: none;
+  height: 34px;
+  margin-right: 0;
+  padding: 0 14px;
+  border-radius: 17px;
+  background: var(--sel);
+  font-size: 14px;
+  font-weight: 600;
+}
 .phone .board-head .icon-button {
   width: 44px;
   height: 44px;
@@ -570,7 +609,7 @@ b.more-tile {
   font-size: 14px;
 }
 .phone .month-view > .page-header {
-  padding: 8px 20px 0;
+  padding: 8px 0 0;
 }
 .phone .task-card-main strong {
   font-size: 16px;
@@ -591,17 +630,34 @@ b.more-tile {
 .phone .task-card-main:active {
   opacity: 0.55;
 }
-.phone .large-empty {
-  padding: 56px 12px;
+.phone .empty {
+  padding: 28px 0;
+  font-size: 15px;
+  line-height: 23px;
+}
+.phone .empty > b {
+  font-size: 22px;
+  line-height: 30px;
+}
+.phone .empty-go,
+.phone .empty-go:hover:not(:disabled) {
+  height: 44px;
+  margin-top: 20px;
+  padding: 0 20px;
+  border-radius: 22px;
+  font-size: 16px;
 }
 
 /* ---- The list for choosing a task comes up from the bottom too ---- */
+/* Popovers are as tall as their content fits by the browser's own rule, and Safari takes the most
+   they may be for that height: the list then has none left. Its height is its own here. */
 .phone .task-picker {
-  inset: auto 0 0 !important;
+  inset: auto 0 var(--kb, 0px) !important;
   width: 100% !important;
   max-width: none;
-  max-height: min(78dvh, 620px);
-  padding: 8px 8px calc(8px + var(--safe-b));
+  height: auto;
+  max-height: min(82dvh, 640px, calc(100dvh - var(--kb, 0px) - var(--safe-t) - 24px));
+  padding: 0 8px calc(8px + var(--safe-b));
   border-radius: 20px 20px 0 0;
   animation: sheet-up 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
@@ -609,9 +665,36 @@ b.more-tile {
   background: var(--scrim);
   animation: sheet-fade 0.2s;
 }
+.phone .picker-top {
+  flex: none;
+  margin: 0 -8px;
+  padding: 22px 20px 6px;
+  touch-action: none;
+}
+.phone .picker-top::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  left: calc(50% - 18px);
+  width: 36px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--rule-2);
+}
+.phone .picker-top h2 {
+  font-size: 19px;
+  line-height: 28px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.phone .picker-rows {
+  flex: 0 1 auto;
+  overscroll-behavior: contain;
+}
 .phone .task-picker input {
-  height: 44px;
-  margin: 4px 4px 6px;
+  flex: none;
+  height: 48px;
+  margin: 6px 12px 6px;
   padding: 0 14px;
   border: 0;
   border-radius: 12px;
@@ -630,115 +713,25 @@ b.more-tile {
 .phone .picker-row .row-title {
   font-size: 16px;
 }
+/* The row the arrow keys are on is a keyboard's too. */
+.phone .picker-row[aria-selected='true']:not(.here) {
+  background: none;
+}
+.phone .picker-row:active {
+  opacity: 0.55;
+}
+.phone .picker-none {
+  margin: 2px 12px 8px;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--text-2);
+}
 .phone .picker-note {
   font-size: 13px;
 }
 /* Arrow keys and Enter are a keyboard's. */
 .phone .picker-hint {
   display: none;
-}
-
-/* ---- The first run, before there is a workspace: one question to a screen, its button at the
-   bottom where a thumb is. Not under .phone: the app's frame is not drawn yet. ---- */
-@media (max-width: 719px) {
-  html[data-platform='web'] .onboarding-shell {
-    height: 100dvh;
-  }
-  html[data-platform='web'] .welcome-titlebar {
-    height: auto;
-    padding: calc(14px + env(safe-area-inset-top, 0px)) 24px 0;
-  }
-  html[data-platform='web'] .welcome-form {
-    padding-top: 40px;
-  }
-  html[data-platform='web'] .welcome-content {
-    flex: 1;
-    padding: 0 24px 8px;
-  }
-  html[data-platform='web'] .welcome-step {
-    font-size: 14px;
-  }
-  html[data-platform='web'] .welcome-content :is(h1, h2) {
-    font-size: 26px;
-    line-height: 34px;
-    letter-spacing: -0.03em;
-  }
-  html[data-platform='web'] .welcome-fields > p,
-  html[data-platform='web'] .welcome-content .guide-description {
-    margin: 10px 0 28px;
-    font-size: 16px;
-    line-height: 24px;
-  }
-  html[data-platform='web'] .welcome-fields .field {
-    gap: 8px;
-    font-size: 14px;
-  }
-  html[data-platform='web']
-    .welcome-fields
-    .field
-    :is(input:not(:where([type='checkbox'], [type='radio'])), select) {
-    height: 52px;
-    padding: 0 14px;
-    border-color: transparent;
-    border-radius: 12px;
-    background-color: var(--sel);
-    font-size: 17px;
-  }
-  html[data-platform='web'] .welcome-fields .field :is(input, select):focus {
-    border-color: var(--text);
-    background-color: var(--main);
-  }
-  html[data-platform='web'] .welcome-fields .username-input input {
-    padding-left: 34px;
-  }
-  html[data-platform='web'] .username-input > span {
-    left: 14px;
-    top: 15px;
-    font-size: 17px;
-    line-height: 22px;
-  }
-  html[data-platform='web'] .welcome-fields > .form-hint {
-    font-size: 13px;
-    line-height: 20px;
-  }
-  html[data-platform='web'] .welcome-modes button {
-    grid-template-columns: 22px minmax(0, 1fr);
-    padding: 16px 4px;
-  }
-  html[data-platform='web'] .welcome-modes i {
-    width: 22px;
-    height: 22px;
-  }
-  html[data-platform='web'] .welcome-modes [aria-pressed='true'] i {
-    border-width: 7px;
-  }
-  html[data-platform='web'] .welcome-modes strong {
-    font-size: 17px;
-    line-height: 24px;
-  }
-  html[data-platform='web'] .welcome-modes span {
-    font-size: 14px;
-  }
-  html[data-platform='web'] .welcome-footer {
-    width: auto;
-    margin: 0;
-    padding: 12px 24px calc(16px + env(safe-area-inset-bottom, 0px));
-  }
-  html[data-platform='web'] .welcome-footer > div {
-    gap: 10px;
-  }
-  html[data-platform='web'] .welcome-footer .primary {
-    flex: 1;
-    height: 54px;
-    border-radius: 14px;
-    font-size: 17px;
-    font-weight: 650;
-  }
-  html[data-platform='web'] .welcome-footer .muted-button {
-    height: 54px;
-    padding: 0 16px;
-    font-size: 16px;
-  }
 }
 
 /* ---- Small things made easy to hit: the drawn size stays, the area a thumb can press grows ---- */
@@ -802,10 +795,21 @@ b.more-tile {
   font-size: 14px;
 }
 .phone .usage-guide .guide-next {
+  justify-content: center;
+  width: 100%;
   height: 48px;
-  padding: 0 20px;
-  border-radius: 12px;
+  border-radius: 24px;
   font-size: 15px;
+  font-weight: 600;
+}
+.phone .stats-export .secondary,
+.phone .stats-export .secondary:hover:not(:disabled) {
+  height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--sel);
+  font-weight: 600;
 }
 /* A day of the month is pressed anywhere in its square. */
 .phone .month-day {
@@ -817,10 +821,41 @@ b.more-tile {
   inset: 0;
 }
 
+/* A button on a row of settings: the same small pill whatever the row is about. */
+.phone .setting-row :is(.text-button, .secondary, .muted-button),
+.phone .setting-row :is(.text-button, .secondary, .muted-button):hover:not(:disabled) {
+  flex: none;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+.phone .setting-row :is(.text-button, .secondary, .muted-button):disabled {
+  color: var(--text-3);
+}
+/* Two of them take the line under the words, which would be left a few letters wide beside them. */
+.phone .setting-row:has(.setting-controls > .text-button + .text-button) {
+  flex-wrap: wrap;
+}
+.phone .setting-row:has(.setting-controls > .text-button + .text-button) > span {
+  flex: 1 1 100%;
+  max-width: none;
+}
+.phone .setting-row .setting-controls {
+  margin: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 /* ---- Settings: each part a block of rows under its name ---- */
 .phone .settings-nav {
   top: 72px;
-  padding: 2px 16px 10px;
+  padding: 2px 20px 10px;
 }
 .phone .settings-nav > div {
   gap: 6px;
@@ -837,7 +872,7 @@ b.more-tile {
   color: var(--main);
 }
 .phone .settings-content {
-  padding: 0 16px 8px;
+  padding: 0 20px 8px;
 }
 .phone .settings-section {
   position: relative;
@@ -980,4 +1015,67 @@ b.more-tile {
   font-size: 14px;
   font-weight: 550;
   color: var(--text);
+}
+/* ---- Where a page goes on under the timer: it fades there, and is not cut through its letters ---- */
+.phone-tabs::before {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--mini-h) + 12px);
+  left: 0;
+  height: 24px;
+  background: linear-gradient(transparent, var(--main));
+  pointer-events: none;
+}
+.phone .main-content {
+  padding-bottom: 32px;
+}
+.phone .sidebar,
+.phone.sidebar-open .sidebar {
+  padding-bottom: 36px;
+}
+/* A month and a stretch of statistics are turned by their arrows as well as by a finger; the way
+   back to this month is there once it has been left. */
+.phone :is(.month-view, .stats-view) .day-move {
+  gap: 8px;
+}
+.phone :is(.month-view, .stats-view) .day-move button[aria-label] {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--sel);
+  color: var(--text);
+}
+.phone :is(.month-view, .stats-view) .day-move button[aria-label]:disabled {
+  opacity: 0.4;
+}
+.phone .month-view .day-move button:not([aria-label], .here) {
+  order: -1;
+  height: 36px;
+  border-radius: 18px;
+}
+.phone .stats-view .page-side {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.phone .stats-view .page-side .day-move {
+  order: 2;
+}
+.phone .month-grid {
+  border-bottom: 1px solid var(--rule);
+}
+.phone .empty .empty-first {
+  max-width: none;
+  margin-top: 4px;
+}
+.phone .empty .empty-first li {
+  min-height: 0;
+}
+.phone .empty-first button {
+  height: 60px;
+  font-size: 16px;
 }

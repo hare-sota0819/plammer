@@ -1,0 +1,103 @@
+// What has to hold on a phone in every browser engine: the first line answers to the name, the
+// sheets are as tall as what is in them, and nothing sticks out sideways. smoke.cjs runs it in
+// Chromium and webkit.cjs in the engine of Safari.
+const assert = require('node:assert/strict');
+
+const command = (page, name, payload) =>
+  page.evaluate(([n, p]) => window.focusdesk.command(n, p), [name, payload]);
+
+/** It slides in, for as long as the machine takes to draw that; then it stands. */
+const settled = (page, selector) =>
+  page.waitForFunction((sheet) => {
+    const box = [...document.querySelectorAll(sheet)].find((el) => el.getClientRects().length);
+    return !!box && box.getAnimations().every((move) => move.playState === 'finished');
+  }, selector);
+
+/** How a sheet stands: the room over the screen's bottom, and the emptiness under its last line. */
+const standing = (page, selector) =>
+  page.evaluate((sheet) => {
+    const box = [...document.querySelectorAll(sheet)].find((el) => el.getClientRects().length);
+    if (!box) return null;
+    const at = box.getBoundingClientRect(),
+      boxes = [...box.querySelectorAll('*')]
+        .map((el) => el.getBoundingClientRect())
+        .filter((rect) => rect.width && rect.height)
+        .sort((a, b) => a.top - b.top);
+    // The tallest band of the sheet that nothing in it stands on.
+    let reached = at.top,
+      gap = 0;
+    for (const rect of boxes) {
+      // A box that only holds others is not something to look at.
+      if (rect.height > at.height * 0.6) continue;
+      gap = Math.max(gap, rect.top - reached);
+      reached = Math.max(reached, rect.bottom);
+    }
+    return {
+      gap: Math.max(gap, Math.min(at.bottom, innerHeight) - reached),
+      over: Math.round(innerHeight - at.bottom),
+      top: at.top,
+    };
+  }, selector);
+
+async function check(page, url) {
+  await page.goto(url);
+  const kept = await page
+    .waitForFunction(() => document.documentElement.dataset.storage)
+    .then((handle) => handle.jsonValue());
+  assert.notEqual(kept, 'failed');
+  const wide = async (where) =>
+    assert.ok(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      `${where}: wider than the screen`,
+    );
+
+  // The first line asks, and becomes a greeting with the name in it.
+  await page.getByRole('heading', { name: '당신은 누구인가요?' }).waitFor();
+  await page.getByLabel('이름', { exact: true }).fill('소타');
+  await page.getByRole('heading', { name: /^소타님, / }).waitFor();
+  await wide('the first page');
+  const [word, tail] = await page.evaluate(() =>
+    ['.hello-word', '.hello-tail'].map((part) => {
+      const { left, right } = document.querySelector(part).getBoundingClientRect();
+      return { left, right };
+    }),
+  );
+  assert.ok(word.right <= tail.left + 1, 'the highlighter runs over the next letter');
+
+  await command(page, 'onboarding:done', { username: '소타', goalName: '', goalDate: '' });
+  const project = await command(page, 'project:add', { name: '밤식빵', color: '#d1911a' });
+  for (const title of ['반죽', '굽기'])
+    await command(page, 'task:add', { projectId: project.id, title, notes: '', tags: [] });
+  await page.reload();
+  await page.getByRole('navigation', { name: '화면 전환' }).waitFor();
+  const sheets = [
+    ['.context-menu', () => page.getByRole('button', { name: '추가', exact: true }).click()],
+    ['.task-picker', () => page.locator('.bar-open').click()],
+    ['.sheet', () => page.locator('.day-jump').click()],
+  ];
+  for (const [sheet, open] of sheets) {
+    await open();
+    await settled(page, sheet);
+    const at = await standing(page, sheet);
+    assert.ok(at, `${sheet} did not open`);
+    assert.ok(at.over >= -1 && at.over <= 1, `${sheet} stands ${at.over}px off the bottom`);
+    assert.ok(at.top >= 0, `${sheet} is taller than the screen`);
+    assert.ok(at.gap <= 72, `${sheet} has ${Math.round(at.gap)}px of nothing in it`);
+    await wide(sheet);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(400);
+  }
+
+  // Another month can be come to, and this one gone back to.
+  const go = (name) => page.getByRole('button', { name, exact: true }).click();
+  await go('달력');
+  const title = () => page.locator('.month-title').textContent();
+  const now = await title();
+  await go('이전 달');
+  assert.notEqual(await title(), now, 'the month did not turn');
+  await wide('the calendar');
+  await go('이번 달');
+  assert.equal(await title(), now);
+}
+
+module.exports = { check };

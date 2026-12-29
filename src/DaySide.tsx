@@ -4,6 +4,8 @@ import type { Ctx } from './ctx';
 import type { Task } from './types';
 import { TimerExtras } from './StudyPanels';
 import { SWITCH } from './TaskPicker';
+import Empty from './Empty';
+import { usePhone } from './phone';
 import { isMac, keyLabel } from './platform';
 import {
   compareDue,
@@ -235,9 +237,10 @@ export function Unscheduled({
   ctx: Ctx;
   tasks: Task[];
   matches: (task: Task) => boolean;
-  newTask: () => void;
+  newTask: (title?: string) => void;
 }) {
-  const range = dayRange(ctx.day),
+  const phone = usePhone(),
+    range = dayRange(ctx.day),
     calendarDay = dayKey(new Date(ctx.now));
   const planned = new Set(
     ctx.data.plans
@@ -286,17 +289,37 @@ export function Unscheduled({
         </section>
       )}
       <section className="unscheduled" aria-label="시간을 안 정한 업무">
-        <h2>
-          시간을 안 정한 업무<em className="num">{count}</em>
-        </h2>
+        {/* With no work at all the words under it say so, and larger. */}
+        {(!phone || list.length > 0 || planned.size > 0) && (
+          <h2>
+            시간을 안 정한 업무<em className="num">{count}</em>
+          </h2>
+        )}
         {count > 0 && (
           <p className="side-hint">
-            ＋를 누르면 {ctx.day === ctx.today ? '오늘' : '이날'} 시간표에 넣을 수 있어요
+            <b>+</b> 버튼을 누르면 {ctx.day === ctx.today ? '오늘' : '이날'} 시간표에 넣을 수 있어요
           </p>
         )}
-        <button className="new-task" onClick={newTask}>
+        <button className="new-task" onClick={() => newTask()}>
           새 업무 추가<span aria-hidden="true">＋</span>
         </button>
+        {!list.length &&
+          (ctx.data.tasks.some((task) => !task.archived && !task.completed) ? (
+            <Empty small title={planned.size ? '모두 제자리를 찾았어요' : '여기에는 없어요'}>
+              {planned.size && '남은 업무에 빠짐없이 시간이 정해져 있어요.'}
+            </Empty>
+          ) : (
+            <Empty
+              small={!phone}
+              title={phone ? '머릿속에 있는 일부터 적어 볼까요?' : '아직 적어 둔 게 없어요'}
+              first={!phone ? undefined : ctx.data.settings.useMode === 'work' ? 'work' : 'study'}
+              onFirst={newTask}
+            >
+              {phone
+                ? '적어 두면 잠깐 잊고 있어도 돼요.'
+                : '하나만 적어도 바로 시작하거나 시간표에 놓을 수 있어요.'}
+            </Empty>
+          ))}
         <ul>
           {list.map((task) => (
             <li
