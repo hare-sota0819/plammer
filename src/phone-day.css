@@ -275,12 +275,42 @@
   bottom: auto;
   height: 31px;
 }
+.pd-gap:has(> .to) {
+  margin-bottom: 14px;
+}
 .pd-gap > span {
   grid-column: 3 / -1;
   padding-left: 10px;
   font-size: 13px;
   line-height: 18px;
   color: var(--text-3);
+}
+/* All of an empty stretch takes a plan; its plus stands under the circles of what is done. */
+.pd-free,
+.pd-free:hover:not(:disabled) {
+  position: absolute;
+  inset: 0 10px 0 calc(var(--time) + 4px);
+  display: grid;
+  place-items: center end;
+  padding: 0 12px 0 0;
+  border-radius: 14px;
+  background: none;
+  color: var(--text-3);
+}
+.pd-free:active:not(:disabled) {
+  background: var(--sel);
+}
+.pd-free svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.pd-gap:is(.now, .lead) > .pd-free {
+  place-items: start end;
+  padding-top: calc(var(--now, 0px) - 12px);
 }
 /* The part of an empty stretch that is already behind, and the moment it is now. */
 .pd-gap i.now {

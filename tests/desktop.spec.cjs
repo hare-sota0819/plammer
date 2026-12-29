@@ -2632,6 +2632,68 @@ test('a plan is carried and drawn out by its capsule, and an empty stretch takes
     await launched.close();
   }
 });
+test('a day goes on to midnight: its last quarter and its first take a plan, and one is carried there', async () => {
+  test.skip(isMac, 'Time plans are made in Apple’s calendar on a Mac');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archive-whole-'));
+  testWorkspace(dir);
+  const launched = await electron.launch({
+    args: [path.resolve('.')],
+    env: { ...process.env, FOCUSDESK_TEST: '1', FOCUSDESK_DATA_DIR: dir },
+  });
+  try {
+    const win = await launched.firstWindow();
+    await win.waitForLoadState('domcontentloaded');
+    const day = win.locator('.day-scroll'),
+      form = win.getByRole('dialog', { name: '시간 계획 추가' }),
+      ends = win.locator('.day-line > time'),
+      /** Scrolled all the way, a press beside the line this far from its end or its beginning. */
+      press = async (end) => {
+        await day.evaluate((el, to) => (el.scrollTop = to ? el.scrollHeight : 0), end);
+        const box = await win.locator('.day-line').boundingBox();
+        await win.mouse.click(box.x + 260, end ? box.y + box.height - 8 : box.y + 8);
+      };
+    // Today is opened at now, and what is ahead of it reaches to midnight.
+    await expect(win.locator('.day-now')).toBeInViewport();
+    const whole = () => win.locator('.day-line').evaluate((el) => el.offsetHeight);
+    expect(await whole()).toBeGreaterThanOrEqual(24 * 62);
+    // A day ahead with nothing on it opens in the morning.
+    await win.getByRole('button', { name: '다음 날', exact: true }).click();
+    await expect(win.locator('.day-first')).toBeInViewport();
+    await expect(ends.first()).toHaveText('00:00');
+    await expect(ends.last()).toHaveText('00:00');
+    await press(false);
+    await expect(form.getByLabel('시작 시각')).toHaveValue('00:15');
+    await form.getByRole('button', { name: '취소' }).click();
+    await press(true);
+    await expect(form.getByLabel('시작 시각')).toHaveValue('23:45');
+    await form.getByLabel('시작 시각').fill('09:00');
+    await form.getByRole('button', { name: '계획 저장' }).click();
+    const item = win.locator('.day-item.plan');
+    await expect(item).toContainText('09:00 – 10:00');
+    await expect(item).toBeInViewport({ ratio: 1 });
+    // With a plan on it the day still goes on to its end, and the plan can be carried there.
+    await expect(ends.last()).toHaveText('00:00');
+    await day.evaluate((el) => (el.scrollTop = 0));
+    const cap = await item.locator('.day-cap').boundingBox(),
+      frame = await day.boundingBox();
+    await win.mouse.move(cap.x + 22, cap.y + 30);
+    await win.mouse.down();
+    await win.mouse.move(cap.x + 22, cap.y + 60, { steps: 4 });
+    // Held at the lower edge the day runs on under it, as far as it goes.
+    await win.mouse.move(cap.x + 22, frame.y + frame.height - 4, { steps: 6 });
+    await expect(win.locator('.day-pill')).toHaveText('23:00 – 00:00');
+    await win.mouse.up();
+    await expect(item).toContainText('23:00 – 00:00');
+    await expect
+      .poll(async () => {
+        const { plans } = await win.evaluate(() => window.focusdesk.command('snapshot'));
+        return new Date(plans[0].startAt).getHours();
+      })
+      .toBe(23);
+  } finally {
+    await launched.close();
+  }
+});
 test('the first day begins with a record of a length; plans are changed and a new day is followed', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archive-first-'));
   const store = new Store(path.join(dir, 'focusdesk.sqlite'));

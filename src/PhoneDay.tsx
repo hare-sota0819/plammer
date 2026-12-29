@@ -8,7 +8,7 @@ import { extra, overlap, overOf, tall } from './day-layout';
 import Empty from './Empty';
 import { Picture, projectPicture } from './pictures';
 import type { Task } from './types';
-import { dayRange, duration, span, timeOf } from './utils';
+import { dayRange, duration, firstStart, span, timeOf } from './utils';
 
 const NEUTRAL = 'var(--text-3)',
   MINUTE = 60000,
@@ -165,10 +165,7 @@ export default function PhoneLine({
           )}
         </div>
       );
-    // The next half hour today, nine o'clock on a day ahead: what the plan's form offers too.
-    const range = dayRange(day),
-      next = Math.ceil((now + MINUTE) / (30 * MINUTE)) * 30 * MINUTE,
-      start = isToday ? Math.min(next, range.end - 60 * MINUTE) : range.start + 9 * 60 * MINUTE;
+    const start = firstStart(day, now);
     return (
       <div className={`pd-line blank${turn.from}`} key={day} ref={top}>
         {isToday && (
@@ -217,7 +214,28 @@ export default function PhoneLine({
       </div>
     );
   }
-  const first = list[0];
+  const first = list[0],
+    close = dayRange(day).end;
+  /** When something can still go in an empty stretch: from its beginning, or from now on. */
+  const roomFrom = (from: number, to: number) => {
+    const step = 15 * MINUTE,
+      start = Math.ceil(Math.max(from, isToday ? now : 0) / step) * step;
+    return !past && !search && to - start >= step ? start : 0;
+  };
+  /** All of the stretch takes a plan where it is pressed; its plus stands under the circles. */
+  const free = (start: number) =>
+    start > 0 &&
+    !drag && (
+      <button
+        className="pd-free"
+        aria-label={`${timeOf(start)}부터 빈 시간에 계획 넣기`}
+        onClick={() => ctx.open({ type: 'plan', startAt: start })}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 6v12M6 12h12" />
+        </svg>
+      </button>
+    );
   // How far the day has been spoken for by each point: one long plan can outlast those after it.
   let far = 0;
   // Now is in or after the last thing that has begun, or in what is being timed (day-layout.ts).
@@ -234,6 +252,7 @@ export default function PhoneLine({
             {timeOf(now)}
           </time>
           <span>{until(first.from - now)} 첫 일정</span>
+          {free(roomFrom(now, first.from))}
         </div>
       )}
       {list.map((item, index) => {
@@ -286,7 +305,13 @@ export default function PhoneLine({
             current={current}
           />
         );
-        const rest = next ? room(gap) : 44;
+        // After the last one the day goes on to its end.
+        const start = roomFrom(end, next ? next.from : close),
+          stop = next ? next.from : start ? close : 0,
+          rest = stop ? room(stop - end) : 44,
+          nowTop = stop
+            ? Math.min(rest - NEAR, Math.max(NEAR, ((now - end) / Math.max(1, stop - end)) * rest))
+            : rest - NEAR;
         // Where a carried plan would land: an empty outline, with its times beside it.
         const slot = !!drag && !drag.dropped && item.key === drag.key;
         return (
@@ -384,13 +409,8 @@ export default function PhoneLine({
               </div>
             ) : (
               <div
-                className={`pd-gap${next ? '' : ' end'}${behind && !between ? ' behind' : ''}${between && !fresh ? ' now' : ''}`}
-                style={
-                  {
-                    '--h': `${rest}px`,
-                    '--now': `${next ? Math.min(rest - NEAR, Math.max(NEAR, ((now - end) / Math.max(1, gap)) * rest)) : rest - NEAR}px`,
-                  } as React.CSSProperties
-                }
+                className={`pd-gap${stop ? '' : ' end'}${behind && !between ? ' behind' : ''}${between && !fresh ? ' now' : ''}`}
+                style={{ '--h': `${rest}px`, '--now': `${nowTop}px` } as React.CSSProperties}
               >
                 {!fresh && !(slot && end === item.to) && !(between && now < end) && (
                   <time className="pd-at num">{timeOf(end)}</time>
@@ -400,28 +420,18 @@ export default function PhoneLine({
                     {timeOf(now)}
                   </time>
                 ) : (
-                  between &&
-                  (next ? (
+                  between && (
                     <>
-                      <i
-                        className="now"
-                        style={{
-                          height: Math.min(
-                            rest - NEAR,
-                            Math.max(NEAR, ((now - end) / Math.max(1, gap)) * rest),
-                          ),
-                        }}
-                      />
-                      {mark(end, next.from, rest)}
+                      <i className="now" style={{ height: nowTop }} />
+                      {stop ? (
+                        mark(end, stop, rest)
+                      ) : (
+                        <time className="pd-here num" ref={setHere} style={{ top: nowTop }}>
+                          {timeOf(now)}
+                        </time>
+                      )}
                     </>
-                  ) : (
-                    <>
-                      <i className="now" style={{ height: rest - NEAR }} />
-                      <time className="pd-here num" ref={setHere} style={{ top: rest - NEAR }}>
-                        {timeOf(now)}
-                      </time>
-                    </>
-                  ))
+                  )
                 )}
                 {next ? (
                   <span>
@@ -429,9 +439,17 @@ export default function PhoneLine({
                       ? `${until(next.from - now)} 다음 일정`
                       : `빈 시간 ${span(gap / 1000)}`}
                   </span>
+                ) : between ? (
+                  <span>
+                    {stop
+                      ? `오늘은 ${span((stop - now) / 1000)} 남았어요`
+                      : '오늘 계획은 여기까지예요'}
+                  </span>
                 ) : (
-                  between && <span>오늘 계획은 여기까지예요</span>
+                  stop > 0 && <span>빈 시간 {span((stop - end) / 1000)}</span>
                 )}
+                {!next && stop > 0 && <time className="pd-at to num">{timeOf(stop)}</time>}
+                {free(start)}
               </div>
             )}
           </Fragment>
@@ -483,16 +501,21 @@ function Words({
   waits: string;
   current: Ctx['current'];
 }) {
-  const over = overOf(item);
-  const times =
-    live && item.kind === 'loose'
+  const over = overOf(item),
+    // A plan that goes on past midnight is said with all of its time, not only this day's part.
+    { plan } = item,
+    whole = plan && plan.endAt - plan.startAt > item.end - item.start ? plan : null;
+  const times = whole
+    ? `${whole.startAt < item.start ? '전날 ' : ''}${timeOf(whole.startAt)} – ${whole.endAt > item.end ? '다음 날 ' : ''}${timeOf(whole.endAt)}`
+    : live && item.kind === 'loose'
       ? `${timeOf(item.from)}부터`
       : `${timeOf(item.kind === 'plan' ? item.start : item.from)} – ${timeOf(item.kind === 'plan' ? item.end : item.to)}`;
   return (
     <>
       <span className="w">
         {times}
-        {item.kind === 'plan' && ` · ${span((item.end - item.start) / 1000)}`}
+        {item.kind === 'plan' &&
+          ` · ${span((whole ? whole.endAt - whole.startAt : item.end - item.start) / 1000)}`}
         {item.kind === 'event' && item.event?.calendar && ` · ${item.event.calendar}`}
       </span>
       <b>{title}</b>

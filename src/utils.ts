@@ -27,6 +27,14 @@ export function dayRange(key: string) {
     end: end.getTime() + dayStartHour * 3600000,
   };
 }
+/** Where a first plan of a day goes: the next half hour today, nine o'clock on any other. With the
+    day nearly over it is the next five minutes, so that it still belongs to this one. */
+export function firstStart(day: string, now: number) {
+  const { start, end } = dayRange(day),
+    next = (minutes: number) => Math.ceil((now + 60000) / (minutes * 60000)) * minutes * 60000;
+  if (day !== recordDay(now)) return Math.max(start, fromDay(day).getTime() + 9 * 3600000);
+  return next(30) < end ? next(30) : Math.min(next(5), end - 5 * 60000);
+}
 export function clock(seconds: number) {
   const s = Math.max(0, Math.floor(seconds)),
     h = Math.floor(s / 3600),
