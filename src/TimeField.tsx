@@ -43,6 +43,7 @@ export default function TimeField({
   label,
   value,
   from,
+  to,
   disabled,
   empty,
   onChange,
@@ -50,6 +51,8 @@ export default function TimeField({
   label: string;
   value: string;
   from?: string;
+  /** No time after this one is offered: a record cannot end later than now. */
+  to?: string;
   disabled?: boolean;
   /** What stands in it with no time set, where it may be left without one. */
   empty?: string;
@@ -62,10 +65,12 @@ export default function TimeField({
   const open = text !== null;
   const start = from ? minutesOf(from) : 0;
   const times = from
-    ? [15, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360, 480].map((length) => ({
-        time: clockOf(start + length),
-        length,
-      }))
+    ? [15, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360, 480]
+        .map((length) => ({
+          time: clockOf(start + length),
+          length,
+        }))
+        .filter(({ length }, index) => !index || !to || start + length <= minutesOf(to))
     : Array.from({ length: 48 }, (_, index) => ({ time: clockOf(index * 30), length: 0 }));
   // Where the list stands before anything was chosen in it: at the time that is set, or after it.
   const near = Math.max(

@@ -24,6 +24,7 @@ import {
   Download,
   FolderPlus,
   LayoutTemplate,
+  Hourglass,
   ListMinus,
   ListPlus,
   Pencil,
@@ -43,6 +44,7 @@ import { useDimmed, usePhone, usePullDown, useSlideOut } from './phone';
 // the line's words is the one drawn.
 const ICONS: [RegExp, ReactNode][] = [
   [/삭제|지우기|비우기/, <Trash2 />],
+  [/^길이/, <Hourglass />],
   [/복제/, <Copy />],
   [/프로젝트로/, <FolderInput />],
   [/새 목표/, <Target />],

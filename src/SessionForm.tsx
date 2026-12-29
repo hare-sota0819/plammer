@@ -81,6 +81,7 @@ function DayAndTime({
           label={`${name} 시각`}
           value={time}
           from={from}
+          to={day === dayKey(new Date()) ? timeOf(Date.now()) : undefined}
           disabled={disabled}
           onChange={(next) => onChange(`${day}T${next}`)}
         />

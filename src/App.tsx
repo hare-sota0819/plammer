@@ -1101,9 +1101,11 @@ export default function App() {
       at = open.findIndex((t) => t.id === task.id),
       queued = queue.some((t) => t.id === task.id),
       changes = taskChanges(ctx, [task]);
+    // Under what can be done with a plan or a record, it is said that these are about the task.
+    const its = first.length ? '업무 ' : '';
     const entries: MenuEntry[] = [
       ...first,
-      { label: '수정', onSelect: () => ctx.open({ type: 'task', task }) },
+      { label: `${its}수정`, onSelect: () => ctx.open({ type: 'task', task }) },
     ];
     if (!task.completed) {
       if (current?.taskId !== task.id)
@@ -1143,14 +1145,14 @@ export default function App() {
     entries.push(
       null,
       {
-        label: '복제',
+        label: `${its}복제`,
         onSelect: () =>
           void run<Task & { undo?: number }>('task:copy', { id: task.id }).then(
             (copy) => copy && undoable('업무를 복제했어요.', copy.undo),
           ),
       },
-      { label: '보관', onSelect: () => archiveTasks(ctx, [task]) },
-      { label: '삭제', danger: true, onSelect: () => deleteTasks(ctx, [task]) },
+      { label: `${its}보관`, onSelect: () => archiveTasks(ctx, [task]) },
+      { label: `${its}삭제`, danger: true, onSelect: () => deleteTasks(ctx, [task]) },
     );
     ctx.menu(event, task.title, entries);
   };
