@@ -398,6 +398,15 @@
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
+.month-day > .month-more.beside {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+.month-grid.small .month-day > .month-more.beside {
+  top: 8px;
+  right: 4px;
+}
 .month-day.other :is(.month-items, .month-well) {
   opacity: 0.55;
 }

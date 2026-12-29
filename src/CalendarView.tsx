@@ -38,7 +38,7 @@ const WELL = 100,
   FULL = 2 * 3600;
 
 // A square: the least it is high, the number at its top, the time at its foot, one line.
-const LOW = 98,
+const LOW = 82,
   NUMBER = 34,
   FOOT = 24,
   LINE = 20,
@@ -300,14 +300,14 @@ export default function CalendarView({
                   while (rows.length < at) rows.push(null);
                   rows[at] = band;
                 }
-                // What is still to be done has the room first; what is done comes after it.
-                const single = items.filter((item) => !item.days);
-                rows.push(
-                  ...single.filter((item) => !item.done),
-                  ...single.filter((item) => item.done),
-                );
+                // What is still ahead has the room first, then what is over, then what is done.
+                const rank = (item: DayItem) =>
+                  item.done ? 2 : item.to !== undefined && item.to <= now ? 1 : 0;
+                rows.push(...items.filter((item) => !item.days).sort((a, b) => rank(a) - rank(b)));
                 while (rows.length && rows.at(-1) === null) rows.pop();
-                const cut = rows.length > room ? room - 1 : rows.length,
+                // With room for one line only, the count stands up beside the number instead.
+                const beside = room === 1 && rows.length > 1,
+                  cut = beside ? 1 : rows.length > room ? room - 1 : rows.length,
                   drawn = rows.slice(0, cut),
                   hidden = items.length - drawn.filter(Boolean).length;
                 const card = cards.shown?.day === key ? cards.shown : null;
@@ -412,9 +412,9 @@ export default function CalendarView({
                       })}
                     </ul>
                     {hidden > 0 && (
-                      <button className="month-more" onClick={press}>
+                      <button className={`month-more${beside ? ' beside' : ''}`} onClick={press}>
                         +{hidden}
-                        {!small && '개 더'}
+                        {!small && !beside && '개 더'}
                       </button>
                     )}
                   </div>

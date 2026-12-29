@@ -3044,7 +3044,7 @@ test('the calendar shows the month for planning and the settings window scrolls 
     // A window this narrow shows the timer or the list; switch to the list.
     await win.getByRole('navigation', { name: '화면 전환' }).getByRole('button').first().click();
     await expect(cell.locator('.month-item').first()).toContainText('기말 시작');
-    await expect(cell.locator('.month-item.due').first()).toBeVisible();
+    await expect(cell.locator('.month-more')).toHaveText(/^\+\d+$/);
     expect(
       await win.evaluate(
         () =>
