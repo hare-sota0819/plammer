@@ -4,6 +4,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { randomUUID } = require('node:crypto');
 const { withDefaults } = require('./prefs.cjs');
+const { dayOf, moment } = require('./events.cjs');
 const brand = require('./brand.cjs');
 
 const SHORTCUTS = {
@@ -29,6 +30,8 @@ function createExtras({
   stopSession,
   toggleWidget,
   mainWindow,
+  // The connected calendars' events, for announcing them.
+  calendarEvents = () => [],
   testing = false,
   now = Date.now,
 }) {
@@ -37,6 +40,8 @@ function createExtras({
   let pomodoros = 0; // completed pomodoros in a row, for the long break
   let cappedSession = null;
   const announcedPlans = new Set(); // plans whose start has already been notified
+  let alertsTo = now(), // up to when events and deadlines have been announced
+    grownOn = ''; // the day repeating plans were last laid out on
   const hhmm = (timestamp) =>
     new Date(timestamp).toLocaleTimeString('ko-KR', {
       hour: '2-digit',
@@ -114,6 +119,10 @@ function createExtras({
     announcedPlans.delete(plan.id);
     return plan;
   }
+  /** It was moved along with others: it is announced again at its new time. */
+  function forgetPlan(id) {
+    announcedPlans.delete(id);
+  }
   function clearBreak() {
     rest = null;
     pending = null;
@@ -138,16 +147,30 @@ function createExtras({
       }
       broadcast();
     }
-    // A plan announces itself once when its time comes, unless that task is already being timed.
-    for (const plan of store.plansStarting(now() - 60000, now())) {
-      if (announcedPlans.has(plan.id)) continue;
-      announcedPlans.add(plan.id);
-      const task = store.task(plan.taskId);
-      if (!task || task.completed || task.archived || timer.state?.taskId === plan.taskId) continue;
-      if (store.projects().find((project) => project.id === task.projectId)?.archived) continue;
-      notify('계획한 시간', `${task.title} · ${hhmm(plan.startAt)}–${hhmm(plan.endAt)}`);
-      play('plan');
-      notice(`계획한 시간이에요: ${task.title}`);
+    // A plan announces itself once when its time comes, or some minutes ahead of it, unless that
+    // task is already being timed.
+    if (p.planAlert >= 0)
+      for (const plan of store.plansStarting(
+        now() + p.planAlert * 60000 - 60000,
+        now() + p.planAlert * 60000,
+      )) {
+        if (announcedPlans.has(plan.id)) continue;
+        announcedPlans.add(plan.id);
+        const task = store.task(plan.taskId);
+        if (!task || task.completed || task.archived || timer.state?.taskId === plan.taskId)
+          continue;
+        if (store.projects().find((project) => project.id === task.projectId)?.archived) continue;
+        const ahead = p.planAlert ? `${minutesText(p.planAlert)} 뒤 시작` : '';
+        notify(ahead || '계획한 시간', `${task.title} · ${hhmm(plan.startAt)}–${hhmm(plan.endAt)}`);
+        play('plan');
+        notice(ahead ? `${ahead}이에요: ${task.title}` : `계획한 시간이에요: ${task.title}`);
+      }
+    // The others need no more than a look every quarter of a minute.
+    if (now() - alertsTo >= 15000) announce(p);
+    const day = today();
+    if (grownOn !== day) {
+      grownOn = day;
+      if (store.growSeries(now()).length) broadcast();
     }
     const active = timer.snapshot();
     if (!active || active.status !== 'running') return;
@@ -172,6 +195,84 @@ function createExtras({
           `${p.idleMinutes}분 동안 입력이 없어 일시정지했어요. 자리 비운 시간은 기록에서 뺐어요.`,
         );
       }
+    }
+  }
+
+  const minutesText = (minutes) =>
+    minutes % 1440 === 0
+      ? `${minutes / 1440}일`
+      : minutes % 60 === 0
+        ? `${minutes / 60}시간`
+        : minutes > 60
+          ? `${Math.floor(minutes / 60)}시간 ${minutes % 60}분`
+          : `${minutes}분`;
+  /** When each event of the next days is to be announced, and each deadline with an hour. */
+  function alerts(p, from, to) {
+    const found = [],
+      put = (at, title, body, text) => {
+        if (at > from && at <= to) found.push({ at, title, body, text });
+      };
+    const reach = 41 * 86400000;
+    const events = [
+      ...store.eventsBetween(from, to + reach).map((event) => ({
+        title: event.title,
+        allDay: event.allDay,
+        start: event.startAt,
+        end: event.endAt,
+        place: event.place,
+        alert: event.alert,
+      })),
+      ...calendarEvents(),
+    ];
+    for (const event of events) {
+      // A whole day is announced at nine, on the day or as many days before as its own setting says.
+      const lead = event.alert ?? (p.eventAlert < 0 ? -1 : event.allDay ? 0 : p.eventAlert);
+      if (lead < 0) continue;
+      const start = event.allDay ? moment(dayOf(event.start), 9 * 60) : event.start;
+      if (start - lead * 60000 <= from || start - lead * 60000 > to) continue;
+      const when = event.allDay
+        ? lead
+          ? `${minutesText(lead)} 뒤`
+          : '오늘'
+        : `${hhmm(event.start)}–${hhmm(event.end)}`;
+      put(
+        start - lead * 60000,
+        event.allDay ? `${when} 일정` : lead ? `${minutesText(lead)} 뒤 일정` : '일정 시작',
+        [event.title, event.allDay ? '' : when, event.place].filter(Boolean).join(' · '),
+        `${event.allDay ? when : lead ? `${minutesText(lead)} 뒤` : '지금'} 일정이 있어요: ${event.title}`,
+      );
+    }
+    if (p.dueAlert >= 0) {
+      const open = new Set(
+        store
+          .projects()
+          .filter((project) => !project.archived)
+          .map((project) => project.id),
+      );
+      for (const task of store.tasks()) {
+        if (!task.dueTime || task.completed || task.archived || !open.has(task.projectId)) continue;
+        const [h, m] = task.dueTime.split(':').map(Number);
+        put(
+          moment(task.dueDate, h * 60 + m) - p.dueAlert * 60000,
+          p.dueAlert ? `마감 ${minutesText(p.dueAlert)} 전` : '지금 마감',
+          `${task.title} · ${task.dueTime}까지`,
+          p.dueAlert
+            ? `마감이 ${minutesText(p.dueAlert)} 남았어요: ${task.title}`
+            : `지금이 마감이에요: ${task.title}`,
+        );
+      }
+    }
+    return found.sort((a, b) => a.at - b.at);
+  }
+  function announce(p) {
+    const to = now(),
+      // Woken after hours away, only what was just missed is still worth saying.
+      from = Math.max(alertsTo, to - 10 * 60000);
+    alertsTo = to;
+    for (const { title, body, text } of alerts(p, from, to)) {
+      notify(title, body);
+      play('plan');
+      notice(text);
     }
   }
 
@@ -281,23 +382,6 @@ function createExtras({
           timer.setStep(result.activeStep);
         return { result };
       }
-      // The app's main process answers these itself first, to copy plans into Google Calendar.
-      case 'plan:add':
-        return {
-          result: store.addPlan({
-            taskId: String(p.taskId || ''),
-            startAt: p.startAt,
-            endAt: p.endAt,
-            newTask: p.newTask,
-          }),
-        };
-      case 'plan:move':
-        return {
-          result: movePlan(String(p.id || ''), { startAt: p.startAt, endAt: p.endAt }),
-        };
-      case 'plan:delete':
-        store.deletePlan(String(p.id || ''));
-        return { result: null };
       case 'export:save': {
         const file = exportFile(p);
         const extension = path.extname(file.name).slice(1);
@@ -356,6 +440,7 @@ function createExtras({
     startBreak,
     clearBreak,
     movePlan,
+    forgetPlan,
     tick,
     snapshot,
     applyPrefs,

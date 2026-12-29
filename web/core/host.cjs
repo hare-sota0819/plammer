@@ -1,10 +1,12 @@
 // The app's main process without Electron: the same commands on the same store and timer, for a
 // place with no windows, tray, files or system integrations (a Web Worker, or a test).
-// electron/main.cjs is the original; a data command added there belongs here too.
+// What changes the records is the same code (electron/data.cjs); a command that main.cjs answers
+// itself and that is about more than windows or files belongs here too.
 const { randomUUID } = require('node:crypto');
 const { Store } = require('../../electron/store.cjs');
 const { Timer } = require('../../electron/timer.cjs');
 const { createExtras } = require('../../electron/extras.cjs');
+const { createData, text } = require('../../electron/data.cjs');
 const { withDefaults } = require('../../electron/prefs.cjs');
 const brand = require('../../electron/brand.cjs');
 const {
@@ -18,12 +20,6 @@ const {
 // Commands about windows, updates, connected calendars and folders. There is nothing here to act
 // on, so they do nothing rather than fail.
 const DESKTOP_ONLY = /^(widget|main|update|apple|google|data):/;
-
-function text(value, max = 500) {
-  if (typeof value !== 'string' || !value.trim() || value.length > max)
-    throw new Error('입력 내용을 확인해 주세요.');
-  return value.trim();
-}
 
 /**
  * @param {object} options
@@ -44,7 +40,7 @@ function createHost({
   seed,
 }) {
   const store = new Store(dbPath);
-  let timer, extras;
+  let timer, extras, data;
   let pendingRecordImport = null;
 
   if (seed && !store.getSetting('onboarded') && !store.projects().length) seed(store);
@@ -78,7 +74,7 @@ function createHost({
       goalDate: saved.goalDate || '',
       goalEndDate: saved.goalEndDate || '',
       empty: !row(
-        'SELECT (SELECT COUNT(*) FROM projects)+(SELECT COUNT(*) FROM tasks)+(SELECT COUNT(*) FROM sessions) AS count',
+        'SELECT (SELECT COUNT(*) FROM projects)+(SELECT COUNT(*) FROM tasks)+(SELECT COUNT(*) FROM sessions)+(SELECT COUNT(*) FROM events) AS count',
       ).count,
     };
   }
@@ -104,6 +100,7 @@ function createHost({
         ownClient: false,
         connected: false,
         account: '',
+        accounts: [],
         calendars: [],
         events: [],
         lastSync: null,
@@ -190,6 +187,7 @@ function createHost({
     stopSession,
     now,
   });
+  data = createData({ store, timer, extras, now });
   extras.applyPrefs();
   if (timer.state?.recovered) {
     if (keepRunning) {
@@ -200,89 +198,12 @@ function createHost({
     } else notice('앱이 종료되기 전 세션을 일시정지 상태로 복구했어요.');
   }
 
-  function taskInput(p) {
-    if (!p || typeof p !== 'object') throw new Error('업무 정보를 확인해 주세요.');
-    const title = text(p.title);
-    if (
-      p.projectId !== 'inbox' &&
-      !store.projects().some((x) => x.id === p.projectId && !x.archived)
-    )
-      throw new Error('프로젝트를 선택해 주세요.');
-    const date = p.dueDate || '',
-      start = p.startDate || '';
-    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('마감일을 확인해 주세요.');
-    if (start && !/^\d{4}-\d{2}-\d{2}$/.test(start)) throw new Error('시작일을 확인해 주세요.');
-    if (start && date && start > date) throw new Error('시작일은 마감일보다 늦을 수 없어요.');
-    if (
-      typeof p.notes !== 'string' ||
-      p.notes.length > 20000 ||
-      !Array.isArray(p.tags) ||
-      p.tags.length > 20 ||
-      p.tags.some((x) => typeof x !== 'string' || x.length > 50)
-    )
-      throw new Error('메모와 태그를 확인해 주세요.');
-    return {
-      title,
-      projectId: store.projectId(p.projectId),
-      notes: p.notes,
-      tags: [...new Set(p.tags.map((x) => x.trim()).filter(Boolean))],
-      dueDate: date,
-      // A start on the deadline itself says nothing more than the deadline does.
-      startDate: start === date ? '' : start,
-    };
-  }
-
   // Resolves to {result} for a command that changed something, {result, quiet} for one that did not.
   async function run(command, p) {
     let result;
     switch (command) {
       case 'snapshot':
         return { result: snapshot(), quiet: true };
-      case 'project:add':
-      case 'project:update': {
-        const name = text(p.name, 100);
-        // No colour is the default; a chosen one is always stored as #rrggbb.
-        const color = /^#[0-9a-f]{6}$/i.test(p.color) ? p.color.toLowerCase() : '';
-        const mark = typeof p.mark === 'string' ? p.mark : '';
-        if (command === 'project:add') result = store.addProject({ name, color, mark });
-        else store.updateProject(text(p.id), { name, color, mark });
-        break;
-      }
-      case 'project:archive':
-      case 'project:delete': {
-        const id = text(p.id);
-        if (store.task(timer.state?.taskId || '')?.projectId === id) timer.stop();
-        if (command === 'project:archive') store.archiveProject(id, !!p.archived);
-        else store.deleteProject(id);
-        break;
-      }
-      case 'task:add':
-        result = store.addLocalTask(taskInput(p));
-        if (p.priority !== undefined)
-          result = store.updateTaskExtras(result.id, { priority: p.priority });
-        break;
-      case 'task:update':
-        // Saving the task's own window settles its dates, set or not.
-        result = store.updateTask(text(p.id), { ...taskInput(p), needsDate: false });
-        if (p.priority !== undefined)
-          result = store.updateTaskExtras(result.id, { priority: p.priority });
-        break;
-      case 'task:complete':
-      case 'task:archive': {
-        const id = text(p.id);
-        if (timer.state?.taskId === id) timer.stop();
-        result = store.updateTask(
-          id,
-          command === 'task:complete' ? { completed: !!p.completed } : { archived: !!p.archived },
-        );
-        break;
-      }
-      case 'session:add':
-        result = store.addManualSession(p);
-        break;
-      case 'session:delete':
-        store.deleteSession(text(p.id));
-        break;
       case 'timer:start':
         extras.clearBreak();
         result = timer.start(text(p.taskId), p.mode, p.minutes);
@@ -296,20 +217,15 @@ function createHost({
       case 'timer:stop':
         result = stopSession();
         break;
+      case 'timer:reopen':
+        extras.clearBreak();
+        result = timer.reopen(text(p.id));
+        break;
       case 'onboarding:done':
       case 'profile:update':
         result = store.updateProfile(p, { completeOnboarding: command === 'onboarding:done' });
+        store.adoptGoal();
         break;
-      case 'goal:update': {
-        const { name, date, endDate } = store.validateGoal(p.name, p.date, p.endDate ?? '');
-        store.setSetting('preferences', {
-          ...store.getSetting('preferences', {}),
-          goalName: name,
-          goalDate: date,
-          goalEndDate: endDate,
-        });
-        break;
-      }
       case 'settings:update':
         result = store.updatePreferences(p);
         extras.applyPrefs();
@@ -347,7 +263,9 @@ function createHost({
       case 'records:import':
         if (!pendingRecordImport || p.token !== pendingRecordImport.token)
           throw new Error('가져올 기록 파일을 다시 선택해 주세요.');
-        result = importRecords(store, pendingRecordImport.records, p.mappings);
+        result = store.step('기록 가져오기', () =>
+          importRecords(store, pendingRecordImport.records, p.mappings),
+        );
         pendingRecordImport = null;
         break;
       case 'records:cancel':
@@ -355,8 +273,7 @@ function createHost({
         return { result: null, quiet: true };
       default: {
         if (DESKTOP_ONLY.test(command)) return { result: null, quiet: true };
-        // plan:add, plan:move and plan:delete are here too: without Google they are only the store's.
-        const extra = await extras.command(command, p);
+        const extra = (await data.command(command, p)) || (await extras.command(command, p));
         if (!extra) throw new Error('지원하지 않는 요청이에요.');
         return extra;
       }

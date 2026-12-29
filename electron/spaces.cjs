@@ -88,7 +88,7 @@ function summarize(store) {
     goalEndDate: preferences.goalEndDate || '',
     // Nothing in it at all, archived or not: such a space can go without a backup.
     empty: !row(
-      'SELECT (SELECT COUNT(*) FROM projects)+(SELECT COUNT(*) FROM tasks)+(SELECT COUNT(*) FROM sessions) AS count',
+      'SELECT (SELECT COUNT(*) FROM projects)+(SELECT COUNT(*) FROM tasks)+(SELECT COUNT(*) FROM sessions)+(SELECT COUNT(*) FROM events) AS count',
     ).count,
   };
 }
@@ -370,6 +370,11 @@ class Spaces {
     this.within(entry, (store) => this.sign(store, entry));
     this.save();
     return this.describe(entry);
+  }
+  /** Writes down anew what a space that is not open holds, after something was put in it. */
+  noteSummary(entry) {
+    entry.summary = this.within(entry, summarize);
+    this.save();
   }
   /** Runs `work` on a space's store: the open one as it is, another one opened for the moment. */
   within(entry, work) {

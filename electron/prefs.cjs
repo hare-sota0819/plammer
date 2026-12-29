@@ -48,6 +48,19 @@ const SPEC = {
   autoUpdate: { type: 'bool', fallback: true },
   // Light or dark, or whichever the computer is set to.
   theme: { type: 'enum', values: ['system', 'light', 'dark'], fallback: 'system' },
+  // How large everything is drawn, in percent.
+  textSize: { type: 'int', min: 80, max: 150, fallback: 100 },
+  // The day a week begins on: 0 Sunday, 1 Monday.
+  weekStart: { type: 'int', min: 0, max: 1, fallback: 0 },
+  // The calendar as a month of squares or a week of hours.
+  calendarView: { type: 'enum', values: ['month', 'week'], fallback: 'month' },
+  // How many minutes ahead each is announced; -1 for not at all.
+  planAlert: { type: 'int', min: -1, max: 1440, fallback: 0 },
+  eventAlert: { type: 'int', min: -1, max: 40320, fallback: 10 },
+  // Before the hour a task is due at, where it has one.
+  dueAlert: { type: 'int', min: -1, max: 1440, fallback: 60 },
+  // A small sound as the timer starts and as something is ticked off.
+  tapSound: { type: 'bool', fallback: false },
   // The mini timer folds to a small mark while the pointer is away. Off keeps the bar open.
   miniFold: { type: 'bool', fallback: true },
   // The colour the app marks with. A space's own: each can be marked in another.

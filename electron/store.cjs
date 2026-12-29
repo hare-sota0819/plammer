@@ -1,14 +1,18 @@
 const { DatabaseSync } = require('node:sqlite');
 const { randomUUID } = require('node:crypto');
-const { pickPreferences } = require('./prefs.cjs');
+const { pickPreferences, withDefaults } = require('./prefs.cjs');
 const { renewed } = require('./colours.cjs');
+const { eventMethods, dayOf } = require('./events.cjs');
+const { againMethods } = require('./again.cjs');
+const { trashMethods, goalMethods } = require('./trash.cjs');
+const { Journal } = require('./journal.cjs');
 const MARKS = ['square', 'circle', 'triangle', 'diamond', 'squareOutline', 'circleOutline'];
 // Or the picture the person chose for it, by name ("pic:bread"), or none ("pic:"). Not checked against
 // the list of pictures (src/picture-list.ts): one from a later version is kept as it is, not lost.
 const isMark = (mark) => MARKS.includes(mark) || /^pic:[a-z]{0,16}$/.test(mark);
 // The make-up of the database file, as its user_version says. A file from a later make-up is not
 // one this version can be trusted to read.
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 
 class Store {
   constructor(path) {
@@ -34,7 +38,8 @@ class Store {
       .prepare('PRAGMA table_info(plans)')
       .all()
       .map((column) => column.name);
-    for (const name of ['googleEventId', 'googleCalendarId'])
+    // `seriesId`: the repeating plan it is one time of (again.cjs).
+    for (const name of ['googleEventId', 'googleCalendarId', 'seriesId'])
       if (!planColumns.includes(name))
         this.db.exec(`ALTER TABLE plans ADD COLUMN ${name} TEXT NOT NULL DEFAULT ''`);
     // A project's picture, or one of the shapes that earlier versions drew before its name: those now
@@ -87,6 +92,10 @@ class Store {
       ['progressUnit', "TEXT NOT NULL DEFAULT ''"],
       // Set on a task loaded from a saved make-up that had dates there: its own are still to be set.
       ['needsDate', 'INTEGER NOT NULL DEFAULT 0'],
+      // The hour it is due at on its day, "18:00". Empty for any time that day.
+      ['dueTime', "TEXT NOT NULL DEFAULT ''"],
+      // How it comes round again (repeat.mjs), as JSON. Empty when it does not.
+      ['repeat', "TEXT NOT NULL DEFAULT ''"],
     ])
       if (!taskColumns.includes(name)) this.db.exec(`ALTER TABLE tasks ADD COLUMN ${name} ${type}`);
     // The step a session was spent on, kept beside the sessions table rather than in it: versions
@@ -95,6 +104,15 @@ class Store {
     this.db.exec(
       "CREATE TABLE IF NOT EXISTS session_steps (sessionId TEXT PRIMARY KEY, stepId TEXT NOT NULL DEFAULT '', stepTitle TEXT NOT NULL DEFAULT '')",
     );
+    // The app's own events, what repeats, what was ticked off along the way, the goals, and what was
+    // deleted. None of them names another table as its parent: a version from before them deletes
+    // tasks without knowing these are there.
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, title TEXT NOT NULL, allDay INTEGER NOT NULL DEFAULT 0, startDay TEXT NOT NULL, endDay TEXT NOT NULL, startAt INTEGER NOT NULL, endAt INTEGER NOT NULL, repeat TEXT NOT NULL DEFAULT '', skips TEXT NOT NULL DEFAULT '[]', place TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '', alert INTEGER, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS plan_series (id TEXT PRIMARY KEY, taskId TEXT NOT NULL, repeat TEXT NOT NULL, startDay TEXT NOT NULL, minute INTEGER NOT NULL, minutes INTEGER NOT NULL, madeTo TEXT NOT NULL, google INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS dones (id TEXT PRIMARY KEY, taskId TEXT NOT NULL, planId TEXT NOT NULL DEFAULT '', due TEXT NOT NULL DEFAULT '', next TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS goals (id TEXT PRIMARY KEY, name TEXT NOT NULL, date TEXT NOT NULL, endDate TEXT NOT NULL DEFAULT '', pinned INTEGER NOT NULL DEFAULT 0, createdAt INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS trash (id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '{}', data TEXT NOT NULL, deletedAt INTEGER NOT NULL);`);
     // Where a task sits inside its project. Existing ones keep the order they were shown in,
     // most recently changed first; from here on only the user moves them.
     if (!taskColumns.includes('position')) {
@@ -139,6 +157,29 @@ class Store {
         appleEnabled: false,
       });
     // A new workspace is intentionally empty. No example projects or tasks.
+    this.adoptGoal();
+    this.sweepTrash();
+    this.journal = new Journal(this.db);
+  }
+  /**
+   * Does something as one step that can be taken back later (journal.cjs). Whatever `work` changes
+   * it changes at once: nothing in it may wait for an answer.
+   */
+  step(name, work) {
+    return this.journal.record(name, work);
+  }
+  /** The goal kept among the preferences, by the first-run guide or an earlier version, joins the list. */
+  adoptGoal() {
+    const { goalName, goalDate, goalEndDate } = this.getSetting('preferences', {});
+    if (
+      goalName &&
+      goalDate &&
+      !this.goals().some((goal) => goal.name === goalName && goal.date === goalDate)
+    )
+      this.saveGoal(
+        { name: goalName, date: goalDate, endDate: goalEndDate || '' },
+        dayOf(Date.now()),
+      );
   }
   close() {
     this.db.close();
@@ -170,16 +211,11 @@ class Store {
         goalEndDate: goal.endDate,
       });
     }
-    this.db.exec('BEGIN');
-    try {
+    return this.within(() => {
       this.setSetting('preferences', preferences);
       if (completeOnboarding) this.setSetting('onboarded', true);
-      this.db.exec('COMMIT');
       return preferences;
-    } catch (error) {
-      this.db.exec('ROLLBACK');
-      throw error;
-    }
+    });
   }
   // A goal is one day, or a stretch of days that starts on `date` and ends on `endDate`.
   validateGoal(name, date, endDate = '') {
@@ -223,16 +259,11 @@ class Store {
     )
       throw new Error('프로젝트 순서를 확인해 주세요.');
     const place = this.db.prepare('UPDATE projects SET position=? WHERE id=?');
-    this.db.exec('BEGIN');
-    try {
+    this.within(() => {
       [...ids, ...known.filter((id) => !ids.includes(id))].forEach((id, index) =>
         place.run(index + 1, id),
       );
-      this.db.exec('COMMIT');
-    } catch (error) {
-      this.db.exec('ROLLBACK');
-      throw error;
-    }
+    });
   }
   setTaskOrder(projectId, ids) {
     const known = this.db
@@ -246,16 +277,11 @@ class Store {
     )
       throw new Error('업무 순서를 확인해 주세요.');
     const place = this.db.prepare('UPDATE tasks SET position=? WHERE id=?');
-    this.db.exec('BEGIN');
-    try {
+    this.within(() => {
       [...ids, ...known.filter((id) => !ids.includes(id))].forEach((id, index) =>
         place.run(index + 1, id),
       );
-      this.db.exec('COMMIT');
-    } catch (error) {
-      this.db.exec('ROLLBACK');
-      throw error;
-    }
+    });
   }
   nextProjectPosition() {
     return (this.db.prepare('SELECT MAX(position) AS last FROM projects').get().last || 0) + 1;
@@ -324,38 +350,23 @@ class Store {
   isReminderIgnored(id) {
     return !!this.db.prepare('SELECT id FROM ignored_reminders WHERE id=?').get(id);
   }
-  deleteProject(id) {
-    if (!this.projects().some((p) => p.id === id)) throw new Error('프로젝트를 찾을 수 없어요.');
-    this.db.exec('BEGIN');
-    try {
-      for (const task of this.tasks().filter((t) => t.projectId === id))
-        this.ignoreReminder(task.reminderId);
-      this.db
-        .prepare(
-          'INSERT OR IGNORE INTO deleted_sessions SELECT id FROM sessions WHERE taskId IN (SELECT id FROM tasks WHERE projectId=?)',
-        )
-        .run(id);
-      this.db
-        .prepare('DELETE FROM sessions WHERE taskId IN (SELECT id FROM tasks WHERE projectId=?)')
-        .run(id);
-      this.db.exec('DELETE FROM session_steps WHERE sessionId NOT IN (SELECT id FROM sessions)');
-      this.db
-        .prepare('DELETE FROM plans WHERE taskId IN (SELECT id FROM tasks WHERE projectId=?)')
-        .run(id);
-      this.db.prepare('DELETE FROM tasks WHERE projectId=?').run(id);
-      this.db.prepare('DELETE FROM projects WHERE id=?').run(id);
-      const prefs = this.getSetting('preferences', {});
-      if (prefs.reminderLinks?.some((link) => link.projectId === id))
-        this.setSetting('preferences', {
-          ...prefs,
-          reminderLinks: prefs.reminderLinks.filter((link) => link.projectId !== id),
-        });
-      if (this.getSetting('reminderProjectId') === id) this.setSetting('reminderProjectId', null);
-      this.db.exec('COMMIT');
-    } catch (error) {
-      this.db.exec('ROLLBACK');
-      throw error;
-    }
+  /**
+   * The daily goal as it was from each day on, so that a day is held against the goal it had. The
+   * first line says what it was before anything was written down.
+   */
+  logGoal(old, next, now = Date.now()) {
+    const goal = (p) => ({ type: p.dailyGoalType, target: p.dailyGoalTarget, min: p.dailyGoalMin }),
+      same = (a, b) => a.type === b.type && a.target === b.target && a.min === b.min;
+    if (same(goal(old), goal(next))) return;
+    const log = this.getSetting('goalLog', []),
+      from = dayOf(now - next.dayStartHour * 3600000);
+    if (!log.length) log.push({ from: '', ...goal(old) });
+    this.setSetting(
+      'goalLog',
+      [...log.filter((line) => line.from !== from || !line.from), { from, ...goal(next) }].slice(
+        -400,
+      ),
+    );
   }
   updatePreferences(input) {
     const old = this.getSetting('preferences', {}),
@@ -373,6 +384,7 @@ class Store {
         next[key] = input[key];
       }
     Object.assign(next, pickPreferences(input));
+    this.logGoal(withDefaults(old), withDefaults(next));
     const drafts =
       input.reminderLinks === undefined ? old.reminderLinks || [] : input.reminderLinks;
     if (!Array.isArray(drafts) || drafts.length > 20)
@@ -403,8 +415,7 @@ class Store {
         throw new Error('한 프로젝트에는 하나의 미리알림 목록을 연결할 수 있어요.');
       projects.add(key);
     }
-    this.db.exec('BEGIN');
-    try {
+    return this.within(() => {
       next.reminderLinks = drafts.map((link) => ({
         listId: link.listId,
         projectId: link.projectId || this.addProject({ name: link.newProjectName.trim() }).id,
@@ -421,12 +432,8 @@ class Store {
             this.updateTask(task.id, { projectId: link.projectId });
       }
       this.setSetting('preferences', next);
-      this.db.exec('COMMIT');
       return next;
-    } catch (error) {
-      this.db.exec('ROLLBACK');
-      throw error;
-    }
+    });
   }
   reminderListForProject(projectId) {
     const prefs = this.getSetting('preferences', {});
@@ -448,6 +455,7 @@ class Store {
           stuck: !!row.stuck,
           needsDate: !!row.needsDate,
           steps: JSON.parse(row.steps || '[]'),
+          repeat: row.repeat ? JSON.parse(row.repeat) : null,
         }
       : null;
   }
@@ -497,6 +505,8 @@ class Store {
       tags: input.tags || [],
       dueDate: input.dueDate || '',
       startDate: input.startDate || '',
+      dueTime: (input.dueDate && input.dueTime) || '',
+      repeat: input.repeat || null,
       completed: !!input.completed,
       archived: false,
       reminderId: input.reminderId || null,
@@ -513,7 +523,7 @@ class Store {
     };
     this.db
       .prepare(
-        'INSERT INTO tasks(id,projectId,title,notes,tags,dueDate,completed,archived,reminderId,reminderListId,remoteModified,dirty,updatedAt,createdDate,reminderPrefix,managedReminder,completedAt,startDate,position) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        'INSERT INTO tasks(id,projectId,title,notes,tags,dueDate,completed,archived,reminderId,reminderListId,remoteModified,dirty,updatedAt,createdDate,reminderPrefix,managedReminder,completedAt,startDate,position,dueTime,repeat) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
       )
       .run(
         t.id,
@@ -535,6 +545,8 @@ class Store {
         t.completedAt,
         t.startDate,
         t.position,
+        t.dueTime,
+        t.repeat ? JSON.stringify(t.repeat) : '',
       );
     // New rows take the column defaults for the study extras.
     return {
@@ -561,6 +573,8 @@ class Store {
     t.position = t.projectId === old.projectId ? old.position : this.nextTaskPosition(t.projectId);
     // Once a task has a date, or it was decided to leave it without one, the reminder is over.
     t.needsDate = !!t.needsDate && !t.dueDate && !t.startDate;
+    // An hour and a rule belong to a deadline.
+    if (!t.dueDate) t.dueTime = '';
     t.completedAt = !t.completed
       ? null
       : Number.isFinite(patch.completedAt)
@@ -576,7 +590,7 @@ class Store {
     t.dirty = remote ? false : !!patch.dirty || old.dirty || (changedRemote && !!t.reminderListId);
     this.db
       .prepare(
-        'UPDATE tasks SET projectId=?, title=?, notes=?, tags=?, dueDate=?, startDate=?, completed=?, archived=?, reminderId=?, reminderListId=?, remoteModified=?, dirty=?, updatedAt=?, reminderPrefix=?, completedAt=?, position=?, needsDate=? WHERE id=?',
+        'UPDATE tasks SET projectId=?, title=?, notes=?, tags=?, dueDate=?, startDate=?, completed=?, archived=?, reminderId=?, reminderListId=?, remoteModified=?, dirty=?, updatedAt=?, reminderPrefix=?, completedAt=?, position=?, needsDate=?, dueTime=?, repeat=? WHERE id=?',
       )
       .run(
         t.projectId,
@@ -596,6 +610,8 @@ class Store {
         t.completedAt,
         t.position,
         +t.needsDate,
+        t.dueTime,
+        t.repeat ? JSON.stringify(t.repeat) : '',
         id,
       );
     return t;
@@ -742,6 +758,7 @@ class Store {
       endAt,
       googleEventId: '',
       googleCalendarId: '',
+      seriesId: '',
     };
     this.db
       .prepare('INSERT INTO plans (id, taskId, startAt, endAt) VALUES(?,?,?,?)')
@@ -767,6 +784,7 @@ class Store {
     return this.plan(id);
   }
   deletePlan(id) {
+    this.db.prepare('DELETE FROM dones WHERE planId=?').run(id);
     if (!this.db.prepare('DELETE FROM plans WHERE id=?').run(id).changes)
       throw new Error('계획을 찾을 수 없어요.');
   }
@@ -914,8 +932,7 @@ class Store {
     const from = startedAt ?? session.startedAt,
       to = endedAt ?? session.endedAt;
     if (moved) this.checkRecordTimes(from, to, now, id);
-    this.db.exec('BEGIN');
-    try {
+    this.within(() => {
       if (moved)
         this.db
           .prepare(
@@ -927,11 +944,7 @@ class Store {
         // The step it was spent on was one of the other task's.
         this.db.prepare('DELETE FROM session_steps WHERE sessionId=?').run(id);
       }
-      this.db.exec('COMMIT');
-    } catch (error) {
-      this.db.exec('ROLLBACK');
-      throw error;
-    }
+    });
     return this.sessions().find((item) => item.id === id);
   }
   updateSessionTimes(id, startedAt, endedAt, options) {
@@ -945,30 +958,16 @@ class Store {
       .all()
       .map((s) => ({ ...s, segments: JSON.parse(s.segments) }));
   }
-  deleteSession(id) {
-    this.db.exec('BEGIN');
-    try {
-      this.db
-        .prepare('INSERT OR IGNORE INTO deleted_sessions SELECT id FROM sessions WHERE id=?')
-        .run(id);
-      this.db.prepare('DELETE FROM sessions WHERE id=?').run(id);
-      this.db.prepare('DELETE FROM session_steps WHERE sessionId=?').run(id);
-      this.db.exec('COMMIT');
-    } catch (error) {
-      this.db.exec('ROLLBACK');
-      throw error;
-    }
+  /** Takes a record out because its session goes on; when it ends it is written again. */
+  takeSession(id) {
+    this.db.prepare('DELETE FROM sessions WHERE id=?').run(id);
+    this.db.prepare('DELETE FROM session_steps WHERE sessionId=?').run(id);
   }
   saveSessionAndClearTimer(s) {
-    this.db.exec('BEGIN');
-    try {
+    this.within(() => {
       if (s.seconds >= 0.1) this.addSession(s);
       this.setSetting('activeTimer', null);
-      this.db.exec('COMMIT');
-    } catch (error) {
-      this.db.exec('ROLLBACK');
-      throw error;
-    }
+    });
   }
   // A saved make-up of a project: its tasks, in order, with their steps. It carries what is to be
   // done, not what was done, so dates, ticks, review counts and focus records stay behind.
@@ -987,9 +986,7 @@ class Store {
   saveTemplate(projectId, name) {
     if (!this.projects().some((project) => project.id === projectId))
       throw new Error('프로젝트를 찾을 수 없어요.');
-    name = typeof name === 'string' ? name.trim() : '';
-    if (!name || name.length > 60 || /[\x00-\x1f\x7f]/.test(name))
-      throw new Error('구성 이름을 1–60자로 입력해 주세요.');
+    name = this.templateName(name);
     const tasks = this.tasks()
       .filter((task) => task.projectId === projectId && !task.archived)
       .sort((a, b) => a.position - b.position || b.updatedAt - a.updatedAt)
@@ -1026,8 +1023,7 @@ class Store {
     if (!this.projects().some((project) => project.id === projectId && !project.archived))
       throw new Error('프로젝트를 선택해 주세요.');
     const undated = [];
-    this.db.exec('BEGIN');
-    try {
+    this.within(() => {
       for (const item of template.tasks) {
         const task = this.addLocalTask({
           projectId,
@@ -1046,11 +1042,7 @@ class Store {
           undated.push(task.id);
         }
       }
-      this.db.exec('COMMIT');
-    } catch (error) {
-      this.db.exec('ROLLBACK');
-      throw error;
-    }
+    });
     return { added: template.tasks.length, undated };
   }
   // Dates for several tasks at once, as set after loading a make-up. A task left without one is
@@ -1072,23 +1064,37 @@ class Store {
       )
     )
       throw new Error('날짜를 확인해 주세요.');
-    this.db.exec('BEGIN');
-    try {
+    this.within(() => {
       for (const item of items)
         this.updateTask(item.id, {
           startDate: item.startDate === item.dueDate ? '' : item.startDate,
           dueDate: item.dueDate,
           needsDate: false,
         });
-      this.db.exec('COMMIT');
-    } catch (error) {
-      this.db.exec('ROLLBACK');
-      throw error;
-    }
+    });
   }
-  deleteTemplate(id) {
+  renameTemplate(id, name) {
     const all = this.templates();
     if (!all.some((template) => template.id === id)) throw new Error('구성을 찾을 수 없어요.');
+    name = this.templateName(name);
+    if (all.some((template) => template.id !== id && template.name === name))
+      throw new Error('같은 이름의 구성이 이미 있어요.');
+    this.setSetting(
+      'templates',
+      all.map((template) => (template.id === id ? { ...template, name } : template)),
+    );
+  }
+  templateName(value) {
+    const name = typeof value === 'string' ? value.trim() : '';
+    if (!name || name.length > 60 || /[\x00-\x1f\x7f]/.test(name))
+      throw new Error('구성 이름을 1–60자로 입력해 주세요.');
+    return name;
+  }
+  deleteTemplate(id) {
+    const all = this.templates(),
+      template = all.find((one) => one.id === id);
+    if (!template) throw new Error('구성을 찾을 수 없어요.');
+    this.discard('template', template.name, {}, {}, { template });
     this.setSetting(
       'templates',
       all.filter((template) => template.id !== id),
@@ -1100,6 +1106,13 @@ class Store {
       tasks: this.tasks(),
       sessions: this.sessions(),
       plans: this.plans(),
+      series: this.allSeries(),
+      events: this.events(),
+      dones: this.dones(),
+      goals: this.goals(),
+      trash: this.trash(),
+      goalLog: this.getSetting('goalLog', []),
+      undo: this.journal.top()?.name || '',
       templates: this.templateSummaries(),
       settings: this.getSetting('preferences', {
         notifications: true,
@@ -1111,4 +1124,5 @@ class Store {
     };
   }
 }
+Object.assign(Store.prototype, eventMethods, againMethods, trashMethods, goalMethods);
 module.exports = { Store, SCHEMA_VERSION };
