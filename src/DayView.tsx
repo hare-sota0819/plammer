@@ -172,6 +172,11 @@ export default function DayView({
     }),
   );
   const shown = (task?: Task) => !search || !task || matches(task);
+  // The records of the day, or those of what is searched for.
+  const records = sessions.filter((session) => {
+    const task = taskOf(session.taskId);
+    return !search || (!!task && matches(task));
+  });
   const drafts: Omit<Item, 'from' | 'to' | 'length'>[] = plans
     .filter((plan) => shown(taskOf(plan.taskId)))
     .map((plan) => ({
@@ -1166,12 +1171,12 @@ export default function DayView({
             ))}
           </section>
         )}
-        {sessions.length > 0 && (
+        {records.length > 0 && (
           <section className="day-records" aria-label="집중 기록">
             <h2>
-              집중 기록 <em className="num">{sessions.length}</em>
+              집중 기록 <em className="num">{records.length}</em>
             </h2>
-            {sessions.map((session) => {
+            {records.map((session) => {
               const task = taskOf(session.taskId),
                 title = task?.title || '보관한 업무',
                 step = stepLabel(task, session.stepId, session.stepTitle);

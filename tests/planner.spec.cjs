@@ -315,6 +315,14 @@ test('plans repeat and are copied, a session stopped by mistake goes on, and the
     await expect.poll(async () => (await snapshot()).timer?.status).toBe('running');
     expect((await snapshot()).sessions).toHaveLength(0);
     await command('timer:stop');
+    // The search of a day goes for its records too.
+    const records = win.locator('.day-record');
+    await expect(records).toHaveCount(1);
+    await win.getByLabel('업무 검색').fill('화학');
+    await expect(records).toHaveCount(0);
+    await win.getByLabel('업무 검색').fill('영어');
+    await expect(records).toHaveCount(1);
+    await win.getByLabel('업무 검색').fill('');
     // Found from anywhere, a day as well as a thing.
     await key(`${mod}+k`);
     const finder = win.getByRole('dialog', { name: '찾기' });
