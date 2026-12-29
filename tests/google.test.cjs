@@ -486,7 +486,7 @@ test('out of reach: an event of Google’s is not changed here either, a plan is
 
   fake.state.down = true;
   const was = find('a');
-  await assert.rejects(google.editEvent({ id: was.id, was, title: 'B' }), /인터넷 연결/);
+  await assert.rejects(google.editEvent({ id: was.id, was, title: 'B' }), /바꾸지 않았어요/);
   assert.equal(find('a').title, 'A');
   store.movePlan(first.id, { startAt: NOON + 8 * HOUR, endAt: NOON + 9 * HOUR });
   assert.deepEqual(await google.carryPlan(first.id), { googleLater: true });
