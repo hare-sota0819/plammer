@@ -963,3 +963,8 @@ form > .setting-row .text-button {
 .segmented.size-pick > button:nth-child(4) {
   font-size: 19px;
 }
+
+/* The dialog itself has the focus when its first field would open something. */
+.modal:focus {
+  outline: none;
+}

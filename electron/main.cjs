@@ -1528,6 +1528,9 @@ function setupIPC() {
               Object.keys(told).length && !Array.isArray(kept.result)
                 ? { ...kept.result, ...told }
                 : kept.result;
+            // The window says whether it is in Google as well, which is known only now.
+            if (command === 'plan:add' && store.plan(result.id)?.googleEventId)
+              result = { ...result, googleEventId: store.plan(result.id).googleEventId };
             break;
           }
           const extra = await extras.command(command, p);

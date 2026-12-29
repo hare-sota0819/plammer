@@ -154,7 +154,8 @@ export function createBridge({ seed = '' } = {}): { api: API; storage: Promise<S
     async 'space:import'() {
       const file = await pickFile('.zip,application/zip');
       if (!file) return null;
-      if (file.size > MAX_BACKUP) throw new Error('300MB 이하의 워크스페이스 파일을 선택해 주세요.');
+      if (file.size > MAX_BACKUP)
+        throw new Error('300MB 이하의 워크스페이스 파일을 선택해 주세요.');
       return ask('space:import', { bytes: new Uint8Array(await file.arrayBuffer()) });
     },
     async 'export:save'({ name, content }: { name: string; content: string }) {

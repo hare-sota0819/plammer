@@ -168,7 +168,8 @@ test('the ZIP files of the desktop app and of a page are the same to both', asyn
     data = new TextEncoder().encode('밤식빵'.repeat(500));
   // The desktop app's own reader and writer, on the real file system.
   Module._load = load;
-  for (const name of ['zip', 'unzip']) delete require.cache[require.resolve(`../electron/${name}.cjs`)];
+  for (const name of ['zip', 'unzip'])
+    delete require.cache[require.resolve(`../electron/${name}.cjs`)];
   const desktop = {
     write: require('../electron/zip.cjs').writeZip,
     read: require('../electron/unzip.cjs').unzip,

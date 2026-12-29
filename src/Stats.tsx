@@ -117,7 +117,16 @@ export default function Stats({
     }
     sessions.sort((a, b) => b.startedAt - a.startedAt);
     return { projects, tasks, sessions, dones, plans: [], spaceOf };
-  }, [data.sessions, data.tasks, data.plans, data.dones, data.projects, others, chosen.join('|'), openId]);
+  }, [
+    data.sessions,
+    data.tasks,
+    data.plans,
+    data.dones,
+    data.projects,
+    others,
+    chosen.join('|'),
+    openId,
+  ]);
   const several = scope.spaceOf.size > 0;
   // The session being timed counts too, refreshed once a minute. Exports stay limited to finished sessions.
   const minute = Math.floor(now / 60000) * 60000;

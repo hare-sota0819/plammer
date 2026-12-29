@@ -14,6 +14,7 @@ import { Modal } from './ui';
 import { OVERLAY, placeInWindow } from './overlay';
 import { isWeb } from './phone';
 import { after, errors, span } from './utils';
+import DateInput from './DateInput';
 import { PointPicker, pointCode, tryPoint } from './Point';
 
 // Spaces: separate sets of projects and records inside the app, like folders in a library.
@@ -170,15 +171,10 @@ export function NewSpaceDialog({
               onChange={(event) => setGoal(event.target.value)}
             />
           </label>
-          <label className="field">
+          <div className="field">
             <span>목표 날짜</span>
-            <input
-              type="date"
-              required={!!goal.trim()}
-              value={date}
-              onChange={(event) => setDate(event.target.value)}
-            />
-          </label>
+            <DateInput label="목표 날짜" required={!!goal.trim()} value={date} onChange={setDate} />
+          </div>
         </div>
         <div className="field">
           <span>

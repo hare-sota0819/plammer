@@ -55,7 +55,16 @@ class GoogleAccounts {
     const states = this.accounts.map((account) => account.publicState()),
       on = states.filter((state) => state.connected),
       [first] = states;
-    if (states.length === 1) return { ...first, accounts: this.list() };
+    if (states.length === 1)
+      return {
+        ...first,
+        accounts: this.list(),
+        calendars: first.calendars.map((calendar) => ({
+          ...calendar,
+          own: calendar.primary,
+          slot: this.first.slot,
+        })),
+      };
     const seen = new Set(),
       ranges = on.map((state) => state.range).filter(Boolean);
     const once = (items) => items.filter((item) => !seen.has(item.id) && seen.add(item.id));
@@ -194,6 +203,9 @@ class GoogleAccounts {
     const from = this.of(id),
       to = this.holder(calendarId);
     if (from === to) return from.moveEvent(id, calendarId);
+    // Made anew in the other account it would have lost its guests, and they their event.
+    if (from.raw.get(String(id))?.attendees?.length)
+      throw new Error('손님이 있는 일정은 다른 계정으로 옮길 수 없어요.');
     const whole = await from.wholeOf(id);
     const made = await to.createEvent({ ...whole, calendarId }, { skips: whole.skips });
     const { held } = from.deleteEvent({ id, scope: 'all', notify: false });

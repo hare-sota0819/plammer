@@ -6,7 +6,20 @@ import { MORE_COLOURS, PROJECT_COLOURS } from './utils';
 
 const pc = (color: string) => ({ '--pc': color }) as CSSProperties;
 const COLOURS = [...PROJECT_COLOURS, ...MORE_COLOURS],
-  NAMES = ['보라', '파랑', '초록', '주황', '분홍', '회색', '다홍', '청록', '자주', '올리브', '남색', '갈색'];
+  NAMES = [
+    '보라',
+    '파랑',
+    '초록',
+    '주황',
+    '분홍',
+    '회색',
+    '다홍',
+    '청록',
+    '자주',
+    '올리브',
+    '남색',
+    '갈색',
+  ];
 
 /** The twelve colours to press, and behind the + any other. */
 export function ProjectColourPicker({

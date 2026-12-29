@@ -206,9 +206,7 @@ export function keptPlans(
     planned,
     done,
     other: Math.max(0, all - done),
-    byProject: [...sums]
-      .map(([id, sum]) => ({ id, ...sum }))
-      .sort((a, b) => b.planned - a.planned),
+    byProject: [...sums].map(([id, sum]) => ({ id, ...sum })).sort((a, b) => b.planned - a.planned),
   };
 }
 

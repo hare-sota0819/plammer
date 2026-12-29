@@ -317,3 +317,10 @@
   height: 50px;
   font-size: 17px;
 }
+
+/* A day with its time beside it. */
+.day-and-time {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 84px;
+  gap: 6px;
+}

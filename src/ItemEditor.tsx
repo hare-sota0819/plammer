@@ -667,8 +667,11 @@ export default function ItemEditor({
       ? [{ value: form.alert, label: alertWords(Number(form.alert)) }]
       : []),
   ];
-  // An event with guests stays in Google: taken out of it, it would be gone from their calendars.
-  const calendarOptions = guests.length ? calendars.filter((one) => one.value) : calendars;
+  // An event with guests stays in its account: taken out of it, it would be gone from their calendars.
+  const accountOf = (id?: string) => data.google.calendars.find((one) => one.id === id)?.slot;
+  const calendarOptions = guests.length
+    ? calendars.filter((one) => one.value && accountOf(one.value) === accountOf(event?.calendarId))
+    : calendars;
   const swatches = !form.calendar && (
     <div className="item-colours" role="radiogroup" aria-label="일정 색">
       {EVENT_COLOURS.map((value, index) => {
@@ -1150,6 +1153,18 @@ export default function ItemEditor({
             )}
           </div>
         )}
+      {plan?.googleEventId && kind === 'plan' && (
+        <div className="item-lines more">
+          <Line label="캘린더">
+            {data.google.calendars.find(
+              (one) =>
+                one.id === plan.googleCalendarId ||
+                (one.primary && (plan.googleCalendarId || 'primary') === 'primary'),
+            )?.title || 'Google 캘린더'}
+            에도 있어요
+          </Line>
+        </div>
+      )}
       {held && <p className="item-held">{HELD[held](event!.by || '')}</p>}
       {error && (
         <p className="field-error" role="alert">

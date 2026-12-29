@@ -63,11 +63,12 @@ export function Modal({
     const panel = ref.current;
     // The close button comes first in the markup; typing should start in the first field instead.
     // Not on the note about a kept draft either: its button throws the draft away.
-    (
+    const first =
       panel?.querySelector<HTMLElement>(
         '.modal-body :is(input, select, button):not(.draft-note *)',
-      ) ?? panel?.querySelector<HTMLElement>('button')
-    )?.focus();
+      ) ?? panel?.querySelector<HTMLElement>('button');
+    // A field for a day or a time would open what is chosen from, over the rest.
+    (first?.matches('.date-input, .time-field') ? panel : first)?.focus();
     const key = (e: KeyboardEvent) => {
       // A menu open on top takes Escape for itself.
       if (e.key === 'Escape' && !overlayOpen()) close.current();
@@ -108,6 +109,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        tabIndex={-1}
       >
         <header ref={top}>
           <h2>{title}</h2>

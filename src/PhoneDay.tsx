@@ -129,10 +129,8 @@ export default function PhoneLine({
         fingerY.current = y;
         const over = byFoot.current
             ? undefined
-            : document
-                .elementFromPoint(x, y)
-                ?.closest<HTMLElement>('.day-week [data-day]')
-                ?.dataset.day,
+            : document.elementFromPoint(x, y)?.closest<HTMLElement>('.day-week [data-day]')?.dataset
+                .day,
           to = over && over !== day ? over : undefined;
         if (to !== overDay.current) navigator.vibrate?.(4);
         if (to !== overDay.current) aim(to);

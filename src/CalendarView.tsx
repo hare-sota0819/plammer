@@ -395,14 +395,7 @@ export default function CalendarView({
         </p>
       </ViewHead>
       {byWeek ? (
-        <WeekView
-          ctx={ctx}
-          book={book}
-          days={days}
-          flash={flash}
-          openDay={openDay}
-          shell={hours}
-        />
+        <WeekView ctx={ctx} book={book} days={days} flash={flash} openDay={openDay} shell={hours} />
       ) : (
         <div
           className={`month-grid${shape}${carried ? ' carrying' : ''}`}

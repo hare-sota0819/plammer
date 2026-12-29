@@ -8,6 +8,8 @@ import { isWeb, usePhone } from './phone';
 import { TaskPanel, Unscheduled } from './DaySide';
 import SessionForm from './SessionForm';
 import PlanForm from './PlanForm';
+import DateInput from './DateInput';
+import TimeField from './TimeField';
 import Onboarding from './Onboarding';
 import UsageGuide from './UsageGuide';
 import Stats from './Stats';
@@ -898,7 +900,8 @@ export default function App() {
       const p = projectOf(task);
       if (p) taskMenu(event, p, task, first, false);
     },
-    carried: (drag?.kind === 'task' && data.tasks.find((t) => t.id === drag.id)) || null,
+    // On a Mac time is set aside in Apple's own calendar.
+    carried: (!isMac && drag?.kind === 'task' && data.tasks.find((t) => t.id === drag.id)) || null,
     carry: (task) =>
       task ? setDrag({ kind: 'task', id: task.id, home: task.projectId }) : endDrag(),
     planTask: (task, startAt) =>
@@ -2176,8 +2179,7 @@ export default function App() {
           onRename={(id, name) => run('template:rename', { id, name })}
           onDelete={(template) =>
             void run<{ undo?: number }>('template:delete', { id: template.id }).then(
-              (result) =>
-                result && undoable(`‘${template.name}’ 구성을 삭제했어요.`, result.undo),
+              (result) => result && undoable(`‘${template.name}’ 구성을 삭제했어요.`, result.undo),
             )
           }
         />
@@ -2837,15 +2839,22 @@ function ScheduleDialog({
           <div className="schedule-task">
             <strong>{task.title}</strong>
           </div>
-          <label className="field">
-            <span>시작 시간</span>
-            <input
-              type="datetime-local"
-              required
-              value={start}
-              onChange={(e) => setStart(e.target.value)}
-            />
-          </label>
+          <div className="field">
+            <span>시작</span>
+            <div className="day-and-time">
+              <DateInput
+                label="예약할 날"
+                required
+                value={start.slice(0, 10)}
+                onChange={(day) => setStart(`${day}T${start.slice(11)}`)}
+              />
+              <TimeField
+                label="시작 시각"
+                value={start.slice(11)}
+                onChange={(time) => setStart(`${start.slice(0, 11)}${time}`)}
+              />
+            </div>
+          </div>
           <label className="field">
             <span>예정 시간 (분)</span>
             <input

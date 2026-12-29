@@ -385,7 +385,10 @@ class Store {
       }
     if (input.googleCalendars && typeof input.googleCalendars === 'object') {
       const chosen = Object.entries(input.googleCalendars);
-      if (chosen.length > 300 || chosen.some(([id, on]) => id.length > 1024 || typeof on !== 'boolean'))
+      if (
+        chosen.length > 300 ||
+        chosen.some(([id, on]) => id.length > 1024 || typeof on !== 'boolean')
+      )
         throw new Error('설정 값을 확인해 주세요.');
       next.googleCalendars = Object.fromEntries(chosen);
     }

@@ -439,7 +439,10 @@ function TrashList({ ctx, items }: { ctx: Ctx; items: Trashed[] }) {
     [
       KINDS[kind],
       kind === 'project' && !!detail.tasks && `업무 ${detail.tasks}개`,
-      kind !== 'session' && !!detail.seconds && detail.seconds >= 60 && `집중 ${span(detail.seconds)}`,
+      kind !== 'session' &&
+        !!detail.seconds &&
+        detail.seconds >= 60 &&
+        `집중 ${span(detail.seconds)}`,
       kind === 'session' &&
         detail.startedAt &&
         `${new Date(detail.startedAt).getMonth() + 1}월 ${new Date(detail.startedAt).getDate()}일 ${span(detail.seconds || 0)}`,

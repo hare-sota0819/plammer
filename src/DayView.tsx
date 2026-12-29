@@ -913,9 +913,7 @@ export default function DayView({
                   {span(focus)}
                 </strong>{' '}
                 집중
-                {beside
-                  ? ` · 계획 ${span(planned)} 중 ${span(kept)}`
-                  : ''}
+                {beside ? ` · 계획 ${span(planned)} 중 ${span(kept)}` : ''}
                 {/* On a wider window the goal has the column beside for itself. */}
                 {goalMeter &&
                   (phone || !planned) &&

@@ -173,9 +173,7 @@ export function useCarry({
         end
           ? `계획을 ${after(span((to.to - to.from) / 1000), '으로', '로')} 바꿨어요.`
           : `계획을 ${after(timeOf(to.from), '으로', '로')} 옮겼어요.`,
-      ).finally(() =>
-        setCarry((old) => (old === dropped ? null : old)),
-      );
+      ).finally(() => setCarry((old) => (old === dropped ? null : old)));
     };
     const up = () => finish(true),
       cancel = () => finish(false),
