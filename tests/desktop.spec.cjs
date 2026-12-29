@@ -2865,7 +2865,8 @@ test('the first day begins with a record of a length; plans are changed and a ne
       }, completed);
     await finish(true);
     await expect(win.locator('.toast')).toContainText('오늘 목표 업무 1개를 채웠어요.');
-    await expect(win.locator('.toast')).toHaveCount(0, { timeout: 8000 });
+    // Under it waits what was said of the plan just moved, which can be undone for eight seconds.
+    await expect(win.locator('.toast')).toHaveCount(0, { timeout: 12000 });
     await finish(false);
     await finish(true);
     await win.waitForTimeout(500);
