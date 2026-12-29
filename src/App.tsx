@@ -20,6 +20,8 @@ import TaskPicker, { SWITCH, type PickerState } from './TaskPicker';
 import GoogleSettings from './GoogleSettings';
 import UpdateSettings, { updateLine } from './UpdateSettings';
 import CalendarView from './CalendarView';
+import DayCard, { useDayCards } from './DayCard';
+import { calendarEvents, dayBook } from './day-items';
 import ViewHead from './ViewHead';
 import { DeleteSpaceDialog, NewSpaceDialog, SpaceButton, SpaceSettings } from './Spaces';
 import ContextMenu, { menuPoint, type MenuEntry, type MenuState } from './ContextMenu';
@@ -34,6 +36,7 @@ import Hello from './Hello';
 import { called } from './greeting';
 import { playSound } from './sound';
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -63,13 +66,13 @@ import type {
   Snapshot,
   Plan,
   Preferences,
-  CalendarEvent,
+  Carried,
   DialogState,
   SettingsPage,
   Space,
   TemplateSummary,
 } from './types';
-import type { Ctx } from './ctx';
+import type { Ctx, Way } from './ctx';
 import { goalAmount, goalProgress } from './statistics';
 import { isMac, deviceName, keyLabel, settingsLabel } from './platform';
 import { Icon } from './icons';
@@ -127,7 +130,9 @@ const colors = PROJECT_COLOURS;
 export default function App() {
   const [data, setData] = useState<Snapshot | null>(null),
     [error, setError] = useState(''),
-    [toast, setToast] = useState(''),
+    [note, setNote] = useState<{ text: string; way?: Way } | null>(null),
+    // Where a thing of the calendar has just gone, for a moment.
+    [flash, setFlash] = useState<{ id: string; day: string } | null>(null),
     [now, setNow] = useState(Date.now()),
     [selectedId, setSelectedId] = useState<string | null>(null),
     [openFolders, setOpenFolders] = useState<Set<string>>(new Set()),
@@ -165,6 +170,11 @@ export default function App() {
     // What is being dragged in the project list, and the row it would land before or after.
     [drag, setDrag] = useState<{ kind: 'project' | 'task'; id: string; home: string } | null>(null),
     [over, setOver] = useState<{ id: string; after: boolean } | null>(null);
+  const setToast = useCallback(
+    (text: string, way?: Way) => setNote(text ? { text, way } : null),
+    [],
+  );
+  const cards = useDayCards();
   // A session started outside this window (the mini timer, the queue) brings its task into view.
   const timedTask = useRef<string | null>(null);
   useEffect(() => {
@@ -314,10 +324,16 @@ export default function App() {
     if (selectedId && showTimer) document.querySelector('.insights')?.scrollTo({ top: 0 });
   }, [selectedId, showTimer]);
   useEffect(() => {
-    if (!toast) return;
-    const timeout = setTimeout(() => setToast(''), 5500);
+    if (!note) return;
+    // One that can still be answered stays a little longer.
+    const timeout = setTimeout(() => setNote(null), note.way ? 8000 : 5500);
     return () => clearTimeout(timeout);
-  }, [toast]);
+  }, [note]);
+  useEffect(() => {
+    if (!flash) return;
+    const timeout = setTimeout(() => setFlash(null), 1600);
+    return () => clearTimeout(timeout);
+  }, [flash]);
   // The start form follows the default mode and length from settings until a session is running.
   useEffect(() => {
     if (data && !data.timer) {
@@ -713,6 +729,12 @@ export default function App() {
       setPicker((old) => (old && old.anchor === anchor ? null : { anchor, projectId })),
     run,
     toast: setToast,
+    cards,
+    point: (id, on) => {
+      setFlash({ id, day: on });
+      // On the day screen a thing that went to another day is followed there.
+      if (view === 'timeline') setDay(on);
+    },
     taskSeconds,
     dayTaskSeconds,
     projectSeconds,
@@ -889,15 +911,13 @@ export default function App() {
   };
   // Apple's calendar on a Mac and Google's anywhere. A Google event made from one of the app's
   // plans is the plan itself, drawn once.
-  const googleOn = !!settings.googleEnabled && data.google.connected;
-  const calendarEvents: CalendarEvent[] = [
-    ...(isMac ? data.apple.events : []),
-    ...(googleOn
-      ? data.google.events.filter(
-          (event) => !event.planId || !data.plans.some((plan) => plan.id === event.planId),
-        )
-      : []),
-  ];
+  const dayEvents = calendarEvents(data);
+  // What each day holds, as far as the calendar's search lets it through.
+  const book = dayBook(data, view === 'calendar' ? { search, matches: matching } : {});
+  const openDay = (key: string) => {
+    setDay(key);
+    setView('timeline');
+  };
   // Under the name of the open space: the others to move to, and the way to a new one. The
   // user's own name is the app's, not a space's, and is changed from here too.
   const enterSpace = (space: Space) =>
@@ -1279,7 +1299,7 @@ export default function App() {
               setSearch={setSearch}
               searchRef={searchRef}
               matches={matching}
-              events={calendarEvents}
+              events={dayEvents}
               taskMenu={(event, task, first) => {
                 const p = projectOf(task);
                 if (p) taskMenu(event, p, task, first, false);
@@ -1288,16 +1308,7 @@ export default function App() {
               newTask={newTask}
             />
           ) : view === 'calendar' ? (
-            <CalendarView
-              ctx={ctx}
-              tools={viewTools}
-              search={search}
-              matches={matching}
-              openDay={(key) => {
-                setDay(key);
-                setView('timeline');
-              }}
-            />
+            <CalendarView ctx={ctx} tools={viewTools} book={book} flash={flash} openDay={openDay} />
           ) : view === 'stats' ? (
             <Stats
               data={data}
@@ -1555,6 +1566,7 @@ export default function App() {
           />
         </PhoneSheet>
       )}
+      <DayCard ctx={ctx} cards={cards} book={book} openDay={openDay} />
       {error && (
         <div className="error-banner" role="alert">
           <span>{error}</span>
@@ -1563,9 +1575,21 @@ export default function App() {
           </IconButton>
         </div>
       )}
-      {(goalNote || toast) && (
-        <div className="toast" role="status">
-          {goalNote || toast}
+      {(goalNote || note) && (
+        <div className={`toast${!goalNote && note?.way ? ' answer' : ''}`} role="status">
+          {goalNote || note!.text}
+          {!goalNote && note?.way && (
+            <button
+              type="button"
+              onClick={() => {
+                const { run } = note.way!;
+                setNote(null);
+                run();
+              }}
+            >
+              {note.way.label}
+            </button>
+          )}
         </div>
       )}
       {dialog?.type === 'guide' && (
@@ -1631,16 +1655,20 @@ export default function App() {
             startAt={dialog.startAt}
             close={() => setDialog(null)}
             onSave={async (fields) => {
-              const plan = await api.command<Plan & { googleError?: string }>('plan:add', fields);
-              setDay(recordDay(fields.startAt));
-              setView('timeline');
+              const plan = await api.command<Plan & Carried>('plan:add', fields);
+              // Added from the calendar, it is pointed out there.
+              if (view === 'calendar')
+                setFlash({ id: `plan:${plan.id}`, day: recordDay(fields.startAt) });
+              else openDay(recordDay(fields.startAt));
               setDialog(null);
               setToast(
                 plan.googleError
                   ? `시간 계획은 저장했지만 Google 캘린더에는 넣지 못했어요. ${plan.googleError}`
-                  : plan.googleEventId
-                    ? '시간 계획을 추가하고 Google 캘린더에도 넣었어요.'
-                    : '시간 계획을 추가했어요.',
+                  : plan.googleLater
+                    ? '시간 계획을 추가했어요. 인터넷이 이어지면 Google 캘린더에도 넣을게요.'
+                    : plan.googleEventId
+                      ? '시간 계획을 추가하고 Google 캘린더에도 넣었어요.'
+                      : '시간 계획을 추가했어요.',
               );
             }}
           />
@@ -1656,7 +1684,7 @@ export default function App() {
             plan={data.plans.find((item) => item.id === dialog.plan.id) || dialog.plan}
             close={() => setDialog(null)}
             onSave={async ({ startAt, endAt }) => {
-              const moved = await api.command<Plan & { googleError?: string }>('plan:move', {
+              const moved = await api.command<Plan & Carried>('plan:move', {
                 id: dialog.plan.id,
                 startAt,
                 endAt,
@@ -1666,19 +1694,23 @@ export default function App() {
               setToast(
                 moved.googleError
                   ? `시간 계획은 바꿨지만 Google 캘린더의 일정은 바꾸지 못했어요. ${moved.googleError}`
-                  : '시간 계획을 바꿨어요.',
+                  : moved.googleLater
+                    ? '시간 계획을 바꿨어요. 인터넷이 이어지면 Google 캘린더도 맞출게요.'
+                    : '시간 계획을 바꿨어요.',
               );
             }}
             onDelete={() =>
               void act(async () => {
-                const result = await api.command<{ googleError?: string } | null>('plan:delete', {
+                const result = await api.command<Carried | null>('plan:delete', {
                   id: dialog.plan.id,
                 });
                 setDialog(null);
                 setToast(
                   result?.googleError
                     ? `시간 계획을 삭제했어요. Google 캘린더의 일정은 지우지 못했어요. ${result.googleError}`
-                    : '시간 계획을 삭제했어요.',
+                    : result?.googleLater
+                      ? '시간 계획을 삭제했어요. 인터넷이 이어지면 Google 캘린더에서도 지울게요.'
+                      : '시간 계획을 삭제했어요.',
                 );
               })
             }
@@ -1696,6 +1728,7 @@ export default function App() {
           task={dialog.task}
           projectId={dialog.projectId}
           title={dialog.title}
+          dueDate={dialog.dueDate}
           data={data}
           close={() => setDialog(null)}
           notify={setToast}
@@ -1989,6 +2022,7 @@ function TaskDialog({
   task,
   projectId,
   title = '',
+  dueDate = '',
   data,
   close,
   notify,
@@ -2000,6 +2034,8 @@ function TaskDialog({
   projectId?: string;
   /** What a new one is called to begin with. */
   title?: string;
+  /** When a new one is due to begin with. */
+  dueDate?: string;
   data: Snapshot;
   close: () => void;
   notify: (message: string) => void;
@@ -2011,7 +2047,7 @@ function TaskDialog({
   const study = data.settings.useMode !== 'work';
   const inbox = inboxId(data.projects);
   const draft = useDraft<TaskForm>(
-    task ? `task:${task.id}` : title ? `task:new:${title}` : 'task:new',
+    task ? `task:${task.id}` : `task:new${title && `:${title}`}${dueDate && `:${dueDate}`}`,
     {
       title: task?.title || title,
       project:
@@ -2021,7 +2057,7 @@ function TaskDialog({
         inbox,
       notes: task?.notes || '',
       tags: task?.tags.join(', ') || '',
-      due: task?.dueDate || '',
+      due: task?.dueDate || dueDate,
       start: task?.startDate || '',
       priority: task?.priority ?? 1,
       done: String(task?.progressDone || ''),

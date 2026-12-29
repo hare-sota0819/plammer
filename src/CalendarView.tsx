@@ -1,27 +1,33 @@
-import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import type { CalendarEvent, Plan, Task } from './types';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
 import type { Ctx } from './ctx';
 import { usePhone, useSwipe } from './phone';
-import { isMac } from './platform';
 import ViewHead from './ViewHead';
 import Layers from './Layers';
+import Mark from './Mark';
 import { goalProgress } from './statistics';
+import { colourOf, nextDay, whenOf, type DayBook, type DayItem } from './day-items';
+import { useMonthDrag } from './month-drag';
+import { shiftItem } from './item-move';
 import {
   completionDay,
   dayKey,
   dayRange,
+  daysBetween,
   fromDay,
   hm,
-  recordDay,
   secondsInDay,
   segments,
-  span,
   timeOf,
 } from './utils';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
-// Lines a day shows before the rest fold into "+N".
-const LINES = 3;
 
 // The height a day's water is drawn at; it stretches to the cell's own.
 const WELL = 100,
@@ -31,19 +37,18 @@ const WELL = 100,
   // A month whose fullest day is short is not drawn as if it were full.
   FULL = 2 * 3600;
 
-// Things that belong to no project (calendar events, the goal) are marked in grey.
-const pc = (color = '#8a8a88') => ({ '--pc': color }) as CSSProperties;
-
-type Item = {
-  id: string;
-  kind: 'goal' | 'event' | 'due' | 'start' | 'plan';
-  label: string;
-  /** Clock time for plans and timed events. */
-  at?: number;
-  task?: Task;
-  plan?: Plan;
-  done?: boolean;
-};
+// A square: the least it is high, the number at its top, the time at its foot, one line.
+const LOW = 82,
+  NUMBER = 34,
+  FOOT = 24,
+  LINE = 20,
+  // A thing's name comes first: its hour is written where there is room for both, and in a narrow
+  // square the name runs to the very edge.
+  TIMED = 132,
+  TIGHT = 100,
+  // On a phone and in a very narrow window a line is a little lower too.
+  SMALL = 68,
+  SMALL_LINE = 17;
 
 const monthOf = (key: string) => key.slice(0, 7);
 const shiftMonth = (month: string, by: number) => {
@@ -51,119 +56,110 @@ const shiftMonth = (month: string, by: number) => {
     date = new Date(year, value - 1 + by, 1);
   return dayKey(date).slice(0, 7);
 };
-const shiftDay = (key: string, by: number) => {
-  const date = fromDay(key);
-  date.setDate(date.getDate() + by);
-  return dayKey(date);
-};
+
+/** How wide a day's square is and how high, so that as much is written in it as there is room for. */
+function useSquares(grid: React.RefObject<HTMLDivElement | null>, weeks: number) {
+  const [size, setSize] = useState({ width: 100, height: LOW });
+  useEffect(() => {
+    const element = grid.current;
+    if (!element) return;
+    const read = () => {
+      const names = element.firstElementChild?.getBoundingClientRect().height || 0,
+        width = Math.round(element.clientWidth / 7),
+        height = Math.max(LOW, Math.floor((element.clientHeight - names) / weeks));
+      setSize((old) => (old.width === width && old.height === height ? old : { width, height }));
+    };
+    read();
+    const watch = new ResizeObserver(read);
+    watch.observe(element);
+    return () => watch.disconnect();
+  }, [weeks]);
+  return size;
+}
+
+/** Things that lie across days get a line of their own for as long as they last, week by week. */
+function lanesOf(week: DayItem[][], days: string[]) {
+  const lanes: string[] = [],
+    lane = new Map<string, number>();
+  week.forEach((items, index) => {
+    for (const item of items) {
+      if (!item.days || lane.has(item.id)) continue;
+      let free = lanes.findIndex((until) => until < days[index]);
+      if (free < 0) free = lanes.length;
+      lanes[free] = item.days[1];
+      lane.set(item.id, free);
+    }
+  });
+  return lane;
+}
 
 /**
  * The month at a glance, for planning: each day's deadlines, time plans, calendar events and
- * the goal. The time recorded that day stands in its cell as water, from the floor up.
+ * the goal. The time recorded that day stands in its cell as water, from the floor up. What a day
+ * holds comes up beside it when the mouse rests there, and is opened and changed where it stands.
  */
 export default function CalendarView({
   ctx,
   tools,
+  book,
+  flash,
   openDay,
-  search = '',
-  matches = () => true,
 }: {
   ctx: Ctx;
   tools: ReactNode;
+  /** What each day holds, as far as the search lets it through. */
+  book: DayBook;
+  /** A thing that has just been changed, and the day it is on now. */
+  flash: { id: string; day: string } | null;
   openDay: (day: string) => void;
-  /** What is typed into the search box, and whether a task answers to it. */
-  search?: string;
-  matches?: (task: Task) => boolean;
 }) {
-  const { data, day, today, now } = ctx;
+  const { data, day, today, now, cards } = ctx;
   const [month, setMonth] = useState(monthOf(day));
   // A finger turns the month as it turns the day.
   const phone = usePhone(),
     grid = useRef<HTMLDivElement>(null);
   useSwipe(grid, (step) => setMonth((shown) => shiftMonth(shown, step)), phone);
   const first = fromDay(`${month}-01`),
-    start = shiftDay(`${month}-01`, -first.getDay());
+    start = nextDay(`${month}-01`, -first.getDay());
   const last = new Date(first.getFullYear(), first.getMonth() + 1, 0),
     weeks = Math.ceil((first.getDay() + last.getDate()) / 7);
-  const days = Array.from({ length: weeks * 7 }, (_, index) => shiftDay(start, index));
+  const days = Array.from({ length: weeks * 7 }, (_, index) => nextDay(start, index));
   const settings = data.settings;
+  const square = useSquares(grid, weeks),
+    small = square.width < SMALL,
+    shape = `${small ? ' small' : ''}${square.width < TIGHT ? ' tight' : ''}${square.width >= TIMED ? ' timed' : ''}`;
+  // A card belongs to the month it was opened over.
+  useEffect(() => cards.close(), [month]);
+  // What went to another month is shown there.
+  useEffect(() => {
+    if (flash && !days.includes(flash.day)) setMonth(monthOf(flash.day));
+  }, [flash]);
+  // Google's events are read around today; a month further off is asked for when it is turned to.
+  const googleOn = !!settings.googleEnabled && data.google.connected,
+    from = fromDay(days[0]).getTime(),
+    until = fromDay(nextDay(days.at(-1)!)).getTime(),
+    { range } = data.google,
+    unread = googleOn && !!range && (from < range.start - 86400000 || until > range.end + 86400000);
+  useEffect(() => {
+    if (unread) void ctx.run('google:look', { start: from, end: until });
+  }, [month, unread]);
 
-  // What sits on each day. Archived work and archived projects stay off the calendar.
-  const live = new Set(data.projects.filter((project) => !project.archived).map((p) => p.id));
-  const tasks = data.tasks.filter(
-    (task) => !task.archived && live.has(task.projectId) && matches(task),
-  );
-  const googleOn = !!settings.googleEnabled && data.google.connected;
-  const events: CalendarEvent[] = [
-    ...(isMac && settings.appleEnabled ? data.apple.events : []),
-    // A Google event made from one of the app's plans is that plan, shown once.
-    ...(googleOn
-      ? data.google.events.filter(
-          (event) => !event.planId || !data.plans.some((plan) => plan.id === event.planId),
-        )
-      : []),
-  ].filter((event) => !search || event.title.toLowerCase().includes(search.trim().toLowerCase()));
-  const goalEnd = settings.goalEndDate || settings.goalDate || '';
-  const itemsOf = (key: string): Item[] => {
-    const items: Item[] = [];
-    if (settings.goalName && settings.goalDate && key >= settings.goalDate && key <= goalEnd)
-      items.push({ id: 'goal', kind: 'goal', label: settings.goalName });
-    // An all-day event goes by the calendar's date; one with hours by the day as it is counted here.
-    const from = fromDay(key).getTime(),
-      to = fromDay(shiftDay(key, 1)).getTime(),
-      counted = dayRange(key);
-    for (const event of events)
-      if (
-        event.allDay
-          ? event.start < to && event.end > from
-          : event.start < counted.end && event.end > counted.start
-      )
-        items.push({
-          id: event.id,
-          kind: 'event',
-          label: event.title,
-          at: event.allDay ? undefined : event.start,
-        });
-    for (const task of tasks) {
-      if (task.dueDate === key)
-        items.push({
-          id: `due:${task.id}`,
-          kind: 'due',
-          label: task.title,
-          task,
-          done: task.completed,
-        });
-      else if (task.startDate === key && task.dueDate !== key)
-        items.push({
-          id: `start:${task.id}`,
-          kind: 'start',
-          label: task.title,
-          task,
-          done: task.completed,
-        });
-    }
-    for (const plan of data.plans)
-      if (recordDay(plan.startAt) === key) {
-        const task = tasks.find((item) => item.id === plan.taskId);
-        if (task)
-          items.push({
-            id: `plan:${plan.id}`,
-            kind: 'plan',
-            label: task.title,
-            at: plan.startAt,
-            task,
-            plan,
-          });
-      }
-    const order = { goal: 0, event: 1, due: 2, start: 3, plan: 4 };
-    // All-day things first, then by the clock.
-    return items.sort(
-      (a, b) =>
-        (a.at === undefined ? 0 : 1) - (b.at === undefined ? 0 : 1) ||
-        (a.at ?? 0) - (b.at ?? 0) ||
-        order[a.kind] - order[b.kind],
-    );
-  };
+  // The day something was just put on is left to be seen until the mouse has gone elsewhere.
+  const landed = useRef('');
+  const { carried, grab, dragged } = useMonthDrag({
+    allowed: (item) =>
+      item.event && item.event.held !== '' ? '보기만 할 수 있는 일정이라 옮길 수 없어요.' : '',
+    begin: cards.close,
+    drop: (item, day, to, refused) => {
+      landed.current = to;
+      if (refused) return ctx.toast(refused);
+      void shiftItem(ctx, item, daysBetween(day, to)).then((where) => {
+        const cell = grid.current?.querySelector<HTMLElement>(`[data-day="${to}"]`);
+        // Something has to be said about it first: its card asks, with the new day in it.
+        if (where === 'ask' && cell) cards.hold(cell, to, item.id, true);
+      });
+    },
+  });
 
   // Focus recorded per day and project, the running session included.
   const running = { taskId: data.timer?.taskId, segments: segments(data.timer, now) },
@@ -196,33 +192,11 @@ export default function CalendarView({
       tasksCompleted: data.tasks.filter((task) => completionDay(task) === key).length,
     })?.reached;
   };
-  /** What a day's time went to, task by task. */
-  const spentOn = (key: string) => {
-    const sums = new Map<string, number>();
-    for (const session of [...data.sessions, running]) {
-      const seconds = secondsInDay(session, key);
-      if (seconds) sums.set(session.taskId || '', (sums.get(session.taskId || '') || 0) + seconds);
-    }
-    return [...sums]
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 6)
-      .map(
-        ([id, seconds]) =>
-          `${data.tasks.find((task) => task.id === id)?.title || '보관한 업무'} ${span(seconds)}`,
-      )
-      .join('\n');
-  };
   const monthFocus = inMonth.reduce((sum, key) => sum + (focus.get(key) || 0), 0),
-    monthDue = tasks.filter(
+    monthDue = book.tasks.filter(
       (task) => task.dueDate && monthOf(task.dueDate) === month && !task.completed,
     ).length;
 
-  const open = (item: Item, key: string) => {
-    if (item.plan) ctx.open({ type: 'planDetail', plan: item.plan });
-    else if (item.task) ctx.selectTask(item.task);
-    else if (item.kind === 'goal') ctx.open({ type: 'goal' });
-    else openDay(key);
-  };
   const [year, number] = month.split('-').map(Number);
   return (
     <section
@@ -261,6 +235,7 @@ export default function CalendarView({
               </button>
             </div>
             <p className="month-summary">
+              {unread && data.google.busy && 'Google 일정을 읽는 중 · '}
               이달 집중 <b>{hm(monthFocus)}</b> · 남은 마감 <b>{monthDue}개</b>
             </p>
           </>
@@ -284,7 +259,14 @@ export default function CalendarView({
           캘린더 일정
         </p>
       </ViewHead>
-      <div className="month-grid" ref={grid} role="grid" aria-label={`${year}년 ${number}월`}>
+      <div
+        className={`month-grid${shape}${carried ? ' carrying' : ''}`}
+        ref={grid}
+        role="grid"
+        aria-label={`${year}년 ${number}월`}
+        style={{ '--low': `${LOW}px` } as CSSProperties}
+        onPointerLeave={cards.leave}
+      >
         <div className="month-week" role="row">
           {WEEKDAYS.map((name) => (
             <span key={name} className="month-weekday" role="columnheader">
@@ -292,100 +274,155 @@ export default function CalendarView({
             </span>
           ))}
         </div>
-        {Array.from({ length: weeks }, (_, week) => (
-          <div className="month-week" role="row" key={week}>
-            {days.slice(week * 7, week * 7 + 7).map((key) => {
-              const date = fromDay(key),
-                items = itemsOf(key),
-                seconds = focus.get(key) || 0,
-                reached = seconds > 0 && met(key),
-                level = Math.max(FLOOR, Math.min(1, seconds / most) * BRIM),
-                // The time at the foot of a day with a record takes a line's place.
-                lines = seconds ? LINES - 1 : LINES,
-                shown = items.slice(0, items.length > lines ? lines - 1 : lines);
-              return (
-                <div
-                  key={key}
-                  role="gridcell"
-                  className={`month-day${monthOf(key) === month ? '' : ' other'}${key === today ? ' today' : ''}${key === day ? ' picked' : ''}${seconds ? ' wet' : ''}`}
-                  data-day={key}
-                >
-                  <button
-                    className="month-date"
-                    aria-label={`${date.getMonth() + 1}월 ${date.getDate()}일 ${WEEKDAYS[date.getDay()]}요일${seconds ? `, 집중 ${amount(seconds)}${reached ? ', 목표 채움' : ''}` : ''}${items.length ? `, ${items.length}개` : ''} · 타임라인 열기`}
-                    title="이날 타임라인 열기"
-                    onClick={() => openDay(key)}
+        {Array.from({ length: weeks }, (_, week) => {
+          const keys = days.slice(week * 7, week * 7 + 7),
+            holds = keys.map((key) => book.of(key)),
+            lane = lanesOf(holds, keys);
+          return (
+            <div className="month-week" role="row" key={week}>
+              {keys.map((key, column) => {
+                const date = fromDay(key),
+                  items = holds[column],
+                  seconds = focus.get(key) || 0,
+                  reached = seconds > 0 && met(key),
+                  level = Math.max(FLOOR, Math.min(1, seconds / most) * BRIM);
+                // As many lines as the square is high; the last one counts what is left out.
+                const room = Math.max(
+                    1,
+                    Math.floor(
+                      (square.height - NUMBER - (seconds ? FOOT : 4)) / (small ? SMALL_LINE : LINE),
+                    ),
+                  ),
+                  bands = items.filter((item) => item.days),
+                  rows: (DayItem | null)[] = [];
+                for (const band of bands) {
+                  const at = lane.get(band.id)!;
+                  while (rows.length < at) rows.push(null);
+                  rows[at] = band;
+                }
+                // What is still ahead has the room first, then what is over, then what is done.
+                const rank = (item: DayItem) =>
+                  item.done ? 2 : item.to !== undefined && item.to <= now ? 1 : 0;
+                rows.push(...items.filter((item) => !item.days).sort((a, b) => rank(a) - rank(b)));
+                while (rows.length && rows.at(-1) === null) rows.pop();
+                // With room for one line only, the count stands up beside the number instead.
+                const beside = room === 1 && rows.length > 1,
+                  cut = beside ? 1 : rows.length > room ? room - 1 : rows.length,
+                  drawn = rows.slice(0, cut),
+                  hidden = items.length - drawn.filter(Boolean).length;
+                const card = cards.shown?.day === key ? cards.shown : null;
+                const press = (event: MouseEvent<HTMLElement>, id?: string) => {
+                  event.stopPropagation();
+                  if (dragged.current) return void (dragged.current = false);
+                  cards.hold(event.currentTarget.closest<HTMLElement>('.month-day')!, key, id);
+                };
+                return (
+                  <div
+                    key={key}
+                    role="gridcell"
+                    className={`month-day${monthOf(key) === month ? '' : ' other'}${key === today ? ' today' : ''}${key === day ? ' picked' : ''}${seconds ? ' wet' : ''}${card ? (card.held ? ' held' : ' looked') : ''}${carried?.to && key >= carried.to[0] && key <= carried.to[1] ? ' target' : ''}`}
+                    data-day={key}
+                    data-card-at=""
+                    onClick={press}
+                    onPointerOver={(event) => {
+                      if (phone || event.pointerType !== 'mouse' || carried || event.buttons)
+                        return;
+                      if (landed.current === key) return;
+                      landed.current = '';
+                      const row = (event.target as Element).closest<HTMLElement>('[data-item]');
+                      if (items.length || seconds)
+                        cards.look(event.currentTarget, key, row?.dataset.item);
+                      else cards.leave();
+                    }}
                   >
-                    <b>{date.getDate()}</b>
-                  </button>
-                  {seconds > 0 && (
                     <button
-                      className={`month-well${key === today && ctx.current?.status === 'running' ? ' stirs' : ''}`}
-                      tabIndex={-1}
-                      aria-hidden="true"
-                      title={spentOn(key)}
-                      onClick={() => openDay(key)}
+                      className="month-date"
+                      aria-label={`${date.getMonth() + 1}월 ${date.getDate()}일 ${WEEKDAYS[date.getDay()]}요일${seconds ? `, 집중 ${amount(seconds)}${reached ? ', 목표 채움' : ''}` : ''}${items.length ? `, ${items.length}개` : ''} · ${phone ? '보기' : '타임라인 열기'}`}
+                      title={phone ? undefined : '이날 하루 보기'}
+                      onClick={(event) => {
+                        // On a phone the whole square is the day, and says what is on it first.
+                        if (phone) return press(event);
+                        event.stopPropagation();
+                        openDay(key);
+                      }}
                     >
-                      <Layers
-                        height={WELL}
-                        share={level}
-                        layers={data.projects.flatMap((project) => {
-                          const part = spent.get(key)!.get(project.id);
-                          return part
-                            ? [{ id: project.id, color: project.color, seconds: part }]
-                            : [];
-                        })}
-                      />
-                      <span className={`month-focus${reached ? ' met' : ''}`}>
-                        {amount(seconds)}
-                      </span>
+                      <b>{date.getDate()}</b>
                     </button>
-                  )}
-                  <ul className="month-items">
-                    {shown.map((item) => (
-                      <li key={item.id}>
-                        <button
-                          className={`month-item ${item.kind}${item.done ? ' done' : ''}`}
-                          title={`${item.at !== undefined ? `${timeOf(item.at)} ` : ''}${item.label}${item.kind === 'start' ? ' 시작' : item.kind === 'due' ? ' 마감' : ''}`}
-                          onClick={() => open(item, key)}
-                        >
-                          {item.kind !== 'goal' && (
-                            <i
-                              className={`month-mark pc ${item.kind}`}
-                              style={pc(item.task && ctx.project(item.task)?.color)}
-                            />
-                          )}
-                          {item.at !== undefined && (
-                            <span className="month-time">{timeOf(item.at)}</span>
-                          )}
-                          <span className="month-label">{item.label}</span>
-                          {item.kind === 'start' && <span className="month-tag">시작</span>}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                  {items.length > shown.length && (
-                    <button className="month-more" onClick={() => openDay(key)}>
-                      +{items.length - shown.length}개 더
-                    </button>
-                  )}
-                  {/* In a narrow window the lines give way to one dot per item. */}
-                  {items.length > 0 && (
-                    <span className="month-dots" aria-hidden="true">
-                      {items.slice(0, 4).map((item) => (
-                        <i
-                          key={item.id}
-                          className={`month-mark pc ${item.kind}`}
-                          style={pc(item.task && ctx.project(item.task)?.color)}
+                    {seconds > 0 && (
+                      <span
+                        className={`month-well${key === today && ctx.current?.status === 'running' ? ' stirs' : ''}`}
+                        aria-hidden="true"
+                      >
+                        <Layers
+                          height={WELL}
+                          share={level}
+                          layers={data.projects.flatMap((project) => {
+                            const part = spent.get(key)!.get(project.id);
+                            return part
+                              ? [{ id: project.id, color: project.color, seconds: part }]
+                              : [];
+                          })}
                         />
-                      ))}
-                    </span>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        ))}
+                        <span className={`month-focus${reached ? ' met' : ''}`}>
+                          {amount(seconds)}
+                        </span>
+                      </span>
+                    )}
+                    <ul className="month-items">
+                      {drawn.map((item, index) => {
+                        if (!item) return <li key={`gap${index}`} aria-hidden="true" />;
+                        const [began, ended] = item.days || [key, key],
+                          // Where the band begins to be drawn: its first day, or the week's.
+                          leads = began >= key || column === 0,
+                          reach = item.days ? Math.min(6 - column, daysBetween(key, ended)) + 1 : 1,
+                          // Over: what is still ahead stands out from it.
+                          past = item.days
+                            ? ended < today
+                            : item.to !== undefined && item.to <= now;
+                        return (
+                          <li key={item.id}>
+                            {item.days && leads && (
+                              <span
+                                className={`month-band ${item.kind}${began < key ? ' from' : ''}${daysBetween(key, ended) > 6 - column ? ' on' : ''}${past ? ' past' : ''}${carried?.id === item.id ? ' away' : ''}${flash?.id === item.id ? ' just' : ''}`}
+                                style={{ width: reach * square.width - 9 }}
+                                aria-hidden="true"
+                              >
+                                {item.label}
+                              </span>
+                            )}
+                            <button
+                              className={`month-item ${item.kind}${item.days ? ' band' : ''}${item.done ? ' done' : ''}${past ? ' past' : ''}${carried?.id === item.id ? ' away' : ''}${card?.item === item.id ? ' lit' : ''}${!item.days && flash?.id === item.id && flash.day === key ? ' just' : ''}`}
+                              data-item={item.id}
+                              aria-label={`${item.label}, ${whenOf(item, key)}`}
+                              onPointerDown={(event) => grab(event, item, key)}
+                              // A finger is wider than a line: it is the day that is pressed.
+                              onClick={(event) => press(event, phone ? undefined : item.id)}
+                            >
+                              {!item.days && <Mark item={item} data={data} />}
+                              {item.at !== undefined && square.width >= TIMED && (
+                                <span className="month-time">{timeOf(item.at)}</span>
+                              )}
+                              <span className="month-label">{item.label}</span>
+                              {item.kind === 'start' && !small && (
+                                <span className="month-tag">시작</span>
+                              )}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                    {hidden > 0 && (
+                      <button className={`month-more${beside ? ' beside' : ''}`} onClick={press}>
+                        +{hidden}
+                        {!small && !beside && '개 더'}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
       </div>
     </section>
   );

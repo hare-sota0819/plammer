@@ -150,9 +150,13 @@
   display: flex;
   flex-direction: column;
   margin-top: 8px;
+  overflow-x: clip;
 }
+/* Every week is as high as the next, whatever is in it: how much is written in a square goes by
+   how high it is, not the other way round. */
 .month-week {
-  flex: 1 0 auto;
+  flex: 1 0 var(--low);
+  min-height: 0;
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
 }
@@ -172,21 +176,19 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  /* Five weeks stand in a window of 800, with nothing of the last one under the timer. */
-  min-height: 104px;
-  padding: 6px 8px;
+  padding: 6px 8px 0;
+  cursor: default;
 }
 .month-day + .month-day {
   border-left: 1px solid var(--rule);
 }
 .month-date {
+  align-self: flex-start;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  width: 100%;
   height: 24px;
   padding: 0;
-  border-radius: 6px;
+  border-radius: 12px;
   text-align: left;
 }
 .month-date b {
@@ -216,6 +218,28 @@
   background: var(--text);
   color: var(--main);
 }
+/* The day the card is about: a faint ground while the mouse is on it, an outline once it is held. */
+.month-day::after {
+  content: '';
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  pointer-events: none;
+  transition:
+    background-color 0.12s,
+    box-shadow 0.12s;
+}
+.month-day.looked::after {
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+.month-day.held::after {
+  z-index: 2;
+  box-shadow: inset 0 0 0 1.5px var(--text);
+}
+/* Where a thing being carried would come down. */
+.month-day.target::after {
+  background: color-mix(in srgb, var(--point) 34%, transparent);
+}
 /* The time recorded that day, standing in the cell from its floor up, a project over another.
    Pale, because what is planned is written over it. */
 .month-day {
@@ -225,8 +249,7 @@
   position: relative;
   z-index: 1;
 }
-.month-well,
-.month-well:hover:not(:disabled) {
+.month-well {
   position: absolute;
   inset: 0;
   overflow: hidden;
@@ -259,9 +282,6 @@
   background: var(--point);
   color: var(--point-ink);
 }
-.month-day.wet {
-  padding-bottom: 28px;
-}
 .month-mark.well {
   width: 11px;
   height: 11px;
@@ -271,23 +291,31 @@
 .month-items {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  margin: 6px 0 0;
+  grid-auto-rows: 20px;
+  margin: 4px 0 0;
   padding: 0;
   list-style: none;
 }
+.month-items > li {
+  position: relative;
+  min-width: 0;
+}
 .month-item {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   width: calc(100% + 8px);
+  height: 20px;
   margin: 0 -4px;
   padding: 0 4px;
-  border-radius: 6px;
+  border-radius: 5px;
   font-size: 12px;
   line-height: 20px;
   text-align: left;
+  touch-action: manipulation;
 }
-.month-item:hover:not(:disabled),
+.month-item:is(:hover, .lit):not(:disabled),
 .month-more:hover:not(:disabled) {
   background: color-mix(in srgb, var(--text) 8%, transparent);
 }
@@ -296,12 +324,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.month-item.goal {
-  font-weight: 650;
-}
-.month-item.event .month-label {
-  color: var(--text-2);
 }
 .month-item.done .month-label {
   color: var(--text-3);
@@ -317,28 +339,246 @@
 .month-tag {
   margin-left: auto;
 }
+/* What lasts whole days lies across them in one piece. The piece is only drawn; each day under it
+   is pressed on its own. */
+.month-band {
+  position: absolute;
+  z-index: 1;
+  top: 1px;
+  left: -4px;
+  height: 18px;
+  padding: 0 7px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: color-mix(in oklab, var(--text) 10%, var(--main));
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.month-band.goal {
+  background: var(--point);
+  color: var(--point-ink);
+  font-weight: 600;
+}
+/* It goes on past the week's edge. */
+.month-band.from {
+  left: -8px;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+.month-band.on {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+.month-item.band {
+  z-index: 2;
+  width: calc(100% + 17px);
+  margin: 0 -9px 0 -8px;
+  border-radius: 0;
+}
+.month-item.band:is(:hover, .lit):not(:disabled) {
+  background: none;
+}
+.month-item.band .month-label {
+  opacity: 0;
+}
 .month-more {
+  position: relative;
   align-self: flex-start;
+  height: 20px;
   margin: 0 -4px;
   padding: 0 4px;
-  border-radius: 6px;
+  border-radius: 5px;
   font-size: 12px;
   line-height: 20px;
+  font-weight: 500;
   color: var(--text-2);
+  font-variant-numeric: tabular-nums;
 }
-.month-day.other :is(.month-items, .month-well, .month-dots) {
+.month-day > .month-more.beside {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+.month-grid.small .month-day > .month-more.beside {
+  top: 8px;
+  right: 4px;
+}
+.month-day.other :is(.month-items, .month-well) {
   opacity: 0.55;
 }
-.month-dots {
-  display: none;
-  align-items: center;
-  gap: 2px;
-  margin-top: 6px;
+/* Gone by. */
+.month-item.past .month-label,
+.month-band.past {
+  color: var(--text-2);
 }
-.month-dots .month-mark {
-  width: 6px;
-  height: 6px;
+.month-item.past .month-mark,
+.month-item.past .month-time {
+  opacity: 0.6;
+}
+/* Just changed: the highlighter is drawn over it where it is now, and dries. */
+:is(.month-item, .month-band).just::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 1px 0;
+  border-radius: 5px;
+  background: var(--point);
+  transform-origin: left;
+  animation: month-just 1.6s both;
+}
+.month-band.just::before {
+  inset: 0;
+  border-radius: 0;
+}
+.month-item.just {
+  z-index: 1;
+}
+@keyframes month-just {
+  0% {
+    transform: scaleX(0);
+  }
+  22%,
+  62% {
+    transform: none;
+    opacity: 1;
+  }
+  100% {
+    transform: none;
+    opacity: 0;
+  }
+}
+/* On its way to another day. */
+.month-item.away,
+.month-band.away {
+  opacity: 0.35;
+}
+.month-ghost.month-ghost.month-ghost,
+.month-ghost.month-ghost:hover:not(:disabled) {
+  position: fixed;
+  z-index: 70;
   margin: 0;
+  scale: 1.04;
+  border-radius: 6px;
+  background: var(--main);
+  box-shadow: var(--shadow);
+  pointer-events: none;
+  animation: month-lift 0.14s cubic-bezier(0.2, 0.9, 0.3, 1.3);
+}
+.month-ghost.month-ghost.month-ghost.band {
+  background: color-mix(in oklab, var(--text) 10%, var(--main));
+}
+.month-ghost.month-ghost.month-ghost.goal {
+  background: var(--point);
+  color: var(--point-ink);
+}
+@keyframes month-lift {
+  from {
+    scale: 1;
+  }
+}
+.month-ghost .month-label,
+.month-ghost.band .month-label {
+  opacity: 1;
+}
+.month-ghost.refused {
+  opacity: 0.75;
+}
+:root:is(.carrying, .refusing) * {
+  cursor: grabbing !important;
+}
+:root.refusing * {
+  cursor: not-allowed !important;
+}
+/* Narrow squares, on a phone or in a window beside another: a name runs on to the edge and fades
+   there, for a few more letters say more than three dots. */
+.month-grid.tight :is(.month-label, .month-band) {
+  --fade: 8px;
+  padding-right: var(--fade);
+  text-overflow: clip;
+  mask-image: linear-gradient(to left, transparent, #000 var(--fade));
+}
+.month-grid.tight .month-band {
+  mask-image: none;
+}
+.month-grid.tight:not(.small) .month-item:not(.band) {
+  width: calc(100% + 12px);
+  margin-right: -8px;
+  padding-right: 0;
+}
+.month-grid.small .month-day {
+  padding: 4px 4px 0;
+}
+.month-grid.small .month-weekday {
+  padding: 4px 4px 6px;
+}
+.month-grid.small .month-date b {
+  margin-left: -3px;
+  padding: 0 4px;
+}
+.month-grid.small .month-day:is(.picked, .today) .month-date b {
+  margin-left: -2px;
+  padding: 0;
+}
+.month-grid.small .month-items {
+  grid-auto-rows: 17px;
+  margin: 1px 0 0;
+}
+.month-grid.small .month-label {
+  --fade: 5px;
+}
+.month-grid.small .month-item {
+  gap: 3px;
+  width: calc(100% + 4px);
+  height: 17px;
+  margin: 0 -2px;
+  padding: 0 1px;
+  font-size: 11px;
+  line-height: 17px;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+}
+.month-grid.small .month-mark {
+  width: 5px;
+  height: 5px;
+}
+.month-grid.small .month-mark:is(.plan, .event) {
+  width: 4px;
+  height: 11px;
+  margin: 0;
+}
+.month-grid.small .month-band {
+  left: -2px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 15px;
+  letter-spacing: -0.04em;
+}
+.month-grid.small .month-item.band {
+  width: calc(100% + 9px);
+  margin: 0 -5px 0 -4px;
+}
+.month-grid.small .month-more {
+  height: 16px;
+  margin: 0 -2px;
+  padding: 0 2px;
+  font-size: 11px;
+  line-height: 16px;
+}
+.month-grid.small .month-focus {
+  left: 4px;
+  bottom: 4px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.month-grid.small .month-focus.met {
+  left: 1px;
+  padding: 0 3px;
 }
 
 /* ---- All tasks and the archive ---- */
@@ -738,40 +978,9 @@
   }
 }
 @container (max-width: 660px) {
-  .month-items,
-  .month-more,
   .month-legend,
   .month-summary {
     display: none;
-  }
-  .month-day {
-    min-height: 72px;
-    padding: 4px 6px;
-  }
-  .month-weekday {
-    padding: 4px 6px;
-  }
-  .month-date {
-    flex-direction: column;
-    align-items: flex-start;
-    height: auto;
-  }
-  .month-focus {
-    left: 6px;
-    bottom: 4px;
-    font-size: 12px;
-    line-height: 16px;
-  }
-  .month-focus.met {
-    left: 2px;
-  }
-  .month-day.wet {
-    padding-bottom: 22px;
-  }
-  /* Under the number, clear of the time that stands on the water. */
-  .month-dots {
-    display: flex;
-    margin: 2px 0 0;
   }
 }
 /* Two lines to a task, so that its title keeps its room. */

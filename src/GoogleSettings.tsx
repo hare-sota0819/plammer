@@ -95,8 +95,8 @@ export default function GoogleSettings({ data }: { data: Snapshot }) {
       tone={broken ? 'bad' : connected ? 'ok' : undefined}
     >
       <p className="settings-description">
-        일정 옆에서 집중 기록을 확인하세요. Google 캘린더의 일정이 하루 시간표에 함께 보이고, 시간
-        계획을 Google 캘린더에도 넣을 수 있어요. 집중 기록은 캘린더에 쓰지 않아요.
+        Google 캘린더의 일정이 하루 시간표와 달력에 함께 보여요. 여기서 고치면 Google 캘린더에서도
+        바뀌고, 시간 계획도 넣을 수 있어요. 집중 기록은 캘린더에 쓰지 않아요.
       </p>
       {!google.available ? (
         <form

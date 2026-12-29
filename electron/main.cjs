@@ -1011,12 +1011,21 @@ function setupIPC() {
             result = store.updateTaskExtras(result.id, { priority: p.priority });
           break;
         }
-        case 'task:update':
+        case 'task:update': {
+          const before = store.task(text(p.id));
           // Saving the task's own window settles its dates, set or not.
           result = store.updateTask(text(p.id), { ...taskInput(p), needsDate: false });
+          // The copies of its plans in Google Calendar go by its name.
+          if (before && before.title !== result.title && google.enabled())
+            void google.renamePlans(result.id).then(({ googleError }) => {
+              if (googleError)
+                notice(`Google 캘린더에 넣은 계획의 이름은 바꾸지 못했어요. ${googleError}`);
+              syncGoogle(true);
+            });
           if (p.priority !== undefined)
             result = store.updateTaskExtras(result.id, { priority: p.priority });
           break;
+        }
         case 'task:complete': {
           const id = text(p.id);
           if (timer.state?.taskId === id) timer.stop();
@@ -1268,6 +1277,24 @@ function setupIPC() {
         case 'google:sync':
           result = await google.sync({ force: true });
           break;
+        // The calendar has been turned to a month outside what is read.
+        case 'google:look':
+          if (google.enabled()) await google.look({ start: p.start, end: p.end }).catch(() => {});
+          return null;
+        case 'google:edit': {
+          if (event.sender.id !== mainWindow?.webContents.id)
+            throw new Error('메인 앱에서 일정을 고쳐 주세요.');
+          if (!google.enabled()) throw new Error('Google 캘린더가 연결되어 있지 않아요.');
+          result = await google.editEvent(p);
+          // Every day of it has the new name; they are read again.
+          if (result.event?.repeats && p.scope === 'all') syncGoogle(true);
+          break;
+        }
+        case 'google:open': {
+          const page = p.place ? google.placeOf(p.id) : google.pageOf(p.id);
+          if (page) void shell.openExternal(page);
+          return null;
+        }
         case 'google:disconnect':
           store.updatePreferences({ googleEnabled: false });
           result = await google.disconnect();
@@ -1278,46 +1305,37 @@ function setupIPC() {
           result = google.setClient(p);
           break;
         }
+        // A plan is kept, moved or deleted here even when Google is out of reach or refuses; the
+        // renderer says so, and what Google missed is told to it later.
         case 'plan:add': {
           const plan = (await extras.command('plan:add', p)).result;
           result = plan;
-          // The plan is kept even when Google is out of reach; the renderer says so.
-          if (p.google && google.enabled())
-            try {
-              result = store.linkPlan(plan.id, await google.addPlan(plan, store.task(plan.taskId)));
-              syncGoogle(true);
-            } catch (error) {
-              result = { ...plan, googleError: error.message };
-            }
+          if (p.google && google.enabled()) {
+            const told = await google.carryPlan(plan.id);
+            result = { ...store.plan(plan.id), ...told };
+            syncGoogle(true);
+          }
           break;
         }
         case 'plan:move': {
-          const before = store.plan(String(p.id || ''));
           const plan = (await extras.command('plan:move', p)).result;
           result = plan;
-          // Its copy in Google Calendar is made again at the new time; the plan moves either way.
-          if (before?.googleEventId && google.enabled())
-            try {
-              await google.deletePlan(before);
-              store.linkPlan(plan.id, { googleEventId: '', googleCalendarId: '' });
-              result = store.linkPlan(plan.id, await google.addPlan(plan, store.task(plan.taskId)));
-              syncGoogle(true);
-            } catch (error) {
-              result = { ...store.plan(plan.id), googleError: error.message };
-            }
+          // Its copy in Google Calendar stays the same event, at the new time.
+          if (google.enabled() && (plan.googleEventId || google.owed().plans[plan.id])) {
+            const told = await google.carryPlan(plan.id);
+            result = { ...store.plan(plan.id), ...told };
+            syncGoogle(true);
+          }
           break;
         }
         case 'plan:delete': {
           const plan = store.plan(String(p.id || ''));
           await extras.command('plan:delete', p);
           result = null;
-          if (plan?.googleEventId && google.enabled())
-            try {
-              await google.deletePlan(plan);
-              syncGoogle(true);
-            } catch (error) {
-              result = { googleError: error.message };
-            }
+          if (plan?.googleEventId && google.enabled()) {
+            result = await google.forgetPlan(plan);
+            syncGoogle(true);
+          }
           break;
         }
         case 'apple:sync':

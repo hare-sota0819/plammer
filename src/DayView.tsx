@@ -26,6 +26,7 @@ import {
   dayKey,
   dayRange,
   duration,
+  firstStart,
   fromDay,
   getDayStartHour,
   recordDay,
@@ -115,6 +116,7 @@ export default function DayView({
   const { data, now, day, today, current, selectedId, run } = ctx;
   const scroller = useRef<HTMLDivElement>(null),
     strip = useRef<HTMLDivElement>(null),
+    top = useRef<HTMLElement>(null),
     // A phone's browser draws the day as a list (PhoneDay); everything else is shared.
     phone = usePhone(),
     // The month a phone opens from the day's title.
@@ -272,6 +274,8 @@ export default function DayView({
     .sort((a, b) => a.from - b.from || b.to - a.to);
   const live = (item: Item) => isToday && item.parts.some((part) => part.running);
   const hour = (h: number) => range.start + Math.max(0, h - getDayStartHour()) * 3600000;
+  // Nothing found, or a day gone by with nothing on it: there is nothing to plan along its line.
+  const still = !items.length && (!!search || day < today);
   const line = dayLine(
     shownItems.map((item) => ({
       key: item.key,
@@ -286,6 +290,7 @@ export default function DayView({
       from: range.start,
       to: range.end,
       now: isToday ? now : undefined,
+      open: still || day < today ? range.end : isToday ? now : range.start,
       padFrom: hour(8),
       padTo: hour(18),
     },
@@ -293,12 +298,16 @@ export default function DayView({
   useLayoutEffect(() => {
     laid.current = line;
   });
-  // Where a first plan goes: the next half hour today, nine o'clock on a day ahead.
-  const firstAt = isToday
-    ? Math.min(Math.ceil((now + 60000) / 1800000) * 1800000, range.end - 3600000)
-    : hour(9);
-  const nowY = line.now ? line.now.y : day < today ? line.height : 0;
-  // Now sits a little below the middle, so what was done shows above it and what is next below.
+  const firstAt = firstStart(day, now);
+  const nowY = line.now ? line.now.y : day < today ? line.height : 0,
+    // Where nothing is planned, what is said about it stands under now, or at eight o'clock.
+    wordsY = still ? 0 : isToday ? nowY : line.place(hour(8)),
+    // Its button is as high as its words need, however little is left of the day, and clear of now.
+    firstY = Math.max(line.place(firstAt), isToday ? nowY + 18 : 0),
+    waiting = !items.length && !search && day >= today && !isMac;
+  // Now sits a little below the middle, so what was done shows above it and what is next below;
+  // with nothing done yet it is nearer the top. Another day begins where its things do, and the
+  // night before them is above.
   useLayoutEffect(() => {
     const inner = scroller.current;
     if (!inner || phone) return;
@@ -307,19 +316,52 @@ export default function DayView({
         ? inner
         : inner.closest<HTMLElement>('.main-content');
     if (!box) return;
-    // When the whole page scrolls, the date stays at its top and covers that much of it.
+    // When the whole page scrolls, the date stays at its top and covers that much of it, and the
+    // week under it where there is the height for both.
     const head =
-      box === inner ? 0 : (box.querySelector<HTMLElement>('.day-head')?.offsetHeight ?? 0);
-    const above = box === inner ? 0 : inner.offsetTop - box.offsetTop - head;
-    const target = isToday
-      ? nowY - (box.clientHeight - head) * 0.64
-      : items.length
-        ? line.lead.height - 60
-        : 0;
+      box === inner
+        ? 0
+        : [top.current, strip.current].reduce(
+            (sum, el) =>
+              sum + (el && getComputedStyle(el).position === 'sticky' ? el.offsetHeight : 0),
+            0,
+          );
+    const above = box === inner ? 0 : inner.offsetTop - box.offsetTop - head,
+      view = box.clientHeight - head,
+      morning = line.place(hour(8)) - 10,
+      begun = line.lead.height - 60;
+    const target = still
+      ? 0
+      : isToday
+        ? nowY - view * (items.some((item) => item.from < now) ? 0.64 : 0.3)
+        : !items.length || (begun > morning && begun + 200 < morning + view)
+          ? morning
+          : begun;
     // A page tall enough to show now from its top stays there, with the week in view.
     const near = box !== inner && isToday && above + head + nowY < box.clientHeight * 0.9;
     box.scrollTop = target > 0 && !near ? above + Math.round(target) : 0;
-  }, [day, current?.id]);
+  }, [day, current?.id, !items.length]);
+  // The week stands under the date, which takes a second line where the window is narrow.
+  useLayoutEffect(() => {
+    const head = top.current!,
+      watch = new ResizeObserver(() =>
+        head.parentElement!.style.setProperty('--head', `${head.offsetHeight}px`),
+      );
+    watch.observe(head);
+    return () => watch.disconnect();
+  }, []);
+  // A plan just put on the day is seen on it, wherever the day had been left.
+  const known = useRef<{ day: string; keys: Set<string> }>(null);
+  useLayoutEffect(() => {
+    const before = known.current,
+      keys = new Set(plans.map((plan) => `plan:${plan.id}`)),
+      added = [...keys].filter((key) => !before?.keys.has(key));
+    known.current = { day, keys };
+    if (before?.day !== day || added.length !== 1 || phone) return;
+    scroller.current
+      ?.querySelector(`.day-item[data-key="${added[0]}"]`)
+      ?.scrollIntoView({ block: 'nearest' });
+  }, [day, plans.map((plan) => plan.id).join()]);
 
   // ---- The week the day is in ----
   const weekStart = (() => {
@@ -483,7 +525,17 @@ export default function DayView({
           : item.kind === 'loose' && item.parts.length > 1
             ? `${item.parts.length}번에 나눠`
             : '';
-    const open = itemMenu(item);
+    const open = itemMenu(item),
+      // A calendar's event has no task to go to: it opens beside itself.
+      show = (event: MouseEvent<HTMLElement>) =>
+        task
+          ? ctx.selectTask(task)
+          : item.event &&
+            ctx.cards.hold(
+              event.currentTarget.closest<HTMLElement>('.day-item')!,
+              day,
+              item.event.id,
+            );
     const project = ctx.project(task),
       startable = item.kind === 'plan' && task && !task.completed && current?.taskId !== task.id,
       picture = task ? projectPicture(project, task.title) : '';
@@ -498,8 +550,10 @@ export default function DayView({
     return (
       <div
         key={item.key}
+        data-key={item.key}
         className={`day-item ${item.kind} pc${selected ? ' selected' : ''}${done ? ' done' : ''}${passed ? ' passed' : ''}${timed ? ' live' : ''}${aimed?.key === item.key ? ' lifted' : ''}${drawn ? ' drawn' : ''} lines-${place.lines}`}
         style={{ ...pc(project?.color), top: place.top, height: place.height }}
+        {...(item.event ? { 'data-card-at': '' } : {})}
       >
         <div
           className={`day-hold${movable ? ' movable' : ''}`}
@@ -509,7 +563,7 @@ export default function DayView({
             className={`day-cap cap${item.kind === 'event' ? ' event' : ''}${passed ? ' passed' : ''}`}
             tabIndex={-1}
             title={`${title}\n${times}${seconds >= 1 ? `\n${duration(seconds)} 집중${did && ` · ${did}`}` : ''}`}
-            onClick={() => task && ctx.selectTask(task)}
+            onClick={show}
             onContextMenu={open}
           >
             <Capsule
@@ -565,13 +619,8 @@ export default function DayView({
               {place.lines > 2 && where && <span className="s">{where}</span>}
             </>
           );
-          return task ? (
-            <button
-              className="day-open num"
-              title={title}
-              onClick={() => ctx.selectTask(task)}
-              onContextMenu={open}
-            >
+          return task || item.event ? (
+            <button className="day-open num" title={title} onClick={show} onContextMenu={open}>
               {words}
             </button>
           ) : (
@@ -617,16 +666,18 @@ export default function DayView({
   const free = (key: string, top: number, height: number, from: number, to: number) => {
     const first = Math.ceil(Math.max(from, isToday ? now : 0) / (15 * MINUTE)) * 15 * MINUTE,
       last = Math.floor((to - 15 * MINUTE) / (15 * MINUTE)) * 15 * MINUTE,
-      open = !isMac && day >= today && last >= first && !carry && !search;
+      open = !isMac && day >= today && last >= first && !carry && !search,
+      // The hours gone by take none.
+      start = isToday && now > from ? Math.min(nowY, top + height) : top;
     const spot = (event: MouseEvent) => {
       const { top: edge } = event.currentTarget.parentElement!.getBoundingClientRect(),
         y = event.clientY - edge,
         time = Math.round(line.time(y) / (15 * MINUTE)) * 15 * MINUTE;
       // Its button keeps clear of the capsules at both ends, where the stretch has the room.
-      const clear = Math.min(17, height / 2);
+      const clear = Math.min(17, (top + height - start) / 2);
       return {
         time: Math.min(last, Math.max(first, time)),
-        y: Math.min(top + height - clear, Math.max(top + clear, y)),
+        y: Math.min(top + height - clear, Math.max(start + clear, y)),
       };
     };
     const done = Math.min(height, Math.max(0, nowY - top));
@@ -639,7 +690,7 @@ export default function DayView({
         {open && (
           <button
             className="day-free num"
-            style={{ top, height }}
+            style={{ top: start, height: top + height - start }}
             tabIndex={-1}
             aria-label={`${timeOf(first)}부터 빈 시간에 계획 넣기`}
             onPointerMove={(event) => setGhost(spot(event))}
@@ -713,7 +764,7 @@ export default function DayView({
 
   return (
     <>
-      <header className="day-head">
+      <header className="day-head" ref={top}>
         <div className="day-date" title={`@${day.replaceAll('-', '').slice(2)} · 날짜 고르기`}>
           <h1>
             {date.getMonth() + 1}월 {date.getDate()}일 <span>{WEEKDAYS[date.getDay()]}요일</span>
@@ -808,15 +859,30 @@ export default function DayView({
             )}
         </div>
       </header>
-      <div className="day-week" role="group" aria-label="이번 주" ref={strip}>
+      <div
+        className="day-week"
+        role="group"
+        aria-label="이번 주"
+        ref={strip}
+        onPointerLeave={ctx.cards.leave}
+      >
         {days.map((d) => (
           <button
             key={d.key}
             className={`${d.key === day ? 'on' : ''}${d.key === today ? ' today' : ''}${d.total ? '' : ' off'}`}
             aria-pressed={d.key === day}
             aria-label={`${d.date.getMonth() + 1}월 ${d.date.getDate()}일 ${WEEKDAYS[d.date.getDay()]}요일, 집중 ${span(d.total)}`}
-            title={d.bars.map(([p, s]) => `${p.isInbox ? '미분류' : p.name} ${span(s)}`).join('\n')}
-            onClick={() => setDay(d.key)}
+            data-card-at="under"
+            // Another day of the week says what is on it before it is gone to.
+            onPointerEnter={(event) => {
+              if (event.pointerType !== 'mouse') return;
+              if (d.key === day) ctx.cards.leave();
+              else ctx.cards.look(event.currentTarget, d.key);
+            }}
+            onClick={() => {
+              ctx.cards.close();
+              setDay(d.key);
+            }}
           >
             <span className="num">
               {WEEKDAYS[d.date.getDay()]} <b>{d.date.getDate()}</b>
@@ -866,7 +932,13 @@ export default function DayView({
         <p className="all-day">
           <span>종일</span>
           {allDay.map((event) => (
-            <b key={event.id}>{event.title}</b>
+            <button
+              key={event.id}
+              data-card-at="under"
+              onClick={(press) => ctx.cards.hold(press.currentTarget, day, event.id)}
+            >
+              {event.title}
+            </button>
           ))}
         </p>
       )}
@@ -882,7 +954,10 @@ export default function DayView({
             onCheck={complete}
           />
         ) : (
-          <div className="day-line" style={{ height: line.height }}>
+          <div
+            className="day-line"
+            style={{ height: waiting ? Math.max(line.height, firstY + 80) : line.height }}
+          >
             {line.marks.map(({ time, y, soft }, index) =>
               mark && Math.abs(y - nowAt) < 19 ? null : (
                 <time key={index} className={`num${soft ? ' soft' : ''}`} style={{ top: y }}>
@@ -917,25 +992,25 @@ export default function DayView({
                 {timeOf(ghost.time)}에 계획 넣기
               </div>
             )}
-            {!items.length && !search && day >= today && !isMac ? (
+            {waiting ? (
               // What the day is waiting for stands on it already: pressed, it is given a name.
               <button
                 className="day-first num"
-                style={{ top: line.place(firstAt) }}
+                style={{ top: firstY }}
                 onClick={() => ctx.open({ type: 'plan', startAt: firstAt })}
               >
                 <i aria-hidden="true">
                   <Plus />
                 </i>
                 <span>
-                  {timeOf(firstAt)} – {timeOf(firstAt + 3600000)} · 1시간
+                  {timeOf(firstAt)} – {clockOf(firstAt + 3600000)} · 1시간
                 </span>
                 <b>{isToday ? '무엇부터 할까요?' : '이날은 무엇부터 할까요?'}</b>
                 <span>눌러서 할 일과 시간을 정해요</span>
               </button>
             ) : (
               items.length === 0 && (
-                <p className="day-empty">
+                <p className="day-empty" style={{ top: wordsY + 28 }}>
                   <b>
                     {search
                       ? `‘${search.trim()}’ 업무는 이날 없어요`

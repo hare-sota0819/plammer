@@ -101,7 +101,31 @@ export type CalendarEvent = {
   calendar: string;
   /** Google events made from one of this app's time plans carry the plan's ID. */
   planId?: string;
+  // What Google says about an event besides; Apple's come without.
+  place?: string;
+  notes?: string;
+  guests?: { name: string; answer: string }[];
+  /** One day of an event that repeats. */
+  repeats?: boolean;
+  /** Who made it, where that was somebody else. */
+  by?: string;
+  /** Why it can only be looked at here; '' when it can be changed. */
+  held?: '' | 'calendar' | 'invited' | 'kind';
+  /** The version that was read: a change is only written over that one. */
+  tag?: string;
 };
+/** What becomes of a change to an event of Google's (electron/google.cjs, editEvent). */
+export type EventEdit = {
+  event?: CalendarEvent;
+  before?: CalendarEvent;
+  /** Something only the user can say. */
+  ask?: 'repeat' | 'guests';
+  /** Changed in Google meanwhile: what it is now. */
+  changed?: CalendarEvent;
+  gone?: boolean;
+};
+/** What became of a plan's copy in Google: refused, or to be done once Google is in reach. */
+export type Carried = { googleError?: string; googleLater?: boolean };
 export type ReminderLink = { listId: string; projectId: string };
 // Study options. The main process fills in defaults, so these are always present in a snapshot.
 export type StudyPreferences = {
@@ -240,6 +264,8 @@ export type Snapshot = {
       selected: boolean;
     }[];
     events: CalendarEvent[];
+    /** From when to when they were read. */
+    range?: { start: number; end: number } | null;
     lastSync: number | null;
     error: string | null;
     busy: boolean;
@@ -293,8 +319,8 @@ export type SettingsPage =
   | 'about';
 /** The window opened over the workspace, if any. */
 export type DialogState =
-  // `title`: a name to begin with.
-  | { type: 'task'; task?: Task; projectId?: string; title?: string }
+  // `title`, `dueDate`: what to begin with.
+  | { type: 'task'; task?: Task; projectId?: string; title?: string; dueDate?: string }
   | { type: 'project'; project?: Project }
   // `taskId`: the task it is for; the selected one when left out.
   | { type: 'addSession'; taskId?: string }

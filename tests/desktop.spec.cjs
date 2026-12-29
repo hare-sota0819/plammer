@@ -2593,6 +2593,8 @@ test('a plan is carried and drawn out by its capsule, and an empty stretch takes
     expect((await plan()).endAt).toBe(at(13));
     // Letting go was not a click on it.
     await expect(item).not.toHaveClass(/selected/);
+    // The others make room for it for a moment, and it moves with them.
+    await expect(win.locator('html')).not.toHaveClass(/settling/);
     // Escape leaves it where it was.
     [x, y] = await middle('.day-cap');
     await win.mouse.move(x, y);
@@ -2626,6 +2628,68 @@ test('a plan is carried and drawn out by its capsule, and an empty stretch takes
     // Picking a menu or pressing it still works as before.
     await item.locator('.day-open').click();
     await expect(win.locator('.task-name')).toContainText('Sample task');
+  } finally {
+    await launched.close();
+  }
+});
+test('a day goes on to midnight: its last quarter and its first take a plan, and one is carried there', async () => {
+  test.skip(isMac, 'Time plans are made in Apple’s calendar on a Mac');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archive-whole-'));
+  testWorkspace(dir);
+  const launched = await electron.launch({
+    args: [path.resolve('.')],
+    env: { ...process.env, FOCUSDESK_TEST: '1', FOCUSDESK_DATA_DIR: dir },
+  });
+  try {
+    const win = await launched.firstWindow();
+    await win.waitForLoadState('domcontentloaded');
+    const day = win.locator('.day-scroll'),
+      form = win.getByRole('dialog', { name: '시간 계획 추가' }),
+      ends = win.locator('.day-line > time'),
+      /** Scrolled all the way, a press beside the line this far from its end or its beginning. */
+      press = async (end) => {
+        await day.evaluate((el, to) => (el.scrollTop = to ? el.scrollHeight : 0), end);
+        const box = await win.locator('.day-line').boundingBox();
+        await win.mouse.click(box.x + 260, end ? box.y + box.height - 8 : box.y + 8);
+      };
+    // Today is opened at now, and what is ahead of it reaches to midnight.
+    await expect(win.locator('.day-now')).toBeInViewport();
+    const whole = () => win.locator('.day-line').evaluate((el) => el.offsetHeight);
+    expect(await whole()).toBeGreaterThanOrEqual(24 * 62);
+    // A day ahead with nothing on it opens in the morning.
+    await win.getByRole('button', { name: '다음 날', exact: true }).click();
+    await expect(win.locator('.day-first')).toBeInViewport();
+    await expect(ends.first()).toHaveText('00:00');
+    await expect(ends.last()).toHaveText('00:00');
+    await press(false);
+    await expect(form.getByLabel('시작 시각')).toHaveValue('00:15');
+    await form.getByRole('button', { name: '취소' }).click();
+    await press(true);
+    await expect(form.getByLabel('시작 시각')).toHaveValue('23:45');
+    await form.getByLabel('시작 시각').fill('09:00');
+    await form.getByRole('button', { name: '계획 저장' }).click();
+    const item = win.locator('.day-item.plan');
+    await expect(item).toContainText('09:00 – 10:00');
+    await expect(item).toBeInViewport({ ratio: 1 });
+    // With a plan on it the day still goes on to its end, and the plan can be carried there.
+    await expect(ends.last()).toHaveText('00:00');
+    await day.evaluate((el) => (el.scrollTop = 0));
+    const cap = await item.locator('.day-cap').boundingBox(),
+      frame = await day.boundingBox();
+    await win.mouse.move(cap.x + 22, cap.y + 30);
+    await win.mouse.down();
+    await win.mouse.move(cap.x + 22, cap.y + 60, { steps: 4 });
+    // Held at the lower edge the day runs on under it, as far as it goes.
+    await win.mouse.move(cap.x + 22, frame.y + frame.height - 4, { steps: 6 });
+    await expect(win.locator('.day-pill')).toHaveText('23:00 – 00:00');
+    await win.mouse.up();
+    await expect(item).toContainText('23:00 – 00:00');
+    await expect
+      .poll(async () => {
+        const { plans } = await win.evaluate(() => window.focusdesk.command('snapshot'));
+        return new Date(plans[0].startAt).getHours();
+      })
+      .toBe(23);
   } finally {
     await launched.close();
   }
@@ -2934,15 +2998,25 @@ test('the calendar shows the month for planning and the settings window scrolls 
     );
     await expect(calendar.locator(`.month-day[data-day="${today}"]`)).toHaveClass(/today/);
     const cell = calendar.locator(`.month-day[data-day="${other}"]`);
-    // The goal first, then deadlines; four or more items fold the rest into "+N개 더".
+    // The goal first, then what is still to be done, as much as the square has room for; the rest
+    // is counted.
     await expect(cell.locator('.month-item').first()).toHaveClass(/goal/);
     await expect(cell.locator('.month-item').first()).toHaveText('기말 시작');
-    await expect(cell.locator('.month-item')).toHaveCount(2);
     await expect(cell.locator('.month-more')).toHaveText(/^\+\d+개 더$/);
+    const shown = await cell.locator('.month-item').count();
+    expect(shown).toBeGreaterThan(1);
+    await expect(cell.locator('.month-more')).toHaveText(
+      `+${(other > today ? 7 : 7) - shown}개 더`,
+    );
+    await expect(cell.locator('.month-item.done')).toHaveCount(0);
     const start = calendar.locator(`.month-day[data-day="${today}"] .month-item.start`);
     if (other > today) await expect(start).toContainText('Long project');
-    // A deadline opens its task in the timer panel; the date opens that day's timeline.
+    // A deadline opens beside its day, and its task in the timer panel from there; the date opens
+    // that day's timeline.
     await cell.locator('.month-item.due').first().click();
+    const card = win.getByRole('dialog', { name: /^\d+월 \d+일 .요일$/ });
+    await card.getByRole('button', { name: '업무 열기' }).click();
+    await expect(card).toBeHidden();
     await expect(win.locator('.task-name')).toBeVisible();
     await cell.locator('.month-date').click();
     await expect(
@@ -2963,14 +3037,14 @@ test('the calendar shows the month for planning and the settings window scrolls 
       `${now.getFullYear()}년 ${now.getMonth() + 1}월`,
     );
     await win.screenshot({ path: 'test-results/archive-calendar.png' });
-    // A narrow window shows dots instead of lines, inside the window.
+    // A narrow window still says what each day holds, inside the window.
     await launched.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0].setContentSize(380, 640),
     );
     // A window this narrow shows the timer or the list; switch to the list.
     await win.getByRole('navigation', { name: '화면 전환' }).getByRole('button').first().click();
-    await expect(cell.locator('.month-dots')).toBeVisible();
-    await expect(cell.locator('.month-items')).toBeHidden();
+    await expect(cell.locator('.month-item').first()).toContainText('기말 시작');
+    await expect(cell.locator('.month-more')).toHaveText(/^\+\d+$/);
     expect(
       await win.evaluate(
         () =>
@@ -3494,6 +3568,15 @@ test('Google Calendar: first run offers it, events join the timeline, plans are 
     for (const hidden of ['취소된 약속', '거절한 회의', '숨은 휴일'])
       await expect(lane).not.toContainText(hidden);
     await expect(lane.locator('.day-item.event')).toHaveCount(2);
+    // Pressed, an event opens beside itself; so does what lasts the whole day.
+    const opened = win.getByRole('dialog', { name: /^\d+월 \d+일 .요일$/ });
+    await lane.locator('.day-item.event', { hasText: '화학 실험' }).locator('.day-open').click();
+    await expect(opened.getByLabel('일정 이름')).toHaveValue('화학 실험');
+    await win.keyboard.press('Escape');
+    await win.locator('.all-day').getByRole('button', { name: '기말 주간' }).click();
+    await expect(opened.getByLabel('하루 종일')).toBeChecked();
+    await win.keyboard.press('Escape');
+    await expect(opened).toHaveCount(0);
     const status = (window) => window.locator('.connection-status', { hasText: 'Google 캘린더' });
     await expect(status(win)).toContainText(/캘린더 연결됨 · 동기화 \d\d:\d\d/);
     // The sign-in is kept on disk, never in the clear inside the database.
@@ -3628,6 +3711,316 @@ test('Google Calendar: first run offers it, events join the timeline, plans are 
   } finally {
     await launched.close();
     await google.close();
+  }
+});
+
+/** A month with one of everything in it, some of it from a stand-in for Google Calendar. */
+async function monthWithEvents() {
+  const pad = (value) => String(value).padStart(2, '0'),
+    now = new Date(),
+    // The middle of next month: nothing there has passed, and every day of it is on one page.
+    on = (day, hour = 0, minute = 0) =>
+      new Date(now.getFullYear(), now.getMonth() + 1, day, hour, minute),
+    key = (day) =>
+      `${on(day).getFullYear()}-${pad(on(day).getMonth() + 1)}-${pad(on(day).getDate())}`,
+    at = (day, from, to) => ({
+      start: { dateTime: on(day, from).toISOString() },
+      end: { dateTime: on(day, to).toISOString() },
+    });
+  const me = 'me@example.com',
+    club = 'club@group.calendar.google.com',
+    holidays = 'ko.south_korea#holiday@group.v.calendar.google.com',
+    mine = { email: me, self: true };
+  const google = await startFakeGoogle({
+    calendars: [
+      { id: me, summary: me, primary: true, accessRole: 'owner', selected: true },
+      { id: club, summary: '야구 동아리', accessRole: 'writer', selected: true },
+      { id: holidays, summary: '대한민국의 휴일', accessRole: 'reader', selected: true },
+    ],
+    events: {
+      [me]: [
+        {
+          id: 'dentist',
+          summary: '치과',
+          location: '밤식빵치과',
+          ...at(12, 15, 16),
+          organizer: mine,
+        },
+        {
+          id: 'class',
+          summary: '스터디',
+          recurrence: ['RRULE:FREQ=WEEKLY;COUNT=2'],
+          ...at(6, 19, 21),
+          organizer: mine,
+        },
+        ...[6, 13].map((day) => ({
+          id: `class_${day}`,
+          recurringEventId: 'class',
+          summary: '스터디',
+          ...at(day, 19, 21),
+          organizer: mine,
+        })),
+        {
+          id: 'meet',
+          summary: '납품처 미팅',
+          ...at(14, 11, 12),
+          organizer: mine,
+          attendees: [
+            { ...mine, organizer: true, responseStatus: 'accepted' },
+            { email: 'kim@example.com', displayName: '김밤식', responseStatus: 'accepted' },
+          ],
+        },
+        {
+          id: 'invited',
+          summary: '교수님 면담',
+          ...at(15, 15, 16),
+          organizer: { email: 'prof@example.com', displayName: '박교수' },
+          attendees: [{ ...mine, responseStatus: 'accepted' }],
+        },
+        {
+          id: 'trip',
+          summary: '부산 여행',
+          start: { date: key(18) },
+          end: { date: key(20) },
+          organizer: mine,
+        },
+      ],
+      [club]: [],
+      [holidays]: [
+        { id: 'day', summary: '쉬는 날', start: { date: key(16) }, end: { date: key(17) } },
+      ],
+    },
+  });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archive-month-'));
+  testWorkspace(dir);
+  const store = new Store(path.join(dir, 'focusdesk.sqlite')),
+    [project] = store.projects();
+  const report = store.addTask({ projectId: project.id, title: '보고서', dueDate: key(12) });
+  store.addPlan({
+    taskId: report.id,
+    startAt: on(12, 9).getTime(),
+    endAt: on(12, 10).getTime(),
+  });
+  store.setSetting('preferences', { ...store.getSetting('preferences', {}), googleEnabled: true });
+  store.close();
+  google.state.refresh.add('r-month');
+  fs.writeFileSync(
+    path.join(dir, 'google-token.bin'),
+    JSON.stringify({ refreshToken: 'r-month', account: me }),
+  );
+  const launched = await electron.launch({
+    args: [path.resolve('.')],
+    env: { ...process.env, FOCUSDESK_TEST: '1', FOCUSDESK_DATA_DIR: dir, ...google.env },
+  });
+  const win = await launched.firstWindow(),
+    errors = [];
+  win.on('pageerror', (error) => errors.push(error.message));
+  await win.waitForLoadState('domcontentloaded');
+  await launched.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0].setContentSize(1280, 860),
+  );
+  await expect(win.getByRole('heading', { name: /^\d+월 \d+일/ })).toBeVisible();
+  await win.keyboard.press(`${isMac ? 'Meta' : 'Control'}+2`);
+  await win.getByRole('button', { name: '다음 달' }).click();
+  const cell = (day) => win.locator(`.month-day[data-day="${key(day)}"]`),
+    item = (day, name) => cell(day).locator('.month-item', { hasText: name });
+  await expect(item(12, '치과')).toBeVisible();
+  return {
+    google,
+    launched,
+    win,
+    errors,
+    me,
+    on,
+    key,
+    cell,
+    item,
+    peek: win.locator('.day-card:not(.held):not(.leaving)'),
+    card: win.getByRole('dialog', { name: /^(\d+년 )?\d+월 \d+일 .요일$/ }),
+    toast: win.locator('.toast'),
+    event: (id) => google.state.events[me].find((one) => one.id === id),
+    snapshot: () => win.evaluate(() => window.focusdesk.command('snapshot')),
+    async close() {
+      await launched.close();
+      await google.close();
+    },
+  };
+}
+
+test('a day of the month says what it holds when the mouse rests on it, and a press opens it for changing', async () => {
+  const month = await monthWithEvents(),
+    { win, cell, item, peek, card, toast, on, key, event, snapshot } = month;
+  try {
+    // The mouse on a day brings up what is on it, in its order, with the hours.
+    await cell(12).hover({ position: { x: 20, y: 90 } });
+    await expect(peek).toBeVisible();
+    await expect(peek.locator('.card-row')).toHaveText([
+      /보고서.*마감/,
+      /보고서.*09:00 – 10:00/,
+      /치과.*15:00 – 16:00 · Google 캘린더/,
+    ]);
+    // It goes along to the next day, and away over an empty one.
+    await cell(14).hover({ position: { x: 20, y: 90 } });
+    await expect(peek.locator('.card-row')).toHaveText([/납품처 미팅/]);
+    await cell(22).hover({ position: { x: 20, y: 60 } });
+    await expect(win.locator('.day-card')).toHaveCount(0);
+    // Pressed, it stays, and one thing after another is opened in it.
+    await cell(12).click({ position: { x: 60, y: 14 } });
+    await expect(card).toBeVisible();
+    await cell(4).hover();
+    await expect(card).toBeVisible();
+    await card.locator('.card-row', { hasText: '치과' }).click();
+    await expect(card.getByLabel('일정 이름')).toHaveValue('치과');
+    await expect(card).toContainText('밤식빵치과');
+    await win.keyboard.press('Escape');
+    await expect(card.locator('.card-row')).toHaveCount(3);
+    await win.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+
+    // An event made in Google Calendar is changed there: only the fields that were touched.
+    await item(12, '치과').click();
+    await card.getByLabel('일정 이름').fill('치과 검진');
+    await card.getByLabel('시작 시각').fill('오후 4시 반');
+    await win.keyboard.press('Enter');
+    await expect(card.getByLabel('끝 시각')).toHaveValue('17:30');
+    await card.getByRole('button', { name: '저장' }).click();
+    await expect(toast).toContainText('이름과 때를 바꿨어요.');
+    await expect(card).toHaveCount(0);
+    await expect(item(12, '치과 검진')).toBeVisible();
+    expect(event('dentist')).toMatchObject({
+      summary: '치과 검진',
+      location: '밤식빵치과',
+      start: { dateTime: on(12, 16, 30).toISOString() },
+      end: { dateTime: on(12, 17, 30).toISOString() },
+    });
+    // And back again.
+    await toast.getByRole('button', { name: '되돌리기' }).click();
+    await expect(toast).toContainText('원래대로 되돌렸어요.');
+    expect(event('dentist').summary).toBe('치과');
+    expect(event('dentist').start.dateTime).toBe(on(12, 15).toISOString());
+
+    // The app's own things are changed the same way: a deadline, the hours of a plan.
+    await item(12, '보고서').first().click();
+    await card.getByLabel('마감일', { exact: true }).fill(key(20));
+    await card.getByRole('button', { name: '저장' }).click();
+    await expect(item(20, '보고서')).toBeVisible();
+    expect((await snapshot()).tasks.find((task) => task.title === '보고서').dueDate).toBe(key(20));
+    await cell(12).click({ position: { x: 60, y: 14 } });
+    await card.locator('.card-row', { hasText: '09:00' }).click();
+    // The card grows and slides for what was opened in it; the bar is taken once that is over.
+    await expect
+      .poll(() => card.evaluate((el) => el.getAnimations({ subtree: true }).length))
+      .toBe(0);
+    const bar = card.locator('.strip-mine'),
+      box = await bar.boundingBox();
+    await win.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await win.mouse.down();
+    await win.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2, { steps: 5 });
+    await win.mouse.up();
+    await expect(card.getByLabel('시작 시각')).not.toHaveValue('09:00');
+    // Moved about and not saved, it asks for nothing and changes nothing.
+    await card.getByRole('button', { name: '되돌리기' }).click();
+    await expect(card.getByLabel('시작 시각')).toHaveValue('09:00');
+    await win.keyboard.press('Escape');
+    await win.keyboard.press('Escape');
+
+    // Carried to another day, a thing is there at the same hour.
+    await item(12, '치과').dragTo(cell(11), { targetPosition: { x: 30, y: 70 } });
+    await expect(item(11, '치과')).toBeVisible();
+    await expect(toast).toContainText('11일로 옮겼어요.');
+    expect(event('dentist').start.dateTime).toBe(on(11, 15).toISOString());
+    // What lies across days keeps its length.
+    await item(18, '부산 여행').dragTo(cell(25), { targetPosition: { x: 30, y: 70 } });
+    await expect(toast).toContainText('25일로 옮겼어요.');
+    expect(event('trip')).toMatchObject({ start: { date: key(25) }, end: { date: key(27) } });
+    expect(month.google.state.mails).toEqual([]);
+    expect(month.errors).toEqual([]);
+  } finally {
+    await month.close();
+  }
+});
+
+test('what only the user can say about a Google event is asked, and nobody is written to unasked', async () => {
+  const month = await monthWithEvents(),
+    { win, google, cell, item, card, toast, on, key, event, me } = month;
+  const save = () => card.getByRole('button', { name: '저장', exact: true }).click();
+  try {
+    // One of a repeating row: only this one, unless all of them are asked for.
+    await item(13, '스터디').click();
+    await card.getByLabel('일정 이름').fill('마지막 스터디');
+    await save();
+    const which = card.getByRole('group', { name: '반복되는 일정' });
+    await expect(which).toBeVisible();
+    expect(event('class_13').summary).toBe('스터디');
+    await which.getByRole('button', { name: '이번만' }).click();
+    await expect(item(13, '마지막 스터디')).toBeVisible();
+    expect(event('class').summary).toBe('스터디');
+    expect(event('class_6').summary).toBe('스터디');
+    await item(6, '스터디').click();
+    await card.getByLabel('일정 이름').fill('회로 스터디');
+    await save();
+    await which.getByRole('button', { name: '반복되는 모든 날' }).click();
+    await expect.poll(() => event('class').summary).toBe('회로 스터디');
+    // Its hours are only ever changed for one day.
+    await item(6, '회로 스터디').click();
+    await card.getByLabel('시작 시각').fill('20:00');
+    await win.keyboard.press('Enter');
+    await save();
+    await expect(which.getByRole('button', { name: '반복되는 모든 날' })).toHaveCount(0);
+    await which.getByRole('button', { name: '취소' }).click();
+    await card.getByRole('button', { name: '되돌리기' }).click();
+    await win.keyboard.press('Escape');
+
+    // Dropped on another day, an event with guests asks before it goes anywhere.
+    await item(14, '납품처 미팅').dragTo(cell(21), { targetPosition: { x: 30, y: 70 } });
+    const guests = card.getByRole('group', { name: '손님이 있는 일정' });
+    await expect(guests).toContainText('손님 1명');
+    expect(event('meet').start.dateTime).toBe(on(14, 11).toISOString());
+    await guests.getByRole('button', { name: '알리지 않기' }).click();
+    await expect(item(21, '납품처 미팅')).toBeVisible();
+    expect(event('meet').start.dateTime).toBe(on(21, 11).toISOString());
+    expect(google.state.mails).toEqual([]);
+
+    // Somebody else's event and a calendar to be looked at are only shown.
+    await item(15, '교수님 면담').click();
+    await expect(card).toContainText('박교수 님이 보낸 일정이라');
+    await expect(card.getByLabel('일정 이름')).toHaveCount(0);
+    await expect(card.getByRole('button', { name: 'Google 캘린더에서 열기' })).toBeVisible();
+    await win.keyboard.press('Escape');
+    await win.keyboard.press('Escape');
+    await item(16, '쉬는 날').dragTo(cell(17), { targetPosition: { x: 30, y: 70 } });
+    await expect(toast).toContainText('옮길 수 없어요');
+
+    // It was moved in Google Calendar meanwhile: both are said, and the user chooses.
+    await item(12, '치과').click();
+    await card.getByLabel('일정 이름').fill('치과 검진');
+    google.change(me, 'dentist', { summary: '치과 (변경)' });
+    await save();
+    const changed = card.getByRole('group', { name: 'Google에서 바뀐 일정' });
+    await expect(changed).toContainText('치과 (변경)');
+    expect(event('dentist').summary).toBe('치과 (변경)');
+    await changed.getByRole('button', { name: '내가 적은 대로' }).click();
+    await expect(item(12, '치과 검진')).toBeVisible();
+    expect(event('dentist').summary).toBe('치과 검진');
+
+    // With no way to Google nothing is lost: the words stay, and are saved once it is back.
+    google.state.down = true;
+    await item(12, '치과 검진').click();
+    await card.getByLabel('일정 이름').fill('치과 재검진');
+    await save();
+    await expect(card.getByRole('alert')).toBeVisible();
+    await win.keyboard.press('Escape');
+    await win.keyboard.press('Escape');
+    await item(12, '치과 검진').click();
+    await expect(card.getByLabel('일정 이름')).toHaveValue('치과 재검진');
+    google.state.down = false;
+    await save();
+    await expect(item(12, '치과 재검진')).toBeVisible();
+    expect(event('dentist').summary).toBe('치과 재검진');
+    expect(google.state.mails).toEqual([]);
+    expect(month.errors).toEqual([]);
+  } finally {
+    await month.close();
   }
 });
 
@@ -4195,6 +4588,7 @@ test('looking at another task leaves the timer with its own, and only starting t
       calendar: async () => {
         await nav('달력').click();
         await win.locator('.month-item.due', { hasText: 'Looked at' }).click();
+        await win.locator('.day-card').getByRole('button', { name: '업무 열기' }).click();
         await nav('오늘').click();
       },
       all: async () => {

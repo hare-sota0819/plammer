@@ -51,6 +51,17 @@ export function forgetDrafts() {
     /* nothing to clear */
   }
 }
+/** Keeps a form as if it had been filled in so far and closed: opened next, it has this in it. */
+export function keepDraft<T extends object>(key: string, base: T, value: T) {
+  try {
+    localStorage.setItem(
+      PREFIX + key,
+      JSON.stringify({ savedAt: Date.now(), base, value } satisfies Stored<T>),
+    );
+  } catch {
+    /* a full or blocked storage only costs the draft */
+  }
+}
 function forget(key: string) {
   try {
     localStorage.removeItem(PREFIX + key);
@@ -76,14 +87,7 @@ export function useDraft<T extends object>(key: string, initial: T) {
       forget(key);
       return;
     }
-    try {
-      localStorage.setItem(
-        PREFIX + key,
-        JSON.stringify({ savedAt: Date.now(), base, value } satisfies Stored<T>),
-      );
-    } catch {
-      /* a full or blocked storage only costs the draft */
-    }
+    keepDraft(key, base, value);
   }, [value]);
   return {
     value,

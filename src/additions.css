@@ -554,11 +554,6 @@
   border-radius: 3px;
   background: var(--point);
 }
-@container (max-width: 860px) {
-  .month-item .month-time {
-    display: none;
-  }
-}
 /* With no tool to show, their line takes no room. */
 .page-tools:not(:has(> :not(.page-side), .page-side > *)) {
   display: none;

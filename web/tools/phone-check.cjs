@@ -68,6 +68,9 @@ async function check(page, url) {
   const project = await command(page, 'project:add', { name: '밤식빵', color: '#d1911a' });
   for (const title of ['반죽', '굽기'])
     await command(page, 'task:add', { projectId: project.id, title, notes: '', tags: [] });
+  // Where there is no OPFS the database is written out a moment after a change, not with it, and no
+  // hand is as quick to reload as this is. smoke.cjs gives it the same time.
+  await page.waitForTimeout(2500);
   await page.reload();
   await page.getByRole('navigation', { name: '화면 전환' }).waitFor();
   const sheets = [
@@ -88,6 +91,27 @@ async function check(page, url) {
     await page.waitForTimeout(400);
   }
 
+  // After its last plan the day goes on to midnight, and takes another one there.
+  const midnight = new Date().setHours(0, 0, 0, 0),
+    [task] = (await command(page, 'snapshot')).tasks;
+  assert.ok(task, 'what was added is gone after a reload');
+  await command(page, 'plan:add', {
+    taskId: task.id,
+    startAt: midnight,
+    endAt: midnight + 1800000,
+    google: false,
+  });
+  // In the day's last minutes there is no room left for one.
+  if (Date.now() < midnight + 23.5 * 3600000) {
+    const rest = page.locator('.pd-gap').last();
+    assert.equal(await rest.locator('.to').textContent(), '00:00');
+    await rest.locator('.pd-free').click();
+    await page.getByRole('dialog', { name: '시간 계획 추가' }).waitFor();
+    await wide('a plan for later');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(400);
+  }
+
   // Another month can be come to, and this one gone back to.
   const go = (name) => page.getByRole('button', { name, exact: true }).click();
   await go('달력');
@@ -98,6 +122,21 @@ async function check(page, url) {
   await wide('the calendar');
   await go('이번 달');
   assert.equal(await title(), now);
+
+  // A day of it is pressed for what is on it, and a thing of that is changed where it opens.
+  await page.locator('.month-day.today .month-date').click();
+  await settled(page, '.day-sheet');
+  const at = await standing(page, '.day-sheet');
+  assert.ok(at && at.over >= -1 && at.over <= 1, 'the day does not stand on the bottom');
+  await wide('a day of the calendar');
+  await page.locator('.day-sheet .card-row', { hasText: task.title }).click();
+  await page.getByLabel('업무 이름').fill('반죽 치대기');
+  await wide('a plan of the calendar');
+  await go('저장');
+  await page.locator('.day-sheet').waitFor({ state: 'detached' });
+  await page.locator('.month-day.today .month-item', { hasText: '반죽' }).waitFor();
+  const renamed = (await command(page, 'snapshot')).tasks.find((one) => one.id === task.id);
+  assert.equal(renamed.title, '반죽 치대기');
 }
 
 module.exports = { check };
