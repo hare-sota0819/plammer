@@ -54,6 +54,8 @@ async function open(prepare) {
     },
   };
 }
+/** Keys go to a window that is open, so what comes next waits until it has closed. */
+const closed = (win) => expect(win.getByRole('dialog')).toHaveCount(0);
 const undo = (toast) => toast.getByRole('button', { name: '되돌리기' }).click();
 
 test('events without Google: made on an empty day, over several, every week, copied, deleted and had back', async () => {
@@ -105,6 +107,7 @@ test('events without Google: made on an empty day, over several, every week, cop
     await card.getByRole('button', { name: '이 일정만' }).click();
     await expect(item(12, '화학 수업')).toHaveCount(0);
     await expect(item(19, '화학 수업')).toBeVisible();
+    await closed(win);
     await key(`${mod}+z`);
     await expect(item(12, '화학 수업')).toBeVisible();
     await key(`${mod}+Shift+z`);
@@ -257,6 +260,7 @@ test('tasks: every week, deleted and had back, several at once, to another proje
     await win.getByRole('menuitem', { name: '프로젝트 삭제' }).click();
     await win.getByRole('dialog').getByRole('button', { name: '삭제', exact: true }).click();
     await expect.poll(async () => (await snapshot()).tasks.length).toBe(2);
+    await closed(win);
     await key(`${mod}+5`);
     const gone = win.locator('.trash li', { hasText: '밤식빵 가게' });
     await gone.getByRole('button', { name: '되살리기' }).click();
@@ -292,6 +296,7 @@ test('plans repeat and are copied, a session stopped by mistake goes on, and the
     await form.getByRole('button', { name: '계획 저장' }).click();
     const plan = win.locator('.day-item.plan', { hasText: '영어 단어' });
     await expect(plan).toBeVisible();
+    await closed(win);
     await key('ArrowRight');
     await expect(plan).toBeVisible();
     // Its length is changed from its menu, for that day.
@@ -329,9 +334,11 @@ test('plans repeat and are copied, a session stopped by mistake goes on, and the
     await win.keyboard.type('영어');
     await expect(finder.getByRole('option').first()).toContainText('영어 단어');
     await key('Escape');
+    await closed(win);
     await key(`${mod}+/`);
     await expect(win.getByRole('dialog', { name: /단축키/ })).toContainText('되돌리기');
     await key('Escape');
+    await closed(win);
     // Larger writing, and back to what it was.
     const wide = await win.evaluate(() => innerWidth);
     await key(`${mod}+Equal`);
