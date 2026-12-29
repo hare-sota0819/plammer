@@ -2593,6 +2593,8 @@ test('a plan is carried and drawn out by its capsule, and an empty stretch takes
     expect((await plan()).endAt).toBe(at(13));
     // Letting go was not a click on it.
     await expect(item).not.toHaveClass(/selected/);
+    // The others make room for it for a moment, and it moves with them.
+    await expect(win.locator('html')).not.toHaveClass(/settling/);
     // Escape leaves it where it was.
     [x, y] = await middle('.day-cap');
     await win.mouse.move(x, y);
