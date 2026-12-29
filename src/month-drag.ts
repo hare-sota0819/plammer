@@ -1,5 +1,6 @@
 import { useRef, useState, type PointerEvent } from 'react';
-import type { DayItem } from './day-items';
+import { nextDay, type DayItem } from './day-items';
+import { daysBetween } from './utils';
 
 /**
  * Taking a thing of the month to another day. It is lifted off its square after a few pixels, a
@@ -17,7 +18,11 @@ export function useMonthDrag({
   /** Let go over another day; `refused` says why it may not go. */
   drop: (item: DayItem, from: string, to: string, refused: string) => void;
 }) {
-  const [carried, setCarried] = useState<{ id: string; from: string; over: string } | null>(null);
+  const [carried, setCarried] = useState<{
+    id: string;
+    /** The first and last day it would lie on; none while it is where it was, or may not go. */
+    to: [first: string, last: string] | null;
+  } | null>(null);
   // The press that ends a drag is not a press on what lies under it.
   const dragged = useRef(false);
   const grab = (event: PointerEvent<HTMLElement>, item: DayItem, from: string) => {
@@ -52,7 +57,12 @@ export function useMonthDrag({
         .elementsFromPoint(next.clientX, next.clientY)
         .find((one) => one instanceof HTMLElement && one.dataset.day && one.matches('.month-day'));
       over = (cell as HTMLElement | undefined)?.dataset.day || from;
-      setCarried({ id: item.id, from, over: refused ? '' : over });
+      const by = daysBetween(from, over),
+        [first, last] = item.days || [from, from];
+      setCarried({
+        id: item.id,
+        to: refused || !by ? null : [nextDay(first, by), nextDay(last, by)],
+      });
     };
     const end = (last: Event) => {
       window.removeEventListener('pointermove', move);

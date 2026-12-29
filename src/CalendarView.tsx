@@ -317,7 +317,7 @@ export default function CalendarView({
                   <div
                     key={key}
                     role="gridcell"
-                    className={`month-day${monthOf(key) === month ? '' : ' other'}${key === today ? ' today' : ''}${key === day ? ' picked' : ''}${seconds ? ' wet' : ''}${card ? (card.held ? ' held' : ' looked') : ''}${carried?.over === key && carried.from !== key ? ' target' : ''}`}
+                    className={`month-day${monthOf(key) === month ? '' : ' other'}${key === today ? ' today' : ''}${key === day ? ' picked' : ''}${seconds ? ' wet' : ''}${card ? (card.held ? ' held' : ' looked') : ''}${carried?.to && key >= carried.to[0] && key <= carried.to[1] ? ' target' : ''}`}
                     data-day={key}
                     data-card-at=""
                     onClick={press}

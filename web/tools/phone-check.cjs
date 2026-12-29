@@ -118,6 +118,21 @@ async function check(page, url) {
   await wide('the calendar');
   await go('이번 달');
   assert.equal(await title(), now);
+
+  // A day of it is pressed for what is on it, and a thing of that is changed where it opens.
+  await page.locator('.month-day.today .month-date').click();
+  await settled(page, '.day-sheet');
+  const at = await standing(page, '.day-sheet');
+  assert.ok(at && at.over >= -1 && at.over <= 1, 'the day does not stand on the bottom');
+  await wide('a day of the calendar');
+  await page.locator('.day-sheet .card-row', { hasText: task.title }).click();
+  await page.getByLabel('업무 이름').fill('반죽 치대기');
+  await wide('a plan of the calendar');
+  await go('저장');
+  await page.locator('.day-sheet').waitFor({ state: 'detached' });
+  await page.locator('.month-day.today .month-item', { hasText: '반죽' }).waitFor();
+  const renamed = (await command(page, 'snapshot')).tasks.find((one) => one.id === task.id);
+  assert.equal(renamed.title, '반죽 치대기');
 }
 
 module.exports = { check };
