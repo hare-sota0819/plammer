@@ -1,11 +1,12 @@
 import { useEffect, useRef, type RefObject } from 'react';
 
+type Finger = { x: number; y: number };
 /** What a held row is told while a finger carries it. */
 export type Hold = {
   /** The finger has stayed half a second: the row is picked up. False refuses it. */
-  lift?: (row: HTMLElement) => boolean | void;
+  lift?: (row: HTMLElement, at: Finger) => boolean | void;
   /** How far the finger has carried it, counting what scrolled past under it, and where it is. */
-  move: (row: HTMLElement, dy: number, y: number) => void;
+  move: (row: HTMLElement, dy: number, at: Finger) => void;
   /** Let go after carrying it. */
   drop: (row: HTMLElement, dy: number) => void;
   /** Put back: let go without carrying it anywhere, or the touch was taken away. */
@@ -78,7 +79,7 @@ export function useHold(
         const before = box.scrollTop;
         box.scrollTop += Math.sign(pull) * Math.min(14, Math.ceil(Math.abs(pull) / 6));
         scrolled += box.scrollTop - before;
-        if (box.scrollTop !== before) latest.current.move(row, dy(), at.y);
+        if (box.scrollTop !== before) latest.current.move(row, dy(), at);
       }
       frame = requestAnimationFrame(creep);
     };
@@ -100,7 +101,7 @@ export function useHold(
       scrolled = 0;
       timer = window.setTimeout(() => {
         timer = undefined;
-        if (!row || latest.current.lift?.(row) === false) return void (row = null);
+        if (!row || latest.current.lift?.(row, from) === false) return void (row = null);
         lifted = true;
         row.classList.add('lifted');
         navigator.vibrate?.(8);
@@ -122,7 +123,7 @@ export function useHold(
       if (event.cancelable) event.preventDefault();
       if (!carried && Math.abs(dy()) < SLOP) return;
       carried = true;
-      latest.current.move(row, dy(), at.y);
+      latest.current.move(row, dy(), at);
     };
     const up = (event: TouchEvent) => {
       stop();

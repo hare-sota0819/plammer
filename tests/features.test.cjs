@@ -6,6 +6,7 @@ const { Store } = require('../electron/store.cjs');
 const { Timer } = require('../electron/timer.cjs');
 const { pickPreferences, withDefaults } = require('../electron/prefs.cjs');
 const { createExtras } = require('../electron/extras.cjs');
+const { createData } = require('../electron/data.cjs');
 const brand = require('../electron/brand.cjs');
 
 // Vite fills the app's names in when it builds the interface; here they come from the same place.
@@ -52,6 +53,12 @@ function extrasFixture(preferences = {}) {
     now: f.now,
   });
   f.log = log;
+  const data = createData({ store: f.store, timer: f.timer, extras: f.extras, now: f.now });
+  // What a command answers, without the number it can be taken back by.
+  f.run = async (name, payload) => {
+    const { undo: _, ...result } = (await data.command(name, payload)).result;
+    return result;
+  };
   return f;
 }
 
@@ -853,7 +860,7 @@ test('a plan can be made for a task that is written down along with it', async (
   const startAt = f.now() + 3600000,
     times = { startAt, endAt: startAt + 1800000 },
     newTask = { title: ' 밤식빵 반죽 ', projectId: f.project.id };
-  const plan = (await f.extras.command('plan:add', { ...times, newTask })).result;
+  const plan = await f.run('plan:add', { ...times, newTask });
   const made = f.store.task(plan.taskId);
   assert.equal(made.title, '밤식빵 반죽');
   assert.equal(made.projectId, f.project.id);
@@ -864,7 +871,7 @@ test('a plan can be made for a task that is written down along with it', async (
     { ...times, endAt: startAt + 1000, newTask },
     { ...times, newTask: { ...newTask, title: ' ' } },
   ])
-    await assert.rejects(async () => f.extras.command('plan:add', bad));
+    await assert.rejects(async () => f.run('plan:add', bad));
   assert.equal(f.store.snapshot().tasks.length, tasks);
   assert.equal(f.store.plans().length, 1);
   f.store.close();
@@ -874,20 +881,16 @@ test('a plan is moved to other times, keeping what it is a plan of', async () =>
   const f = extrasFixture();
   const announced = () =>
     f.log.filter((entry) => entry[0] === 'notify' && entry[1] === '계획한 시간');
-  const plan = (
-    await f.extras.command('plan:add', {
-      taskId: f.task.id,
-      startAt: f.now() + 30000,
-      endAt: f.now() + 30000 + 1800000,
-    })
-  ).result;
+  const plan = await f.run('plan:add', {
+    taskId: f.task.id,
+    startAt: f.now() + 30000,
+    endAt: f.now() + 30000 + 1800000,
+  });
   f.advance(30000);
   f.extras.tick();
   assert.equal(announced().length, 1);
   const startAt = f.now() + 600000;
-  const moved = (
-    await f.extras.command('plan:move', { id: plan.id, startAt, endAt: startAt + 3600000 })
-  ).result;
+  const moved = await f.run('plan:move', { id: plan.id, startAt, endAt: startAt + 3600000 });
   assert.deepEqual(moved, { ...plan, startAt, endAt: startAt + 3600000 });
   assert.deepEqual(f.store.plans(), [moved]);
   f.advance(600000);
@@ -899,7 +902,7 @@ test('a plan is moved to other times, keeping what it is a plan of', async () =>
     { id: plan.id, startAt, endAt: startAt + 25 * 3600000 },
     { id: plan.id, startAt: NaN, endAt: startAt },
   ])
-    await assert.rejects(async () => f.extras.command('plan:move', bad));
+    await assert.rejects(async () => f.run('plan:move', bad));
   assert.deepEqual(f.store.plans(), [moved], 'a refused move changes nothing');
 });
 
@@ -907,7 +910,7 @@ test('a plan announces its start once, unless its task is already being timed', 
   const f = extrasFixture();
   const announced = () =>
     f.log.filter((entry) => entry[0] === 'notify' && entry[1] === '계획한 시간');
-  const first = await f.extras.command('plan:add', {
+  const first = await f.run('plan:add', {
     taskId: f.task.id,
     startAt: f.now() + 30000,
     endAt: f.now() + 30000 + 1800000,
@@ -920,7 +923,7 @@ test('a plan announces its start once, unless its task is already being timed', 
   f.extras.tick();
   assert.equal(announced().length, 1);
   assert.ok(announced()[0][2].startsWith('Task · '));
-  await f.extras.command('plan:add', {
+  await f.run('plan:add', {
     taskId: f.task.id,
     startAt: f.now() + 10000,
     endAt: f.now() + 10000 + 1800000,
@@ -929,9 +932,9 @@ test('a plan announces its start once, unless its task is already being timed', 
   f.advance(10000);
   f.extras.tick();
   assert.equal(announced().length, 1, 'no reminder for the task already being timed');
-  await f.extras.command('plan:delete', { id: first.result.id });
+  await f.run('plan:delete', { id: first.id });
   assert.equal(f.store.plans().length, 1);
-  await assert.rejects(f.extras.command('plan:delete', { id: first.result.id }));
+  await assert.rejects(f.run('plan:delete', { id: first.id }));
   f.store.close();
 });
 

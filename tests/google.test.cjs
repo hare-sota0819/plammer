@@ -30,6 +30,9 @@ test('Google events become timeline blocks; cancelled and declined ones are left
     planId: '',
     place: '',
     notes: '',
+    notesHeld: false,
+    color: '',
+    alert: null,
     guests: [],
     repeats: false,
     by: '',
@@ -83,8 +86,18 @@ test('calendars: the name the user gave wins, and only owners and writers take p
       summaryOverride: '내가 붙인 이름',
       accessRole: 'reader',
     }),
-    { id: 'x', title: '내가 붙인 이름', writable: false, primary: false, selected: false },
+    {
+      id: 'x',
+      title: '내가 붙인 이름',
+      writable: false,
+      primary: false,
+      selected: false,
+      color: '',
+    },
   );
+  // Google's API names the colours it drew calendars in before 2018.
+  assert.equal(calendarOf({ id: 'x', backgroundColor: '#9fe1e7' }).color, '#039be5');
+  assert.equal(calendarOf({ id: 'x', backgroundColor: '#123456' }).color, '#123456');
   assert.equal(calendarOf({ id: 'y', accessRole: 'writer', selected: true }).writable, true);
   assert.equal(calendarOf({ id: 'z', primary: true, accessRole: 'owner' }).selected, true);
 });
@@ -298,7 +311,7 @@ test('whole days: the last day is the one named, and an event goes from hours to
   assert.deepEqual(fake.state.events[ME][0].start, { date: dayOf(0) });
 });
 
-test('a repeating event: one day or every day is asked, and every day takes a name only', async (t) => {
+test('a repeating event: which of its days a change is for is asked', async (t) => {
   const days = [0, 7, 14].map((offset) => ({
     id: `class_${offset}`,
     recurringEventId: 'class',
@@ -325,10 +338,6 @@ test('a repeating event: one day or every day is asked, and every day takes a na
   assert.equal(was.repeats, true);
   assert.deepEqual(await google.editEvent({ id: was.id, was, ...later }), { ask: 'repeat' });
   assert.equal(fake.state.changed.length, 0);
-  await assert.rejects(
-    google.editEvent({ id: was.id, was, ...later, scope: 'all' }),
-    /Google 캘린더에서 바꿀 수 있어요/,
-  );
   await google.editEvent({ id: was.id, was, ...later, scope: 'one' });
   assert.deepEqual(
     fake.state.changed.map((one) => one.id),
@@ -352,6 +361,193 @@ test('a repeating event: one day or every day is asked, and every day takes a na
     google.state.events.map((event) => event.title),
     ['회로 스터디', '회로 스터디', '회로 스터디'],
   );
+});
+
+// Every Tuesday, 10:00 to 11:00 here, from one some ten days ago for nine weeks. Days are said as
+// so many after the first; the 7th was taken out, and the 14th moved to the afternoon.
+const TUESDAY = (() => {
+  const day = new Date();
+  day.setHours(0, 0, 0, 0);
+  day.setDate(day.getDate() - 10);
+  while (day.getDay() !== 2) day.setDate(day.getDate() - 1);
+  return day;
+})();
+const tue = (offset) => {
+  const day = new Date(TUESDAY);
+  day.setDate(day.getDate() + offset);
+  return day;
+};
+const key = (offset) => {
+  const day = tue(offset);
+  return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+};
+const here = (offset, hour) => tue(offset).getTime() + hour * HOUR;
+const weekly = () => ({
+  id: 'class',
+  summary: '회로이론',
+  location: '공학관',
+  organizer: self,
+  recurrence: [
+    `RRULE:FREQ=WEEKLY;UNTIL=${new Date(here(62, 0)).toISOString().replace(/[-:]|\.\d+/g, '')}`,
+  ],
+  start: { ...iso(here(0, 10)), timeZone: 'Asia/Seoul' },
+  end: { ...iso(here(0, 11)), timeZone: 'Asia/Seoul' },
+});
+const seen = (google) =>
+  google
+    .publicState()
+    .events.filter((event) => event.title.startsWith('회로'))
+    .map((event) => new Date(event.start))
+    .sort((a, b) => a - b)
+    .map((at) => `${Math.floor((at - TUESDAY) / 24 / HOUR)}:${at.getHours()}`);
+async function series(t) {
+  const c = await connected(t, { [ME]: [weekly()] });
+  const on = (offset) =>
+    c.google
+      .publicState()
+      .events.find((event) => new Date(event.start).toDateString() === tue(offset).toDateString());
+  const eighth = on(7),
+    fifteenth = on(14);
+  const { held } = c.google.deleteEvent({ id: eighth.id, scope: 'one' });
+  await c.google.carryOut(held);
+  await c.google.editEvent({
+    id: fifteenth.id,
+    was: fifteenth,
+    start: fifteenth.start + 5 * HOUR,
+    end: fifteenth.end + 5 * HOUR,
+    scope: 'one',
+  });
+  await c.google.sync({ force: true });
+  return { ...c, on };
+}
+
+test('a series is given another time from one day on, or altogether; what was taken out stays out', async (t) => {
+  const { google, on, fake } = await series(t);
+  const before = seen(google);
+  assert.deepEqual(before.slice(0, 4), ['0:10', '14:15', '21:10', '28:10']);
+  // From the 21st on: an hour later, and on Wednesdays.
+  const from = on(21),
+    later = 25 * HOUR;
+  assert.deepEqual(await google.ruleOf(from.id), {
+    every: 'week',
+    interval: 1,
+    until: key(62),
+    days: [2],
+  });
+  const changed = await google.editEvent({
+    id: from.id,
+    was: from,
+    start: from.start + later,
+    end: from.end + later,
+    place: '제2공학관',
+    scope: 'after',
+  });
+  assert.equal(changed.repeats, true);
+  await google.sync({ force: true });
+  assert.deepEqual(seen(google).slice(0, 5), ['0:10', '14:15', '22:11', '29:11', '36:11']);
+  assert.equal(on(0).place, '공학관');
+  assert.equal(on(22).place, '제2공학관');
+  assert.equal(fake.state.mails.length, 0);
+});
+
+test('all of a series moved: a day left out does not come back, and a day with its own time has no double', async (t) => {
+  const { google, on } = await series(t);
+  const one = on(21);
+  await google.editEvent({
+    id: one.id,
+    was: one,
+    start: one.start + 2 * HOUR,
+    end: one.end + 3 * HOUR,
+    scope: 'all',
+  });
+  await google.sync({ force: true });
+  const now = seen(google);
+  assert.deepEqual(now.slice(0, 4), ['0:12', '14:15', '21:12', '28:12']);
+  assert.equal(on(28).end - on(28).start, 2 * HOUR);
+  // Another rule: every other week, for four weeks more.
+  const again = on(21);
+  await google.editEvent({
+    id: again.id,
+    was: again,
+    repeat: { every: 'week', interval: 2, days: [2], until: key(50) },
+    scope: 'after',
+  });
+  await google.sync({ force: true });
+  assert.deepEqual(seen(google), ['0:12', '14:15', '21:12', '35:12', '49:12']);
+});
+
+test('an event is made in the calendar that was chosen, with what was written about it', async (t) => {
+  const { fake, google } = await connected(t, { [ME]: [] });
+  const { event } = await google.createEvent({
+    title: ' 치과 ',
+    start: NOON,
+    end: NOON + HOUR,
+    place: '3층',
+    notes: '신분증',
+    alert: 30,
+  });
+  const [{ calendarId, event: made }] = fake.state.created;
+  assert.equal(calendarId, ME);
+  assert.deepEqual(
+    [made.summary, made.location, made.description, made.reminders, made.recurrence],
+    [
+      '치과',
+      '3층',
+      '신분증',
+      { useDefault: false, overrides: [{ method: 'popup', minutes: 30 }] },
+      undefined,
+    ],
+  );
+  assert.deepEqual([event.title, event.alert, event.start], ['치과', 30, NOON]);
+  assert.equal(google.publicState().events.length, 1, 'shown at once');
+  // Whole days end on the day after in Google.
+  await google.createEvent({ title: '여행', allDay: true, start: key(29), end: key(32) });
+  assert.deepEqual(
+    [fake.state.created[1].event.start, fake.state.created[1].event.end],
+    [{ date: key(29) }, { date: key(33) }],
+  );
+  const weekly = await google.createEvent(
+    {
+      title: '회로 스터디',
+      start: here(28, 19),
+      end: here(28, 21),
+      repeat: { every: 'week', interval: 1, days: [2, 4], until: key(42) },
+    },
+    { skips: [key(35)] },
+  );
+  assert.equal(weekly.repeats, true);
+  await google.sync({ force: true });
+  assert.deepEqual(seen(google), ['28:19', '30:19', '37:19', '42:19']);
+  await assert.rejects(google.createEvent({ title: '', start: NOON, end: NOON + HOUR }), /이름/);
+  await assert.rejects(
+    google.createEvent({ title: '낮잠', start: NOON, end: NOON + HOUR, calendarId: 'nowhere' }),
+    /캘린더를 찾을 수 없어요/,
+  );
+  assert.equal(fake.state.mails.length, 0);
+});
+
+test('an event is deleted once it can no longer be taken back, in the days that were meant', async (t) => {
+  const { fake, google, on } = await series(t);
+  const some = on(28);
+  assert.deepEqual(google.deleteEvent({ id: some.id }), { ask: 'repeat' });
+  const { held } = google.deleteEvent({ id: some.id, scope: 'after' });
+  assert.deepEqual(seen(google), ['0:10', '14:15', '21:10'], 'gone here at once');
+  assert.equal(fake.state.deleted.length, 1, 'and not in Google yet');
+  google.keepEvent(held);
+  assert.equal(seen(google).length > 4, true);
+  await google.carryOut(google.deleteEvent({ id: some.id, scope: 'after' }).held);
+  await google.sync({ force: true });
+  assert.deepEqual(seen(google), ['0:10', '14:15', '21:10']);
+  assert.throws(() => google.keepEvent(held), /휴지통/);
+  // Out of reach, it is told when Google is back.
+  fake.state.down = true;
+  const last = google.deleteEvent({ id: on(0).id, scope: 'all' });
+  await google.carryOut(last.held);
+  assert.deepEqual(seen(google), []);
+  fake.state.down = false;
+  await google.flush();
+  assert.equal(fake.state.deleted.at(-1).id, 'class');
+  assert.equal(google.orders().length, 0);
 });
 
 test('guests are only written to when that was chosen, and never without being asked about', async (t) => {

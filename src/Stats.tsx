@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import type { Project, Session, Snapshot, SpaceRecords, Task } from './types';
+import type { Done, Project, Session, Snapshot, SpaceRecords, Task } from './types';
 import {
   activeDays,
   aiMarkdown,
   aiSummary,
+  goalOn,
   goalProgress,
+  keptPlans,
   secondsBetween,
   sessionsCsv,
   shiftDay,
@@ -85,12 +87,21 @@ export default function Stats({
       !chosen.includes(space.id)
         ? []
         : space.id === openId
-          ? [{ ...space, projects: data.projects, tasks: data.tasks, sessions: data.sessions }]
+          ? [
+              {
+                ...space,
+                projects: data.projects,
+                tasks: data.tasks,
+                sessions: data.sessions,
+                dones: data.dones,
+              },
+            ]
           : others.filter((other) => other.id === space.id).map(withColours),
     );
     const projects: Project[] = [],
       tasks: Task[] = [],
       sessions: Session[] = [],
+      dones: Done[] = [],
       spaceOf = new Map<string, string>();
     for (const part of parts) {
       const key = (id: string) => `${part.id}/${id}`;
@@ -102,10 +113,20 @@ export default function Stats({
         tasks.push({ ...task, id: key(task.id), projectId: key(task.projectId) });
       for (const session of part.sessions)
         sessions.push({ ...session, id: key(session.id), taskId: key(session.taskId) });
+      dones.push(...part.dones);
     }
     sessions.sort((a, b) => b.startedAt - a.startedAt);
-    return { projects, tasks, sessions, plans: [], spaceOf };
-  }, [data.sessions, data.tasks, data.projects, others, chosen.join('|'), openId]);
+    return { projects, tasks, sessions, dones, plans: [], spaceOf };
+  }, [
+    data.sessions,
+    data.tasks,
+    data.plans,
+    data.dones,
+    data.projects,
+    others,
+    chosen.join('|'),
+    openId,
+  ]);
   const several = scope.spaceOf.size > 0;
   // The session being timed counts too, refreshed once a minute. Exports stay limited to finished sessions.
   const minute = Math.floor(now / 60000) * 60000;
@@ -214,17 +235,30 @@ export default function Stats({
       });
   }, [current, by, source]);
   const shownRows = rows.slice(0, 8);
-  const done = source.tasks.filter((task) => {
-    const day = completionDay(task);
-    return day >= from && day <= to;
-  }).length;
+  // How many tasks were finished on each day, every time of one that repeats among them.
+  const finished = useMemo(() => {
+    const days = new Map<string, number>(),
+      add = (day: string) => day && days.set(day, (days.get(day) || 0) + 1);
+    for (const task of source.tasks) add(completionDay(task));
+    for (const one of source.dones) add(studyDay(one.at, startHour));
+    return days;
+  }, [source.tasks, source.dones, startHour]);
+  const done = [...finished].reduce(
+    (sum, [day, count]) => sum + (day >= from && day <= to ? count : 0),
+    0,
+  );
+  const kept = useMemo(
+    () => keptPlans(source, from, to, minute, startHour),
+    [source, from, to, minute, startHour],
+  );
   const goalType = data.settings.dailyGoalType,
     goalDays = current.days.filter(
       (day) =>
-        goalProgress(data.settings, {
+        // Each day against the goal it had then.
+        goalProgress(goalOn(data.settings, data.goalLog, day.day), {
           seconds: day.seconds,
           sessions: day.sessions,
-          tasksCompleted: source.tasks.filter((task) => completionDay(task) === day.day).length,
+          tasksCompleted: finished.get(day.day) || 0,
         })?.reached,
     );
   // Things worth knowing about the period, each of them something that was done.
@@ -489,6 +523,43 @@ export default function Stats({
               )}
             </div>
           </section>
+          {kept.planned >= 60 && (
+            <section className="stats-kept" aria-label="계획과 실제">
+              <h2>
+                계획과 실제
+                <small className="num">
+                  계획한 {span(kept.planned)} 가운데 <b>{span(kept.done)}</b> 했어요
+                  {kept.other >= 60 && ` · 계획 없이 한 ${span(kept.other)}`}
+                </small>
+              </h2>
+              {kept.byProject.slice(0, 6).map(({ id, planned, done: spent }) => {
+                const project = projectOf(id),
+                  most = Math.max(...kept.byProject.map((one) => Math.max(one.planned, one.done)));
+                return (
+                  <div
+                    key={id}
+                    className="kept-row pc"
+                    style={
+                      {
+                        ...(project ? pc(project.color) : {}),
+                        '--plan': planned / most,
+                        '--did': spent / most,
+                      } as CSSProperties
+                    }
+                  >
+                    <span>{projectTitle(project)}</span>
+                    <div aria-hidden="true">
+                      <i />
+                      {spent >= 60 && <u />}
+                    </div>
+                    <p className="num">
+                      <b>{spent < 60 ? '0분' : span(spent)}</b> / {span(planned)}
+                    </p>
+                  </div>
+                );
+              })}
+            </section>
+          )}
           <section className="stats-board" aria-label="숫자로 보기">
             {board.map(([label, value, note]) => (
               <div key={label}>

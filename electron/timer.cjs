@@ -151,6 +151,47 @@ class Timer {
     this.emit();
     return session;
   }
+  /** Lets a session go without keeping it: its task is gone. */
+  drop() {
+    this.state = null;
+    this.persist();
+    this.emit();
+  }
+  /**
+   * Takes up a session that was just stopped, by mistake say: it goes on from now as the same one,
+   * the time between left out like a pause. One that had reached its target goes on without one.
+   */
+  reopen(id) {
+    if (this.state) throw new Error('지금 재고 있는 세션을 먼저 종료해 주세요.');
+    const session = this.store.sessions()[0];
+    if (!session || session.id !== id || !['pomo', 'free'].includes(session.mode))
+      throw new Error('방금 끝낸 세션만 이어서 잴 수 있어요.');
+    const task = this.store.task(session.taskId),
+      now = this.now();
+    if (!task || task.archived || task.completed)
+      throw new Error('진행 중인 업무를 선택해 주세요.');
+    if (now - session.endedAt > 3600000)
+      throw new Error('끝낸 지 한 시간이 지나서 이어서 잴 수 없어요.');
+    const reached = session.mode === 'pomo' && session.seconds >= session.targetSeconds;
+    this.state = {
+      id: session.id,
+      taskId: session.taskId,
+      stepId: session.stepId || '',
+      mode: reached ? 'free' : session.mode,
+      targetSeconds: reached ? 0 : session.targetSeconds,
+      ...(reached ? { overtimeFrom: session.targetSeconds } : {}),
+      startedAt: session.startedAt,
+      segmentStart: now,
+      segments: session.segments,
+      lastHeartbeat: now,
+      status: 'running',
+      recovered: false,
+    };
+    this.store.takeSession(id);
+    this.persist();
+    this.emit();
+    return this.snapshot();
+  }
   // +5분: a pomodoro can grow up to the 240-minute limit that exported records allow.
   extend(minutes = 5) {
     const t = this.state;

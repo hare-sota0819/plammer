@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { createHost } = require('../web/core/host.cjs');
+const { Store } = require('../electron/store.cjs');
 const { seedDemo, SEEDS } = require('../web/core/demo-seed.cjs');
 
 const MIN = 60000;
@@ -16,7 +17,7 @@ function workspace(t, options = {}) {
   let now = Date.now() - 24 * 60 * MIN;
   const open = () =>
     createHost({
-      dbPath: path.join(dir, 'archive.sqlite'),
+      dir,
       now: () => now,
       emit: (kind, value) => events.push([kind, value]),
       keepRunning: true,
@@ -64,7 +65,9 @@ test('a snapshot has every key the desktop app sends', (t) => {
   assert.ok(own.includes('timer') && own.includes('widgetVisible'), 'main.cjs reads as expected');
   const w = workspace(t);
   // The rest comes from the store and the extras, which are the same code.
-  const shared = ['projects', 'tasks', 'sessions', 'plans', 'templates', 'onboarded'];
+  const store = new Store(':memory:'),
+    shared = Object.keys(store.snapshot()).filter((key) => key !== 'settings');
+  store.close();
   const extras = ['rest', 'pendingRest', 'shortcuts'];
   assert.deepEqual(
     Object.keys(w.host.snapshot()).sort(),
@@ -89,7 +92,8 @@ test('a day of work: tasks, plans, a pomodoro, a record by hand, and moving it e
     google: true,
   });
   assert.equal(w.host.snapshot().plans.length, 1);
-  assert.equal(await run('plan:delete', { id: plan.id }), null);
+  const gone = await run('plan:delete', { id: plan.id });
+  assert.deepEqual(Object.keys(gone), ['undo'], 'what it takes to have it back');
   assert.equal(w.host.snapshot().plans.length, 0);
 
   await run('timer:start', { taskId: task.id, mode: 'pomo', minutes: 30 });

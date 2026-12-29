@@ -479,6 +479,51 @@
   color: var(--text-3);
   text-decoration: line-through;
 }
+.guide-week {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1px;
+  padding: 10px 12px 12px;
+  background: var(--side);
+}
+.guide-week p {
+  display: grid;
+  grid-template-rows: 16px 22px 20px 20px;
+  gap: 2px;
+  padding: 0 3px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--text-3);
+}
+.guide-week b {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--text);
+}
+.guide-week span,
+.guide-week i {
+  overflow: hidden;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-style: normal;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.guide-week span {
+  background: color-mix(in srgb, #4f83cc 22%, var(--main));
+  color: var(--text);
+}
+.guide-week i {
+  position: absolute;
+  right: 15px;
+  bottom: 12px;
+  width: calc((100% - 24px) / 7 * 4 - 6px);
+  background: color-mix(in srgb, #e0803a 24%, var(--main));
+  color: var(--text);
+}
 .guide-stage {
   display: grid;
   padding: 28px 20px 20px;

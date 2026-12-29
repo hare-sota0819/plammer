@@ -1,0 +1,209 @@
+/* One box over the window that finds anything. */
+.finder {
+  position: fixed;
+  inset: 12vh auto auto 50%;
+  width: min(560px, calc(100vw - 32px));
+  max-height: min(520px, 76vh);
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 14px;
+  background: var(--main);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 20px;
+  transform: translateX(-50%);
+}
+.finder:popover-open {
+  display: flex;
+  flex-direction: column;
+  animation: finder-in 0.15s cubic-bezier(0.2, 0.9, 0.3, 1.1);
+}
+@keyframes finder-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) scale(0.98) translateY(-6px);
+  }
+}
+@media (prefers-color-scheme: dark) {
+  .finder {
+    background: #262626;
+  }
+}
+.finder-box {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 54px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--rule);
+}
+.finder-box svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--text-2);
+}
+.finder-box input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 17px;
+}
+.finder-box input:focus-visible {
+  outline: none;
+}
+.finder-rows {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 8px 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.finder-rows h3 {
+  margin: 0;
+  padding: 10px 10px 4px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+.finder-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 38px;
+  padding: 0 10px;
+  border-radius: 8px;
+  text-align: left;
+}
+.finder-row > i {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  color: var(--text-2);
+}
+.finder-row > i svg {
+  width: 17px;
+  height: 17px;
+}
+.finder-row > i b {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--c);
+}
+.finder-row > span {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.finder-row strong,
+.finder-row small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.finder-row strong {
+  flex: 0 1 auto;
+  font-weight: 500;
+}
+.finder-row small {
+  flex: 0 1 auto;
+  min-width: 60px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.finder-row em {
+  flex: none;
+  font-style: normal;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.finder-row.done strong {
+  color: var(--text-2);
+}
+.finder-row[aria-selected='true'],
+.finder-row[aria-selected='true']:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.finder-row:hover:not(:disabled) {
+  background: none;
+}
+.finder-row mark {
+  margin: 0 -1px;
+  padding: 1px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--point) 62%, transparent);
+  color: inherit;
+}
+
+/* On a phone it is a page of its own. */
+.phone .finder {
+  inset: 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  padding-top: env(safe-area-inset-top);
+  border-radius: 0;
+  transform: none;
+  animation: none;
+}
+.phone .finder-box {
+  height: 58px;
+  padding: 0 20px;
+}
+.phone .finder-box input {
+  font-size: 18px;
+}
+.phone .finder-box button {
+  padding: 8px 0 8px 8px;
+  font-size: 16px;
+  color: var(--text-2);
+}
+.phone .finder-rows {
+  padding: 4px 10px calc(20px + env(safe-area-inset-bottom));
+}
+.phone .finder-rows h3 {
+  padding: 16px 10px 4px;
+  font-size: 14px;
+  line-height: 20px;
+}
+.phone .finder-row {
+  min-height: 56px;
+}
+.phone .finder-row > span {
+  flex-direction: column;
+  gap: 1px;
+}
+.phone .finder-row strong,
+.phone .finder-row small {
+  max-width: 100%;
+}
+.phone .finder-row strong {
+  font-size: 17px;
+  line-height: 23px;
+}
+.phone .finder-row small {
+  font-size: 14px;
+}
+.phone .finder-row[aria-selected='true'] {
+  background: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .finder:popover-open {
+    animation: none;
+  }
+}

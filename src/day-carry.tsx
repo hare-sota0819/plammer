@@ -9,7 +9,8 @@ import { createPortal } from 'react-dom';
 import type { Ctx } from './ctx';
 import { long, type DayLine } from './day-layout';
 import type { Item } from './DayView';
-import { span, timeOf } from './utils';
+import { movePlan } from './item-menu';
+import { after, span, timeOf } from './utils';
 
 const MINUTE = 60000,
   STEP = 5 * MINUTE,
@@ -41,13 +42,13 @@ export function useCarry({
   scroller,
   range,
   line,
-  run,
+  ctx,
 }: {
   scroller: RefObject<HTMLElement | null>;
   range: { start: number; end: number };
   /** The day as it is laid out. */
   line: RefObject<DayLine | null>;
-  run: Ctx['run'];
+  ctx: Ctx;
 }) {
   const [carry, setCarry] = useState<Carry | null>(null);
   const ghost = useRef<HTMLDivElement>(null),
@@ -165,9 +166,14 @@ export function useCarry({
       const dropped = { ...to, dropped: true };
       setCarry(dropped);
       // By then something may have been taken again, and that is not to be let go of.
-      void run('plan:move', { id: plan.id, startAt: to.from, endAt: to.to }).finally(() =>
-        setCarry((old) => (old === dropped ? null : old)),
-      );
+      void movePlan(
+        ctx,
+        plan,
+        { startAt: to.from, endAt: to.to },
+        end
+          ? `계획을 ${after(span((to.to - to.from) / 1000), '으로', '로')} 바꿨어요.`
+          : `계획을 ${after(timeOf(to.from), '으로', '로')} 옮겼어요.`,
+      ).finally(() => setCarry((old) => (old === dropped ? null : old)));
     };
     const up = () => finish(true),
       cancel = () => finish(false),

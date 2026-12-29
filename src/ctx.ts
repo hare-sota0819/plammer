@@ -1,7 +1,8 @@
 import type { MouseEvent } from 'react';
-import type { DialogState, Project, Session, Snapshot, Task, TimerState } from './types';
+import type { DialogState, Plan, Project, Session, Snapshot, Task, TimerState } from './types';
 import type { MenuEntry } from './ContextMenu';
 import type { DayCards } from './DayCard';
+import type { DayBook } from './day-items';
 
 type Run = <T = unknown>(name: string, payload?: unknown) => Promise<T | undefined>;
 /**
@@ -32,10 +33,23 @@ export type Ctx = {
   open: (dialog: DialogState) => void;
   /** Opens a menu at the pointer, for a right-click or a menu button. */
   menu: (event: MouseEvent, label: string, items: MenuEntry[]) => void;
+  /** Everything that can be done with a task, wherever it stands; `first` goes at the top. */
+  taskMenu: (event: MouseEvent, task: Task, first?: MenuEntry[]) => void;
+  /** The task being dragged from a list, to be let go on a day's hours. */
+  carried: Task | null;
+  carry: (task: Task | null) => void;
+  /** Sets an hour aside for a task, from then on. */
+  planTask: (task: Task, startAt: number) => void;
   /** Opens the list for moving to another task, under the control that asks: a project's tasks, or the projects. */
   pick: (anchor: HTMLElement | null, projectId?: string) => void;
   run: Run;
   toast: (message: string, way?: Way) => void;
+  /** Says what was done, with the way to take it back: the steps it was done in (journal.cjs). */
+  undoable: (message: string, ...steps: (number | undefined)[]) => void;
+  /** Ticks a task off or takes the tick back; with a plan that repeats, only that time of it. */
+  finish: (task: Task, done: boolean, plan?: Plan) => void;
+  /** What each day holds. */
+  book: DayBook;
   /** The card that says what a day holds, and lets it be changed there. */
   cards: DayCards;
   /** Points out where a thing has gone, on the day it is on now. */

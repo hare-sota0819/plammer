@@ -62,15 +62,7 @@ html[data-platform='web']
     [data-settings='desktop'],
     [data-settings='google'],
     [data-settings='update'],
-    [data-settings='spaces'],
-    .space-pick,
-    .settings-nav
-      button:is(
-        [data-page='desktop'],
-        [data-page='google'],
-        [data-page='update'],
-        [data-page='spaces']
-      ),
+    .settings-nav button:is([data-page='desktop'], [data-page='google'], [data-page='update']),
     .stats-auto
   ) {
   display: none;

@@ -1,22 +1,24 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
 import type { Ctx } from './ctx';
 import {
   away,
   dayFocus,
   dayName,
+  freeHour,
   soon,
   whenOf,
   whereOf,
   type DayBook,
   type DayItem,
 } from './day-items';
-import ItemEditor from './ItemEditor';
+import ItemEditor, { freshItem } from './ItemEditor';
 import Mark from './Mark';
 import { OVERLAY } from './overlay';
 import { usePhone } from './phone';
+import { isMac } from './platform';
 import PhoneSheet from './PhoneSheet';
-import { dayRange, fromDay, inboxId, span } from './utils';
+import { inboxId, span } from './utils';
 import './day-card.css';
 
 export type CardState = {
@@ -29,6 +31,8 @@ export type CardState = {
   held: boolean;
   /** Something was dropped there that has to be answered for first. */
   asks?: boolean;
+  /** An event is to be made there: when it is, to begin with. */
+  make?: { start: number; end: number; allDay?: boolean };
   /** Which card it is: the same thing opened again is opened afresh, as it is by then. */
   turn: number;
 };
@@ -39,6 +43,8 @@ export type DayCards = {
   leave: () => void;
   /** It was pressed. */
   hold: (at: HTMLElement, day: string, item?: string, asks?: boolean) => void;
+  /** A new event is to go there. */
+  make: (at: HTMLElement, day: string, when: NonNullable<CardState['make']>) => void;
   close: () => void;
 };
 
@@ -77,6 +83,7 @@ export function useDayCards(): DayCards {
         timer = window.setTimeout(() => show(null), 90);
       },
       hold: (at, day, item, asks) => show({ at, day, item, asks, held: true, turn: ++turn }),
+      make: (at, day, make) => show({ at, day, make, held: true, turn: ++turn }),
       close: () => show(null),
     };
   }
@@ -160,9 +167,13 @@ export default function DayCard({
         : null;
   // A thing whose day was changed elsewhere is still the thing that is open.
   const items = shown ? book.of(shown.day) : [],
-    item = inside?.id
-      ? items.find((one) => one.id === inside.id) || book.find(inside.id)
-      : undefined;
+    fresh = useMemo(
+      () => shown?.make && freshItem(shown.make.start, shown.make.end, shown.make.allDay),
+      [shown?.make],
+    ),
+    item =
+      fresh ||
+      (inside?.id ? items.find((one) => one.id === inside.id) || book.find(inside.id) : undefined);
   const view = item ? item.id : 'list';
 
   const box = useRef<HTMLDivElement>(null),
@@ -244,14 +255,22 @@ export default function DayCard({
   }, [shown, held, phone]);
   useEffect(() => {
     if (!held || phone) return;
-    box.current?.focus({ preventScroll: true });
+    // Something in it may have asked for the caret already.
+    if (!box.current?.contains(document.activeElement)) box.current?.focus({ preventScroll: true });
     const outside = (event: Event) => {
       const target = event.target as Element | null;
       // Its own lists and menus lie over it, and another day pressed takes the card along.
       if (!target?.closest?.(`.day-card, [${OVERLAY}], [data-card-at], .toast`)) cards.close();
     };
     const key = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || document.querySelector('.time-list')) return;
+      const typing = (event.target as Element).matches?.('input, textarea, select');
+      if ((event.key === 'Delete' || event.key === 'Backspace') && !typing) {
+        box.current?.querySelector<HTMLElement>('[data-delete]')?.click();
+        return;
+      }
+      // What is open over it is put away first.
+      if (event.key !== 'Escape' || document.querySelector('.time-list, .float, select:open'))
+        return;
       event.preventDefault();
       event.stopPropagation();
       latest.current.back();
@@ -267,7 +286,7 @@ export default function DayCard({
   if (!shown || (phone && !shown.held)) return null;
   const content = item ? (
     <>
-      {(inside!.from === 'list' || items.length > 1) && (
+      {!fresh && (inside!.from === 'list' || items.length > 1) && (
         <button
           type="button"
           className="card-back"
@@ -286,13 +305,13 @@ export default function DayCard({
         item={item}
         day={shown.day}
         book={book}
-        asks={shown.asks && inside!.from === 'day'}
+        asks={shown.asks && inside?.from === 'day'}
         onLeave={cards.close}
         onDone={(id, day) => {
           if (id) {
             cards.close();
             ctx.point(id, day);
-          } else if (inside!.from === 'list') setOpen(null);
+          } else if (inside?.from === 'list') setOpen(null);
           else cards.close();
         }}
       />
@@ -305,6 +324,7 @@ export default function DayCard({
       held={shown.held}
       lit={shown.held ? undefined : shown.item}
       onOpen={(id) => setOpen({ card: shown, id, from: 'list' })}
+      onMake={(start, end) => cards.make(shown.at, shown.day, { start, end })}
       openDay={() => {
         cards.close();
         openDay(shown.day);
@@ -349,6 +369,7 @@ function DayList({
   held,
   lit,
   onOpen,
+  onMake,
   openDay,
   onLeave,
 }: {
@@ -359,6 +380,7 @@ function DayList({
   /** The one the mouse is on. */
   lit?: string;
   onOpen: (id: string) => void;
+  onMake: (start: number, end: number) => void;
   openDay: () => void;
   onLeave: () => void;
 }) {
@@ -368,19 +390,6 @@ function DayList({
     shown = held ? items : items.slice(0, GLANCE),
     phone = usePhone();
   const next = day === today ? items.find((item) => soon(item, now)) : undefined;
-  /** The first free hour of the day from nine, or from now. */
-  const freeAt = () => {
-    const HALF = 1800000,
-      { end } = dayRange(day);
-    let at = Math.max(
-      fromDay(day).getTime() + 9 * 2 * HALF,
-      day === today ? Math.ceil((now + 60000) / HALF) * HALF : 0,
-    );
-    const busy = items.filter((item) => item.at !== undefined);
-    while (at + 2 * HALF < end && busy.some((one) => one.at! < at + 2 * HALF && one.to! > at))
-      at += HALF;
-    return at;
-  };
   return (
     <div className="card-day">
       <header>
@@ -395,7 +404,7 @@ function DayList({
               <li key={item.id}>
                 <button
                   type="button"
-                  className={`card-row${item.done ? ' done' : ''}${lit === item.id ? ' lit' : ''}`}
+                  className={`card-row${item.done ? ' done' : ''}${item.ahead ? ' ahead' : ''}${lit === item.id ? ' lit' : ''}`}
                   tabIndex={held ? 0 : -1}
                   onClick={() => onOpen(item.id)}
                 >
@@ -454,13 +463,25 @@ function DayList({
           <button
             type="button"
             onClick={() => {
-              onLeave();
-              ctx.open({ type: 'plan', startAt: freeAt() });
+              const start = freeHour(items, day, now, today);
+              onMake(start, start + 3600000);
             }}
           >
             <Plus size={phone ? 18 : 14} aria-hidden="true" />
-            시간 계획
+            일정
           </button>
+          {!isMac && (
+            <button
+              type="button"
+              onClick={() => {
+                onLeave();
+                ctx.open({ type: 'plan', startAt: freeHour(items, day, now, today) });
+              }}
+            >
+              <Plus size={phone ? 18 : 14} aria-hidden="true" />
+              계획
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -469,7 +490,7 @@ function DayList({
             }}
           >
             <Plus size={phone ? 18 : 14} aria-hidden="true" />
-            마감 업무
+            마감
           </button>
           <button type="button" className="go" onClick={openDay}>
             하루 보기

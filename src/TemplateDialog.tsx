@@ -19,6 +19,7 @@ export default function TemplateDialog({
   close,
   onSave,
   onLoad,
+  onRename,
   onDelete,
 }: {
   mode: 'save' | 'load';
@@ -30,13 +31,20 @@ export default function TemplateDialog({
   close: () => void;
   onSave: (name: string) => Promise<unknown>;
   onLoad: (id: string) => Promise<unknown>;
-  onDelete: (id: string) => Promise<unknown>;
+  onRename: (id: string, name: string) => Promise<unknown>;
+  onDelete: (template: TemplateSummary) => void;
 }) {
   const phone = usePhone();
   const [name, setName] = useState(project.name.slice(0, 60)),
     [chosen, setChosen] = useState(templates[0]?.id || ''),
-    // Deleting a saved make-up cannot be undone, so it is asked twice.
-    [removing, setRemoving] = useState('');
+    // The one whose name is being written anew.
+    [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  const rename = () => {
+    const next = renaming?.name.trim();
+    if (next && next !== templates.find(({ id }) => id === renaming!.id)?.name)
+      void onRename(renaming!.id, next);
+    setRenaming(null);
+  };
   const taken = templates.some((template) => template.name === name.trim());
   // The one that was chosen may have just been deleted.
   const picked = templates.some((template) => template.id === chosen)
@@ -109,41 +117,51 @@ export default function TemplateDialog({
                       checked={picked === template.id}
                       onChange={() => setChosen(template.id)}
                     />
-                    <b>{template.name}</b>
+                    {renaming?.id === template.id ? (
+                      <input
+                        className="template-name"
+                        aria-label="구성 이름"
+                        autoFocus
+                        maxLength={60}
+                        value={renaming.name}
+                        onFocus={(event) => event.target.select()}
+                        onChange={(event) => setRenaming({ ...renaming, name: event.target.value })}
+                        onBlur={rename}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault();
+                            rename();
+                          } else if (event.key === 'Escape') {
+                            event.stopPropagation();
+                            setRenaming(null);
+                          }
+                        }}
+                      />
+                    ) : (
+                      <b>{template.name}</b>
+                    )}
                     <span>
                       업무 {template.taskCount}개
                       {template.stepCount > 0 && ` · 단계 ${template.stepCount}개`} ·{' '}
                       {shortDay(dayKey(new Date(template.savedAt)))} 저장
                     </span>
                   </label>
-                  {removing === template.id ? (
-                    <>
-                      <button
-                        type="button"
-                        className="text-button confirm"
-                        disabled={busy}
-                        aria-label={`${template.name} 구성 삭제 확인`}
-                        onClick={() => {
-                          setRemoving('');
-                          void onDelete(template.id);
-                        }}
-                      >
-                        삭제 확인
-                      </button>
-                      <button type="button" className="text-button" onClick={() => setRemoving('')}>
-                        그만
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      className="text-button"
-                      aria-label={`${template.name} 구성 삭제`}
-                      onClick={() => setRemoving(template.id)}
-                    >
-                      삭제
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="text-button"
+                    aria-label={`${template.name} 구성 이름 바꾸기`}
+                    onClick={() => setRenaming({ id: template.id, name: template.name })}
+                  >
+                    이름 바꾸기
+                  </button>
+                  <button
+                    type="button"
+                    className="text-button"
+                    aria-label={`${template.name} 구성 삭제`}
+                    onClick={() => onDelete(template)}
+                  >
+                    삭제
+                  </button>
                 </div>
               ))}
             </div>

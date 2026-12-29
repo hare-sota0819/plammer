@@ -1,13 +1,21 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronDown, MoreHorizontal, Pencil } from 'lucide-react';
-import type { DialogState, PointColour, Snapshot, Space } from './types';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
+import { ChevronDown, ChevronsUpDown, MoreHorizontal, Pencil, Plus, Settings2 } from 'lucide-react';
+import type { DialogState, PointColour, Project, Snapshot, Space } from './types';
 import ContextMenu, { type MenuEntry, type MenuState } from './ContextMenu';
 import { Section } from './StudySettings';
 import { Modal } from './ui';
 import { OVERLAY, placeInWindow } from './overlay';
 import { isWeb } from './phone';
-import { errors, span } from './utils';
-import { PointPicker, tryPoint } from './Point';
+import { after, errors, span } from './utils';
+import DateInput from './DateInput';
+import { PointPicker, pointCode, tryPoint } from './Point';
 
 // Spaces: separate sets of projects and records inside the app, like folders in a library.
 // One is open at a time; the settings are the app's and go along from one to the next.
@@ -23,6 +31,60 @@ export function spaceFacts(space: Space) {
   if (space.sessions) parts.push(`집중 ${span(space.seconds)}`);
   return parts.join(' · ');
 }
+/** What a workspace is told by at a glance: its first letter on the colour it is marked in. */
+export function SpaceMark({ space }: { space?: Pick<Space, 'name' | 'pointColor'> }) {
+  return (
+    <i
+      className="space-mark"
+      style={{ '--m': pointCode(space?.pointColor || 'lime') } as CSSProperties}
+      aria-hidden="true"
+    >
+      {[...(space?.name || '').trim()][0] || ''}
+    </i>
+  );
+}
+/** The menu under the open workspace's name: the others to go to, and what can be done about them. */
+export function spaceMenuItems({
+  data,
+  enter,
+  open,
+  title,
+}: {
+  data: Snapshot;
+  enter: (space: Space) => void;
+  open: (dialog: DialogState) => void;
+  /** What the user is called there. */
+  title: string;
+}): MenuEntry[] {
+  const tool = (icon: ReactNode) => <i className="space-tool">{icon}</i>;
+  return [
+    ...data.spaces.list.map((space) => ({
+      label: space.name,
+      note: space.empty
+        ? '비어 있어요'
+        : `프로젝트 ${space.projects}개${space.sessions ? ` · 집중 ${span(space.seconds)}` : ''}`,
+      mark: <SpaceMark space={space} />,
+      checked: space.current,
+      onSelect: () => {
+        if (!space.current) enter(space);
+      },
+    })),
+    { label: '새 워크스페이스', mark: tool(<Plus />), onSelect: () => open({ type: 'space' }) },
+    null,
+    {
+      label: '워크스페이스 관리',
+      mark: tool(<Settings2 />),
+      onSelect: () => open({ type: 'settings', page: 'spaces' }),
+    },
+    {
+      label: '내 이름 바꾸기',
+      mark: tool(<Pencil />),
+      keys: title,
+      onSelect: () => open({ type: 'profile' }),
+    },
+  ];
+}
+
 /** The days its records run over: "9월 2일 – 12월 20일", with the year when it is not this one. */
 export function spacePeriod(space: Space, now = Date.now()) {
   if (!space.firstAt || !space.lastAt) return '';
@@ -109,15 +171,10 @@ export function NewSpaceDialog({
               onChange={(event) => setGoal(event.target.value)}
             />
           </label>
-          <label className="field">
+          <div className="field">
             <span>목표 날짜</span>
-            <input
-              type="date"
-              required={!!goal.trim()}
-              value={date}
-              onChange={(event) => setDate(event.target.value)}
-            />
-          </label>
+            <DateInput label="목표 날짜" required={!!goal.trim()} value={date} onChange={setDate} />
+          </div>
         </div>
         <div className="field">
           <span>
@@ -172,7 +229,7 @@ export function DeleteSpaceDialog({
   return (
     <Modal title="워크스페이스 삭제" size="confirm" onClose={close}>
       <p className="space-ask">
-        <strong>{space.name}</strong> 워크스페이스를 지울까요?
+        <strong>{space.name}</strong> 워크스페이스를 삭제할까요?
       </p>
       <p className="space-lead">
         {space.empty ? '비어 있는 워크스페이스예요.' : `${spaceFacts(space)}이 들어 있어요.`} 지우면
@@ -221,11 +278,76 @@ export function DeleteSpaceDialog({
           onClick={() =>
             perform(async () => {
               await api.command('space:delete', { id: space.id });
-              done(`‘${space.name}’ 워크스페이스를 지웠어요.`);
+              done(`‘${space.name}’ 워크스페이스를 삭제했어요.`);
             })
           }
         >
           삭제
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * Moving a project to another workspace. Its tasks and everything recorded on them go along, and
+ * from here it is out of reach of 되돌리기: so it is asked for first.
+ */
+export function SendProjectDialog({
+  project,
+  space,
+  tasks,
+  close,
+  done,
+}: {
+  project: Project;
+  space: Space;
+  tasks: number;
+  close: () => void;
+  done: (message: string) => void;
+}) {
+  const [busy, setBusy] = useState(false),
+    [failure, setFailure] = useState('');
+  return (
+    <Modal title="다른 워크스페이스로 옮기기" size="confirm" onClose={close}>
+      <p className="space-ask">
+        <strong>{project.name}</strong> 프로젝트를 {after(`‘${space.name}’`, '으로', '로')}{' '}
+        옮길까요?
+      </p>
+      <p className="space-lead">
+        업무 {tasks}개와 거기에 쌓인 집중 기록, 시간 계획도 함께 가요. 다시 가져오려면 그
+        워크스페이스를 열어서 옮기면 돼요.
+      </p>
+      {failure && (
+        <p className="field-error" role="alert">
+          {failure}
+        </p>
+      )}
+      <div className="modal-actions">
+        <button type="button" className="secondary" onClick={close}>
+          취소
+        </button>
+        <button
+          type="button"
+          className="primary"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            api
+              .command('project:send', { id: project.id, spaceId: space.id })
+              .then(() => {
+                close();
+                done(
+                  `‘${project.name}’ 프로젝트를 ${after(`‘${space.name}’`, '으로', '로')} 옮겼어요.`,
+                );
+              })
+              .catch((error) => {
+                setFailure(errors(error));
+                setBusy(false);
+              });
+          }}
+        >
+          옮기기
         </button>
       </div>
     </Modal>
@@ -286,6 +408,8 @@ export function SpaceSettings({
       <p className="settings-description">
         프로젝트와 업무, 집중 기록, 목표, 강조색을 워크스페이스별로 따로 담아요. 다른 설정은 모든
         워크스페이스가 함께 써요.
+        {isWeb &&
+          ' 기록은 이 기기의 브라우저에만 있어요. 기기를 바꾸거나 PC로 옮길 때는 ZIP으로 내보내서 그쪽에서 가져오면 돼요.'}
       </p>
       {data.spaces.list.map((space) => (
         <div className="setting-row space-row" key={space.id}>
@@ -363,7 +487,7 @@ export function SpaceSettings({
         </div>
       ))}
       <div className="settings-buttons">
-        <span>지우기 전에는 ZIP으로 내보내요. 열려 있으면 지울 수 없어요.</span>
+        <span>삭제하기 전에는 ZIP으로 내보내요. 열려 있는 것은 삭제할 수 없어요.</span>
         <button
           type="button"
           className="secondary"
@@ -529,10 +653,9 @@ export function SpaceButton({
   return (
     <button
       className="space-button"
-      // In a browser there is one workspace, and what is under its name is the name itself.
-      aria-label={isWeb ? '이름 바꾸기' : `워크스페이스: ${space?.name || ''}`}
-      aria-haspopup={isWeb ? 'dialog' : 'menu'}
-      title={isWeb ? '이름 바꾸기' : '워크스페이스 전환'}
+      aria-label={`워크스페이스: ${space?.name || ''}`}
+      aria-haspopup="menu"
+      title="워크스페이스 전환"
       onPointerDown={() => {
         wasOpen.current = !!document.querySelector('.context-menu[aria-label="워크스페이스"]');
       }}
@@ -547,8 +670,9 @@ export function SpaceButton({
         wasOpen.current = false;
       }}
     >
+      <SpaceMark space={space} />
       <span>{space?.name}</span>
-      {isWeb ? <Pencil /> : <ChevronDown />}
+      <ChevronsUpDown />
     </button>
   );
 }

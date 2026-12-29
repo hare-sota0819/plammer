@@ -20,7 +20,7 @@ jobs:
   build:
     name: Build and try it
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
@@ -46,7 +46,15 @@ jobs:
 
       # Safari's engine draws some things differently, and most phones here are iPhones.
       - name: Get WebKit
-        run: npx playwright install --with-deps webkit
+        # The runner's nearest Ubuntu mirror is at times down to a trickle. Past two and a half
+        # minutes the main one is asked instead.
+        run: |
+          timeout -k 5 150 npx playwright install --with-deps webkit && exit 0
+          sudo pkill -x apt-get || true
+          sleep 3
+          sudo dpkg --configure -a
+          grep -rl 'azure.archive.ubuntu.com' /etc/apt | sudo xargs -r sed -i 's#azure\.archive\.ubuntu\.com#archive.ubuntu.com#g'
+          npx playwright install --with-deps webkit
 
       - name: Open it in WebKit
         run: node web/tools/webkit.cjs webkit

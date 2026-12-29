@@ -99,7 +99,9 @@ export default function TimerBar({
     if (!current) return [name, ` · 이 업무 누적 ${span(ctx.taskSeconds(task.id))}`];
     if (!running) return [`${name} · 잠시 멈춤`];
     if (current.overtimeFrom)
-      return [`${name} · 집중 중`, ` · 목표 ${Math.round(current.overtimeFrom / 60)}분 넘김`];
+      return phone
+        ? [`목표 ${span(current.overtimeFrom)} ${past}`]
+        : [`${name} · 집중 중`, ` · 목표 ${Math.round(current.overtimeFrom / 60)}분 넘김`];
     return current.mode === 'pomo'
       ? [
           `${name} · 집중 중`,

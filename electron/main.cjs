@@ -22,7 +22,7 @@ const { randomUUID } = require('node:crypto');
 const { Spaces } = require('./spaces.cjs');
 const { Timer } = require('./timer.cjs');
 const { AppleBridge } = require('./apple.cjs');
-const { GoogleCalendar } = require('./google.cjs');
+const { GoogleAccounts } = require('./google-accounts.cjs');
 const { Updater } = require('./updater.cjs');
 const { spawn } = require('node:child_process');
 const {
@@ -33,7 +33,8 @@ const {
   MAX_BYTES,
 } = require('./records.cjs');
 const { createExtras } = require('./extras.cjs');
-const { withDefaults, pickPreferences } = require('./prefs.cjs');
+const { createData, text } = require('./data.cjs');
+const { withDefaults } = require('./prefs.cjs');
 const { createFold, inside } = require('./mini.cjs');
 const brand = require('./brand.cjs');
 const { adopt, sweep } = require('./adopt.cjs');
@@ -65,6 +66,7 @@ let spaces,
   google,
   updater,
   extras,
+  data,
   mainWindow,
   widget,
   tray,
@@ -110,7 +112,7 @@ else {
       spaces = new Spaces(app.getPath('userData'));
       store = spaces.store;
       apple = new AppleBridge(store, app.getAppPath());
-      google = new GoogleCalendar(store, {
+      google = new GoogleAccounts(store, {
         userData: app.getPath('userData'),
         appPath: app.getAppPath(),
         safeStorage,
@@ -187,8 +189,10 @@ else {
         stopSession,
         toggleWidget: () => (widget && !widget.isDestroyed() ? widget.close() : showWidget()),
         mainWindow: () => mainWindow,
+        calendarEvents: () => google.upcoming(),
         testing,
       });
+      data = createData({ store, timer, extras });
       applyAppearance();
       nativeTheme.on('updated', syncChrome);
       setupIPC();
@@ -278,8 +282,17 @@ function syncChrome() {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.setBackgroundColor(paper());
     if (!isMac)
-      mainWindow.setTitleBarOverlay({ color: '#00000000', symbolColor: ink(), height: STRIP });
+      mainWindow.setTitleBarOverlay({ color: '#00000000', symbolColor: ink(), height: strip() });
   }
+}
+/** How large the main window is drawn, as chosen in the settings: 1 for as it was designed. */
+const drawn = () => withDefaults(store.getSetting('preferences', {})).textSize / 100;
+/** The strip the window is dragged by; Windows' own buttons sit in it, so they keep its height. */
+const strip = () => Math.round(STRIP * drawn());
+function applySize() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.setZoomFactor(drawn());
+  syncChrome();
 }
 function snapshot() {
   const base = store.snapshot();
@@ -300,8 +313,124 @@ function syncGoogle(force = false, minAge) {
   if (google?.enabled())
     google
       .sync({ force, minAge })
+      .then(copyAhead)
       .then(broadcast)
       .catch(() => broadcast());
+}
+// How far ahead the times of a repeating plan are copied into Google Calendar; the rest follow as
+// the days go by.
+const COPY_DAYS = 30;
+let copying = null;
+async function copyAhead() {
+  if (copying || !google.enabled()) return copying;
+  const wanted = new Set(
+      store
+        .allSeries()
+        .filter((series) => series.google)
+        .map((series) => series.id),
+    ),
+    now = Date.now();
+  const due = store
+    .plans()
+    .filter(
+      (plan) =>
+        wanted.has(plan.seriesId) &&
+        !plan.googleEventId &&
+        plan.endAt > now &&
+        plan.startAt < now + COPY_DAYS * 86400000,
+    );
+  if (!due.length) return undefined;
+  copying = (async () => {
+    for (const { id } of due) {
+      if (!store.plan(id)) continue;
+      const { googleError, googleLater } = await google.carryPlan(id);
+      if (googleError) notice(`Google 캘린더에 계획을 넣지 못했어요. ${googleError}`);
+      if (googleError || googleLater) break;
+    }
+  })().finally(() => (copying = null));
+  return copying;
+}
+/** What is to be held against what a command makes of the plans, for their copies in Google. */
+const planned = () =>
+  google.enabled()
+    ? {
+        plans: new Map(store.plans().map((plan) => [plan.id, plan])),
+        titles: new Map(store.tasks().map((task) => [task.id, task.title])),
+      }
+    : null;
+/**
+ * Brings the copies of the plans in Google Calendar to what a command, or taking one back, has
+ * made of the plans here. Resolves to what became of it, for one or two; more go on by themselves.
+ */
+async function settlePlans(before, copyNew = false) {
+  if (!before) return {};
+  const after = store.plans(),
+    there = new Set(after.map((plan) => plan.id)),
+    owed = google.owed().plans,
+    near = Date.now() + COPY_DAYS * 86400000,
+    jobs = [];
+  for (const plan of before.plans.values())
+    if (!there.has(plan.id) && plan.googleEventId) jobs.push(() => google.forgetPlan(plan));
+  for (const plan of after) {
+    const old = before.plans.get(plan.id);
+    const moved =
+      !old ||
+      old.startAt !== plan.startAt ||
+      old.endAt !== plan.endAt ||
+      old.taskId !== plan.taskId;
+    if (moved && (plan.googleEventId || owed[plan.id] || (copyNew && !old && plan.startAt < near)))
+      jobs.push(() => google.carryPlan(plan.id));
+  }
+  for (const task of store.tasks()) {
+    const title = before.titles.get(task.id);
+    // The copies of its plans go by its name.
+    if (title !== undefined && title !== task.title) jobs.push(() => google.renamePlans(task.id));
+  }
+  if (!jobs.length) return {};
+  const run = async () => {
+    let told = {};
+    for (const job of jobs) {
+      const answer = await job();
+      if (answer.googleError || answer.googleLater) told = answer;
+    }
+    syncGoogle(true);
+    return told;
+  };
+  if (jobs.length <= 2) return run();
+  void run()
+    .then(({ googleError }) => {
+      if (googleError) notice(`Google 캘린더에 다 반영하지 못했어요. ${googleError}`);
+    })
+    .catch(() => {});
+  return {};
+}
+/** Puts an event into another calendar: the app's own (''), or one of Google's. */
+async function carryEvent(id, calendarId) {
+  const [kind, rest] = [id.slice(0, id.indexOf(':')), id.slice(id.indexOf(':') + 1)];
+  if (kind === 'google' && calendarId) return google.moveEvent(id, calendarId);
+  if (kind === 'google') {
+    const { skips, ...whole } = await google.wholeOf(id);
+    // No step of the journal: taken back here alone, the event would be in both places or neither.
+    const event = store.addEvent(whole);
+    if (skips.length) store.writeEvent({ ...event, skips });
+    google.deleteEvent({ id, scope: 'all', notify: false });
+    return { event: { id: `own:${event.id}` } };
+  }
+  const own = store.event(rest.split('@')[0]);
+  if (!own) throw new Error('일정을 찾을 수 없어요.');
+  const made = await google.createEvent(
+    {
+      ...own,
+      start: own.allDay ? own.startDay : own.startAt,
+      end: own.allDay ? own.endDay : own.endAt,
+      calendarId,
+    },
+    { skips: own.skips },
+  );
+  const rows = store.rowsOf({ events: [own.id] });
+  store.dropRows(rows);
+  store.journal.lose(rows);
+  return made;
 }
 function broadcast() {
   if (!store || !timer) return;
@@ -427,7 +556,7 @@ function createMain() {
         minWidth: Math.min(MIN_SIZE.width, area.width),
         minHeight: Math.min(MIN_SIZE.height, area.height),
         titleBarStyle: 'hidden',
-        titleBarOverlay: { color: '#00000000', symbolColor: ink(), height: STRIP },
+        titleBarOverlay: { color: '#00000000', symbolColor: ink(), height: strip() },
         icon: iconFile,
       };
   // Reopen where the window was left, unless that monitor is gone.
@@ -460,6 +589,9 @@ function createMain() {
     },
   });
   secure(mainWindow);
+  // By itself: the mini timer is the same page and is as large as its window.
+  mainWindow.webContents.setZoomMode('isolated');
+  mainWindow.webContents.on('dom-ready', applySize);
   load(mainWindow);
   mainWindow.once('ready-to-show', () => {
     if (!startHidden) mainWindow.show();
@@ -945,39 +1077,6 @@ function checkDue() {
     }
   }
 }
-function text(value, max = 500) {
-  if (typeof value !== 'string' || !value.trim() || value.length > max)
-    throw new Error('입력 내용을 확인해 주세요.');
-  return value.trim();
-}
-function taskInput(p) {
-  if (!p || typeof p !== 'object') throw new Error('업무 정보를 확인해 주세요.');
-  const title = text(p.title);
-  if (p.projectId !== 'inbox' && !store.projects().some((x) => x.id === p.projectId && !x.archived))
-    throw new Error('프로젝트를 선택해 주세요.');
-  const date = p.dueDate || '',
-    start = p.startDate || '';
-  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('마감일을 확인해 주세요.');
-  if (start && !/^\d{4}-\d{2}-\d{2}$/.test(start)) throw new Error('시작일을 확인해 주세요.');
-  if (start && date && start > date) throw new Error('시작일은 마감일보다 늦을 수 없어요.');
-  if (
-    typeof p.notes !== 'string' ||
-    p.notes.length > 20000 ||
-    !Array.isArray(p.tags) ||
-    p.tags.length > 20 ||
-    p.tags.some((x) => typeof x !== 'string' || x.length > 50)
-  )
-    throw new Error('메모와 태그를 확인해 주세요.');
-  return {
-    title,
-    projectId: store.projectId(p.projectId),
-    notes: p.notes,
-    tags: [...new Set(p.tags.map((x) => x.trim()).filter(Boolean))],
-    dueDate: date,
-    // A start on the deadline itself says nothing more than the deadline does.
-    startDate: start === date ? '' : start,
-  };
-}
 function setupIPC() {
   ipcMain.handle('focusdesk:command', async (event, command, p = {}) => {
     if (![mainWindow?.webContents.id, widget?.webContents.id].includes(event.sender.id))
@@ -987,66 +1086,6 @@ function setupIPC() {
       switch (command) {
         case 'snapshot':
           return snapshot();
-        case 'project:add':
-        case 'project:update': {
-          const name = text(p.name, 100);
-          // No colour is the default; a chosen one is always stored as #rrggbb.
-          const color = /^#[0-9a-f]{6}$/i.test(p.color) ? p.color.toLowerCase() : '';
-          const mark = typeof p.mark === 'string' ? p.mark : '';
-          if (command === 'project:add') result = store.addProject({ name, color, mark });
-          else store.updateProject(text(p.id), { name, color, mark });
-          break;
-        }
-        case 'project:archive':
-        case 'project:delete': {
-          const id = text(p.id);
-          if (store.task(timer.state?.taskId || '')?.projectId === id) timer.stop();
-          if (command === 'project:archive') store.archiveProject(id, !!p.archived);
-          else store.deleteProject(id);
-          break;
-        }
-        case 'task:add': {
-          result = store.addLocalTask(taskInput(p));
-          if (p.priority !== undefined)
-            result = store.updateTaskExtras(result.id, { priority: p.priority });
-          break;
-        }
-        case 'task:update': {
-          const before = store.task(text(p.id));
-          // Saving the task's own window settles its dates, set or not.
-          result = store.updateTask(text(p.id), { ...taskInput(p), needsDate: false });
-          // The copies of its plans in Google Calendar go by its name.
-          if (before && before.title !== result.title && google.enabled())
-            void google.renamePlans(result.id).then(({ googleError }) => {
-              if (googleError)
-                notice(`Google 캘린더에 넣은 계획의 이름은 바꾸지 못했어요. ${googleError}`);
-              syncGoogle(true);
-            });
-          if (p.priority !== undefined)
-            result = store.updateTaskExtras(result.id, { priority: p.priority });
-          break;
-        }
-        case 'task:complete': {
-          const id = text(p.id);
-          if (timer.state?.taskId === id) timer.stop();
-          result = store.updateTask(id, { completed: !!p.completed });
-          break;
-        }
-        case 'task:archive': {
-          const id = text(p.id);
-          if (timer.state?.taskId === id) timer.stop();
-          result = store.updateTask(id, { archived: !!p.archived });
-          break;
-        }
-        case 'session:add': {
-          if (event.sender.id !== mainWindow?.webContents.id)
-            throw new Error('메인 앱에서 집중 기록을 추가해 주세요.');
-          result = store.addManualSession(p);
-          break;
-        }
-        case 'session:delete':
-          store.deleteSession(text(p.id));
-          break;
         case 'timer:start':
           extras.clearBreak();
           result = timer.start(text(p.taskId), p.mode, p.minutes);
@@ -1059,6 +1098,10 @@ function setupIPC() {
           break;
         case 'timer:stop':
           result = stopSession();
+          break;
+        case 'timer:reopen':
+          extras.clearBreak();
+          result = timer.reopen(text(p.id));
           break;
         case 'widget:show':
           showWidget();
@@ -1240,22 +1283,14 @@ function setupIPC() {
           if (event.sender.id !== mainWindow?.webContents.id)
             throw new Error('메인 앱에서 사용자 정보를 설정해 주세요.');
           result = store.updateProfile(p, { completeOnboarding: command === 'onboarding:done' });
-          break;
-        }
-        case 'goal:update': {
-          const { name, date, endDate } = store.validateGoal(p.name, p.date, p.endDate ?? '');
-          store.setSetting('preferences', {
-            ...store.getSetting('preferences', {}),
-            goalName: name,
-            goalDate: date,
-            goalEndDate: endDate,
-          });
+          store.adoptGoal();
           break;
         }
         case 'settings:update':
           result = store.updatePreferences(p);
           extras.applyPrefs();
           applyAppearance();
+          if (p.textSize !== undefined) applySize();
           fold.hold('pinned', !foldingOn());
           if (p.autoUpdate === true && !testing) void updater.check();
           break;
@@ -1281,61 +1316,58 @@ function setupIPC() {
         case 'google:look':
           if (google.enabled()) await google.look({ start: p.start, end: p.end }).catch(() => {});
           return null;
-        case 'google:edit': {
-          if (event.sender.id !== mainWindow?.webContents.id)
-            throw new Error('메인 앱에서 일정을 고쳐 주세요.');
+        // An event is one of Google's or the app's own; what is asked for is the same.
+        case 'event:add': {
+          if (!p.calendarId) {
+            result = (await data.command(command, p)).result;
+            break;
+          }
           if (!google.enabled()) throw new Error('Google 캘린더가 연결되어 있지 않아요.');
-          result = await google.editEvent(p);
-          // Every day of it has the new name; they are read again.
-          if (result.event?.repeats && p.scope === 'all') syncGoogle(true);
+          result = await google.createEvent(p, { skips: p.skips || [] });
+          if (result.repeats) syncGoogle(true);
           break;
         }
+        case 'event:edit': {
+          if (event.sender.id !== mainWindow?.webContents.id)
+            throw new Error('메인 앱에서 일정을 고쳐 주세요.');
+          if (!String(p.id).startsWith('google:')) {
+            result = (await data.command(command, p)).result;
+            break;
+          }
+          if (!google.enabled()) throw new Error('Google 캘린더가 연결되어 있지 않아요.');
+          result = await google.editEvent(p);
+          // Its other days are changed too; they are read again.
+          if (result.repeats) syncGoogle(true);
+          break;
+        }
+        case 'event:delete':
+          result = String(p.id).startsWith('google:')
+            ? google.deleteEvent(p)
+            : (await data.command(command, p)).result;
+          break;
+        case 'event:keep':
+          google.keepEvent(text(p.held));
+          break;
+        case 'event:carry':
+          result = await carryEvent(text(p.id, 2000), String(p.calendarId || ''));
+          if (result?.repeats) syncGoogle(true);
+          break;
+        // How a series of Google's repeats is asked for once it is opened.
+        case 'event:rule':
+          return { repeat: (await google.ruleOf(p.id)) ?? null };
         case 'google:open': {
           const page = p.place ? google.placeOf(p.id) : google.pageOf(p.id);
           if (page) void shell.openExternal(page);
           return null;
         }
         case 'google:disconnect':
-          store.updatePreferences({ googleEnabled: false });
-          result = await google.disconnect();
+          result = await google.disconnect(p.slot);
+          if (!result.connected) store.updatePreferences({ googleEnabled: false });
           break;
         case 'google:client': {
           if (event.sender.id !== mainWindow?.webContents.id)
             throw new Error('메인 앱에서 연결 정보를 넣어 주세요.');
           result = google.setClient(p);
-          break;
-        }
-        // A plan is kept, moved or deleted here even when Google is out of reach or refuses; the
-        // renderer says so, and what Google missed is told to it later.
-        case 'plan:add': {
-          const plan = (await extras.command('plan:add', p)).result;
-          result = plan;
-          if (p.google && google.enabled()) {
-            const told = await google.carryPlan(plan.id);
-            result = { ...store.plan(plan.id), ...told };
-            syncGoogle(true);
-          }
-          break;
-        }
-        case 'plan:move': {
-          const plan = (await extras.command('plan:move', p)).result;
-          result = plan;
-          // Its copy in Google Calendar stays the same event, at the new time.
-          if (google.enabled() && (plan.googleEventId || google.owed().plans[plan.id])) {
-            const told = await google.carryPlan(plan.id);
-            result = { ...store.plan(plan.id), ...told };
-            syncGoogle(true);
-          }
-          break;
-        }
-        case 'plan:delete': {
-          const plan = store.plan(String(p.id || ''));
-          await extras.command('plan:delete', p);
-          result = null;
-          if (plan?.googleEventId && google.enabled()) {
-            result = await google.forgetPlan(plan);
-            syncGoogle(true);
-          }
           break;
         }
         case 'apple:sync':
@@ -1408,7 +1440,9 @@ function setupIPC() {
             p.token !== pendingRecordImport.token
           )
             throw new Error('가져올 기록 파일을 다시 선택해 주세요.');
-          result = importRecords(store, pendingRecordImport.records, p.mappings);
+          result = store.step('기록 가져오기', () =>
+            importRecords(store, pendingRecordImport.records, p.mappings),
+          );
           pendingRecordImport = null;
           break;
         }
@@ -1427,25 +1461,7 @@ function setupIPC() {
             throw new Error('메인 앱에서 워크스페이스를 바꿔 주세요.');
           if (command === 'space:open') result = { saved: openSpace(text(p.id, 100)) };
           else if (command === 'space:add') {
-            // Checked before anything is made: a goal is optional, a wrong one is not.
-            const goal = store.validateGoal(
-              p.goalName ?? '',
-              p.goalDate ?? '',
-              p.goalEndDate ?? '',
-            );
-            const colour = pickPreferences({ pointColor: p.pointColor });
-            const made = spaces.add(p.name);
-            const saved = openSpace(made.id);
-            if (goal.name)
-              store.setSetting('preferences', {
-                ...store.getSetting('preferences', {}),
-                goalName: goal.name,
-                goalDate: goal.date,
-                goalEndDate: goal.endDate,
-              });
-            // The colour it is marked in, where one was chosen with its name.
-            if (colour.pointColor) store.updatePreferences(colour);
-            result = { id: made.id, saved };
+            result = spaces.begin(p, openSpace);
           } else if (command === 'space:rename') result = spaces.rename(text(p.id, 100), p.name);
           else if (command === 'space:export') {
             const space = spaces.find(text(p.id, 100));
@@ -1492,7 +1508,31 @@ function setupIPC() {
           }
           break;
         }
+        // A whole project goes to another workspace, with its tasks, plans and records.
+        case 'project:send': {
+          const id = text(p.id);
+          result = spaces.send(id, text(p.spaceId, 100), () => {
+            if (store.task(timer.state?.taskId || '')?.projectId === id) timer.stop();
+          });
+          break;
+        }
         default: {
+          // A plan is kept, moved or deleted here even when Google is out of reach or refuses; the
+          // renderer says so, and what Google missed is told to it later.
+          const before = planned(),
+            kept = await data.command(command, p);
+          if (kept) {
+            const told = await settlePlans(before, command === 'plan:add' && !!p.google);
+            if (command === 'plan:add' && p.google && p.repeat) void copyAhead();
+            result =
+              Object.keys(told).length && !Array.isArray(kept.result)
+                ? { ...kept.result, ...told }
+                : kept.result;
+            // The window says whether it is in Google as well, which is known only now.
+            if (command === 'plan:add' && store.plan(result.id)?.googleEventId)
+              result = { ...result, googleEventId: store.plan(result.id).googleEventId };
+            break;
+          }
           const extra = await extras.command(command, p);
           if (!extra) throw new Error('지원하지 않는 요청이에요.');
           if (extra.quiet) return extra.result;
@@ -1501,9 +1541,16 @@ function setupIPC() {
       }
       broadcast();
       if (
-        ['task:add', 'task:update', 'task:complete', 'project:update', 'project:archive'].includes(
-          command,
-        ) &&
+        [
+          'task:add',
+          'task:update',
+          'task:complete',
+          'tasks:change',
+          'project:update',
+          'project:archive',
+          'undo',
+          'redo',
+        ].includes(command) &&
         appleOn()
       )
         void apple
@@ -1517,7 +1564,17 @@ function setupIPC() {
     }
   });
 }
-app.on('before-quit', () => {
+let told = false;
+app.on('before-quit', (event) => {
+  // Events that were just deleted are deleted in Google too before the app is gone.
+  if (!told && google?.waits()) {
+    told = true;
+    event.preventDefault();
+    void Promise.race([google.flush(), new Promise((resolve) => setTimeout(resolve, 3000))]).then(
+      () => app.quit(),
+    );
+    return;
+  }
   quitting = true;
   // A new version waiting is put in place as the app closes; it opens next time it is started.
   if (!testing && updater?.state.status === 'ready') updater.apply({ relaunch: false });

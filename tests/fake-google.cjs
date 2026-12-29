@@ -25,6 +25,7 @@ async function startFakeGoogle({ calendars, events }) {
     revoked: [],
     created: [],
     deleted: [],
+    moved: [],
     changed: [],
     mails: [],
     down: false,
@@ -51,6 +52,116 @@ async function startFakeGoogle({ calendars, events }) {
       else target[key] = value;
     return target;
   };
+  // ---- Repeating events. Their days are worked out here the long way round, day by day, and not
+  // with the app's own rules, so that the two check each other. Days a test wrote out itself, with
+  // recurringEventId, are shown as they stand.
+  const CODES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+  const timeOf = (point) =>
+    point.dateTime ? Date.parse(point.dateTime) : new Date(`${point.date}T00:00:00`).getTime();
+  const pad = (value) => String(value).padStart(2, '0');
+  const dateOf = (time) => {
+    const at = new Date(time);
+    return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+  };
+  const stampOf = (time) => new Date(time).toISOString().replace(/[-:]|\.\d+/g, '');
+  function daysOf(master, list) {
+    const line = master.recurrence.find((one) => one.startsWith('RRULE')),
+      rule = Object.fromEntries(
+        line
+          .slice(6)
+          .split(';')
+          .map((part) => part.split('=')),
+      ),
+      allDay = !!master.start.date,
+      first = new Date(timeOf(master.start)),
+      length = timeOf(master.end) - timeOf(master.start),
+      every = Number(rule.INTERVAL || 1),
+      out = new Set(
+        master.recurrence.filter((one) => one.startsWith('EXDATE')).map((one) => one.split(':')[1]),
+      ),
+      until = !rule.UNTIL
+        ? Infinity
+        : rule.UNTIL.includes('T')
+          ? Date.parse(
+              rule.UNTIL.replace(/(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z/, '$1-$2-$3T$4:$5:$6Z'),
+            )
+          : new Date(
+              `${rule.UNTIL.slice(0, 4)}-${rule.UNTIL.slice(4, 6)}-${rule.UNTIL.slice(6)}T00:00:00`,
+            ).getTime();
+    const days = [];
+    let count = 0;
+    for (let n = 0; n < 900 && count < Number(rule.COUNT || 9999); n++) {
+      const day = new Date(first);
+      day.setDate(day.getDate() + n);
+      if (day.getTime() > until) break;
+      const week = Math.floor((n + first.getDay()) / 7),
+        months = (day.getFullYear() - first.getFullYear()) * 12 + day.getMonth() - first.getMonth(),
+        same = day.getDate() === first.getDate();
+      const by = rule.BYDAY?.split(',') || [];
+      const nth = (code) => {
+        const place = Number(code.slice(0, -2)),
+          after = new Date(day);
+        after.setDate(after.getDate() + 7);
+        return (
+          CODES[day.getDay()] === code.slice(-2) &&
+          (place < 0 ? after.getMonth() !== day.getMonth() : Math.ceil(day.getDate() / 7) === place)
+        );
+      };
+      const hit =
+        rule.FREQ === 'DAILY'
+          ? n % every === 0
+          : rule.FREQ === 'WEEKLY'
+            ? week % every === 0 &&
+              (by.length ? by.includes(CODES[day.getDay()]) : day.getDay() === first.getDay())
+            : rule.FREQ === 'MONTHLY'
+              ? months % every === 0 && (by.length ? by.some(nth) : same)
+              : months % (12 * every) === 0 && same;
+      if (!hit && n) continue;
+      count++;
+      const start = day.getTime(),
+        name = allDay ? dateOf(start).replaceAll('-', '') : stampOf(start);
+      if (out.has(name)) continue;
+      const point = (time) =>
+        allDay
+          ? { date: dateOf(time) }
+          : { dateTime: new Date(time).toISOString(), timeZone: master.start.timeZone };
+      const id = `${master.id}_${name}`;
+      days.push(
+        list.find((one) => one.id === id) || {
+          ...master,
+          recurrence: undefined,
+          id,
+          recurringEventId: master.id,
+          originalStartTime: point(start),
+          start: point(start),
+          end: point(start + length + 3600000).date
+            ? { date: dateOf(start + length + 3600000) }
+            : point(start + length),
+        },
+      );
+    }
+    return days;
+  }
+  /** A calendar as it is read: every event, a repeating one once for each of its days. */
+  function reading(list) {
+    const made = list
+      .filter((event) => event.recurrence && event.status !== 'cancelled')
+      .filter((master) => !list.some((one) => one.recurringEventId === master.id && !one.moved))
+      .flatMap((master) => daysOf(master, list));
+    const shown = new Set(made.map((event) => event.id));
+    return [...list.filter((event) => !event.recurrence && !shown.has(event.id)), ...made];
+  }
+  /** One event by its name, a day of a series made real as soon as something happens to it. */
+  function named(list, id) {
+    const there = list.find((one) => one.id === id);
+    if (there) return there;
+    const day = reading(list).find((one) => one.id === id);
+    if (!day) return undefined;
+    const event = { ...day, moved: true };
+    delete event.recurrence;
+    list.push(event);
+    return event;
+  }
   const refuse = (response, status, message) => json(response, status, { error: { message } });
   const json = (response, status, body) => {
     response.writeHead(status, { 'Content-Type': 'application/json' });
@@ -138,10 +249,19 @@ async function startFakeGoogle({ calendars, events }) {
       const calendarId =
         route[1] === 'primary' ? state.calendars.find((c) => c.primary).id : route[1];
       const list = (state.events[calendarId] ||= []);
-      if (request.method === 'GET' && route.length === 3)
+      if (request.method === 'GET' && route.length === 3) {
+        const from = Date.parse(url.searchParams.get('timeMin')) || -Infinity,
+          to = Date.parse(url.searchParams.get('timeMax')) || Infinity;
         return json(response, 200, {
-          items: list.filter((event) => !event.recurrence && event.status !== 'cancelled'),
+          items: reading(list).filter(
+            (event) =>
+              event.status !== 'cancelled' &&
+              // What a test wrote down itself is always read, wherever it is.
+              ((list.includes(event) && !event.moved) ||
+                (timeOf(event.end) > from && timeOf(event.start) < to)),
+          ),
         });
+      }
       if (request.method === 'POST' && route.length === 3) {
         const body = JSON.parse(await read(request));
         if (body.id && !/^[a-v0-9]{5,1024}$/.test(body.id))
@@ -160,19 +280,54 @@ async function startFakeGoogle({ calendars, events }) {
         state.created.push({ calendarId, event });
         return json(response, 200, event);
       }
-      const event = route.length === 4 && list.find((one) => one.id === route[3]);
+      if (request.method === 'GET' && route[4] === 'instances') {
+        const master = list.find((one) => one.id === route[3] && one.recurrence);
+        if (!master || master.status === 'cancelled') return refuse(response, 404, 'Not Found');
+        const from = Date.parse(url.searchParams.get('timeMin')) || -Infinity,
+          deleted = url.searchParams.get('showDeleted') === 'true';
+        const own = list.filter((one) => one.recurringEventId === master.id);
+        const days = [...new Set([...own, ...daysOf(master, list)])];
+        return json(response, 200, {
+          items: days.filter(
+            (one) => timeOf(one.end) > from && (deleted || one.status !== 'cancelled'),
+          ),
+        });
+      }
+      if (request.method === 'POST' && route[4] === 'move') {
+        const event = list.find((one) => one.id === route[3]),
+          to = url.searchParams.get('destination');
+        if (!event || !state.events[to]) return refuse(response, 404, 'Not Found');
+        for (const one of list.filter(
+          (one) => one === event || one.recurringEventId === event.id,
+        )) {
+          list.splice(list.indexOf(one), 1);
+          state.events[to].push(one);
+          one.organizer = { email: to, self: true };
+        }
+        state.moved.push({ from: calendarId, to, id: event.id });
+        return json(response, 200, stamp(event));
+      }
+      const event = route.length === 4 && named(list, route[3]);
       if (route.length === 4 && !event) return refuse(response, 404, 'Not Found');
       if (request.method === 'GET') return json(response, 200, event);
       if (request.method === 'DELETE') {
         if (event.status === 'cancelled') return refuse(response, 410, 'Resource has been deleted');
         state.deleted.push({ ...event });
+        const notify = url.searchParams.get('sendUpdates') || 'externalOnly';
+        if ((event.attendees || []).some((one) => !one.self) && notify !== 'none')
+          state.mails.push({ id: event.id, notify });
         stamp(event).status = 'cancelled';
+        if (event.recurrence)
+          for (const day of list.filter((one) => one.recurringEventId === event.id))
+            stamp(day).status = 'cancelled';
         response.writeHead(204);
         return response.end();
       }
       if (request.method === 'PATCH') {
         const body = JSON.parse(await read(request)),
           seen = request.headers['if-match'];
+        if (event.status === 'cancelled' && !event.recurrence)
+          return refuse(response, 410, 'Resource has been deleted');
         if (seen && seen !== event.etag) return refuse(response, 412, 'Precondition Failed');
         if (state.calendars.find((one) => one.id === calendarId).accessRole === 'reader')
           return refuse(response, 403, 'You need to have writer access to this calendar.');

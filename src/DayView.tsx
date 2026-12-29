@@ -15,12 +15,17 @@ import { isMac } from './platform';
 import { usePhone, useSwipe } from './phone';
 import PhoneLine from './PhoneDay';
 import { DaySheet } from './PhoneField';
+import { MonthGrid } from './DateInput';
+import Float from './Float';
 import Capsule, { Appointment, turnOf } from './Capsule';
+import { useTurn } from './turn';
 import { CAP, dayLine, GAP, overOf, tall, type DayLine, type Row } from './day-layout';
 import { useCarry } from './day-carry';
 import { Picture, projectPicture } from './pictures';
-import { goalProgress } from './statistics';
-import { CalendarClock, ChevronRight, Clock, Plus } from 'lucide-react';
+import { dayGoal } from './day-goal';
+import { freeHour, planDone } from './day-items';
+import { dropPlan, itemMenu as eventMenu, lengthMenu } from './item-menu';
+import { CalendarClock, CalendarPlus, ChevronRight, Clock, Plus } from 'lucide-react';
 import {
   completionDay,
   dayKey,
@@ -29,6 +34,7 @@ import {
   firstStart,
   fromDay,
   getDayStartHour,
+  getWeekStart,
   recordDay,
   secondsInDay,
   segments,
@@ -96,7 +102,6 @@ export default function DayView({
   searchRef,
   matches,
   events,
-  taskMenu,
   startSelected,
   newTask,
 }: {
@@ -108,19 +113,19 @@ export default function DayView({
   matches: (task: Task) => boolean;
   /** What the connected calendars hold, without the copies of the app's own plans. */
   events: CalendarEvent[];
-  taskMenu: (event: MouseEvent, task: Task, first: MenuEntry[]) => void;
   /** The same as the timer's own start button. */
   startSelected: () => void;
   newTask: (title?: string) => void;
 }) {
-  const { data, now, day, today, current, selectedId, run } = ctx;
+  const { data, now, day, today, current, selectedId, run, taskMenu } = ctx;
   const scroller = useRef<HTMLDivElement>(null),
     strip = useRef<HTMLDivElement>(null),
     top = useRef<HTMLElement>(null),
     // A phone's browser draws the day as a list (PhoneDay); everything else is shared.
     phone = usePhone(),
     // The month a phone opens from the day's title.
-    [jump, setJump] = useState(false);
+    [jump, setJump] = useState(false),
+    jumpAt = useRef<HTMLButtonElement>(null);
   const range = dayRange(day),
     isToday = day === today,
     taskOf = (id?: string) => data.tasks.find((task) => task.id === id);
@@ -167,6 +172,11 @@ export default function DayView({
     }),
   );
   const shown = (task?: Task) => !search || !task || matches(task);
+  // The records of the day, or those of what is searched for.
+  const records = sessions.filter((session) => {
+    const task = taskOf(session.taskId);
+    return !search || (!!task && matches(task));
+  });
   const drafts: Omit<Item, 'from' | 'to' | 'length'>[] = plans
     .filter((plan) => shown(taskOf(plan.taskId)))
     .map((plan) => ({
@@ -255,7 +265,7 @@ export default function DayView({
   // A plan drawn out or let go at another time: the day is laid out with it there. While it is
   // carried the day stands still, and a line shows where it would land.
   const laid = useRef<DayLine>(null);
-  const { carry, grab, pill } = useCarry({ scroller, range, line: laid, run }),
+  const { carry, grab, pill } = useCarry({ scroller, range, line: laid, ctx }),
     moved = carry && (carry.end || carry.dropped) ? carry : null,
     aimed = carry && !moved ? carry : null;
   const shownItems = items
@@ -366,7 +376,7 @@ export default function DayView({
   // ---- The week the day is in ----
   const weekStart = (() => {
     const date = fromDay(day);
-    date.setDate(date.getDate() - date.getDay());
+    date.setDate(date.getDate() - ((date.getDay() - getWeekStart() + 7) % 7));
     return dayKey(date);
   })();
   const week = useMemo(() => {
@@ -399,11 +409,8 @@ export default function DayView({
   });
   const todayBars = days.find((d) => d.key === day)?.bars || [];
   // The day's goal stands in for a plan when nothing was planned; not on a day still to come.
-  const goalMeter =
-      day <= today && data.settings.dailyGoalType === 'time'
-        ? goalProgress(data.settings, { seconds: focus, sessions: 0, tasksCompleted: 0 })
-        : null,
-    goal = goalMeter && span(goalMeter.target * 60);
+  const goalMeter = day <= today ? dayGoal(data, day, focus) : null,
+    goal = goalMeter?.type === 'time' ? span(goalMeter.target * 60) : '';
   const busiest = Math.max(1, ...days.map((d) => d.total));
 
   const shift = (amount: number) => {
@@ -411,10 +418,23 @@ export default function DayView({
     date.setDate(date.getDate() + amount);
     setDay(dayKey(date));
   };
+  useTurn((step) => (step ? shift(step) : setDay(recordDay(Date.now()))));
   useSwipe(strip, (step) => shift(step * 7), phone);
   useSwipe(scroller, shift, phone);
-  const complete = (task: Task) =>
-    void run('task:complete', { id: task.id, completed: !task.completed });
+  const complete = (task: Task, plan?: Plan) =>
+    ctx.finish(task, !(plan ? planDone(data, plan, task) : task.completed), plan);
+  const removeSession = async (session: Session) => {
+    const result = await run<{ undo?: number }>('session:delete', { id: session.id });
+    if (result) ctx.undoable(`집중 기록 ${span(session.seconds)}을 삭제했어요.`, result.undo);
+  };
+  /** The first hour of the day with nothing on it. */
+  const freeAt = () =>
+    freeHour(
+      items.map((item) => ({ id: item.key, kind: 'plan', label: '', at: item.from, to: item.to })),
+      day,
+      now,
+      today,
+    );
   const recordEntries = (session?: Session): MenuEntry[] =>
     session
       ? [
@@ -422,7 +442,7 @@ export default function DayView({
           {
             label: '기록 삭제',
             danger: true,
-            onSelect: () => ctx.open({ type: 'deleteSession', session }),
+            onSelect: () => void removeSession(session),
           },
           null,
         ]
@@ -441,13 +461,44 @@ export default function DayView({
     `${time < range.start ? '전날 ' : time > range.end ? '다음 날 ' : ''}${timeOf(time)}`;
   const itemMenu = (item: Item) => (event: MouseEvent) => {
     const { task, plan } = item;
-    if (!task) return;
+    if (!task) {
+      const held = ctx.book.of(day).find((one) => one.id === item.event?.id);
+      if (held)
+        eventMenu(ctx, held, day, () => {
+          const row = [...document.querySelectorAll<HTMLElement>('[data-key]')].find(
+            (one) => one.dataset.key === item.key,
+          );
+          if (row) ctx.cards.hold(row, day, held.id);
+        })(event);
+      return;
+    }
     // Every saved session it is made of can be put right from here; with several, by its time.
     const sessions = [...new Set(item.parts.map((part) => part.session))].filter((s) => !!s),
       several = sessions.length > 1;
     taskMenu(event, task, [
       ...(plan
-        ? [{ label: '계획 열기', onSelect: () => ctx.open({ type: 'planDetail', plan }) }, null]
+        ? [
+            { label: '계획 열기', onSelect: () => ctx.open({ type: 'planDetail', plan }) },
+            lengthMenu(ctx, plan),
+            {
+              label: '계획 복제',
+              onSelect: () =>
+                ctx.open({
+                  type: 'plan',
+                  taskId: plan.taskId,
+                  startAt: plan.startAt,
+                  minutes: Math.round((plan.endAt - plan.startAt) / MINUTE),
+                }),
+            },
+            {
+              label: '계획 삭제',
+              danger: true,
+              onSelect: () =>
+                // Of one that repeats, which times are meant is asked where it is open.
+                plan.seriesId ? ctx.open({ type: 'planDetail', plan }) : void dropPlan(ctx, plan),
+            },
+            null,
+          ]
         : []),
       ...(several
         ? [
@@ -487,7 +538,10 @@ export default function DayView({
         ? `${clockOf(whole.start)}부터`
         : `${clockOf(whole.start)} – ${clockOf(whole.end)}`;
     // Done on this day or before it: work finished later leaves an earlier day's plan as it was.
-    const done = !!task?.completed && (!completionDay(task) || completionDay(task) <= day);
+    const done =
+      plan && task
+        ? planDone(data, plan, task) && (!!plan.seriesId || completionDay(task) <= day)
+        : !!task?.completed && (!completionDay(task) || completionDay(task) <= day);
     // The hour went by without a record. Only said, never marked as a fault.
     const passed = item.kind === 'plan' && !item.parts.length && !done && item.end <= now;
     // Its hour has begun, and it has not.
@@ -646,10 +700,10 @@ export default function DayView({
           <button
             className="day-check"
             role="checkbox"
-            aria-checked={task.completed}
+            aria-checked={plan ? planDone(data, plan, task) : task.completed}
             aria-label={`${task.title} 완료`}
-            title={task.completed ? '완료 취소' : '완료'}
-            onClick={() => complete(task)}
+            title={(plan ? planDone(data, plan, task) : task.completed) ? '완료 취소' : '완료'}
+            onClick={() => complete(task, plan)}
           >
             <i className="check-ring">
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -695,6 +749,20 @@ export default function DayView({
             aria-label={`${timeOf(first)}부터 빈 시간에 계획 넣기`}
             onPointerMove={(event) => setGhost(spot(event))}
             onPointerLeave={() => setGhost(null)}
+            onContextMenu={(event) => {
+              const { time } = spot(event);
+              ctx.menu(event, `${timeOf(time)}부터`, [
+                { label: '시간 계획', onSelect: () => ctx.open({ type: 'plan', startAt: time }) },
+                {
+                  label: '새 일정',
+                  onSelect: () => ctx.open({ type: 'event', start: time, end: time + 3600000 }),
+                },
+                {
+                  label: '집중 기록 추가',
+                  onSelect: () => ctx.open({ type: 'addSession' }),
+                },
+              ]);
+            }}
             onClick={(event) => {
               setGhost(null);
               ctx.open({ type: 'plan', startAt: spot(event).time });
@@ -780,14 +848,30 @@ export default function DayView({
               <ChevronRight size={22} aria-hidden="true" />
             </button>
           ) : (
-            <input
-              type="date"
-              aria-label="기록 날짜"
-              value={day}
-              onChange={(event) => {
-                if (event.target.value) setDay(event.target.value);
-              }}
+            <button
+              type="button"
+              className="day-jump"
+              aria-label="날짜 고르기"
+              aria-haspopup="dialog"
+              ref={jumpAt}
+              onClick={() => setJump(!jump)}
             />
+          )}
+          {!phone && jump && (
+            <Float
+              anchor={jumpAt}
+              className="date-float"
+              label="날짜 고르기"
+              onClose={() => setJump(false)}
+            >
+              <MonthGrid
+                value={day}
+                onPick={(next) => {
+                  setDay(next);
+                  setJump(false);
+                }}
+              />
+            </Float>
           )}
           {phone && jump && (
             <DaySheet
@@ -819,7 +903,7 @@ export default function DayView({
         <div className="day-meter">
           <p className="num">
             {/* On a phone the line stands under the date by itself: a zero there says too little. */}
-            {phone && !focus && !planned && !goal ? (
+            {phone && !focus && !planned && !goalMeter ? (
               isToday ? (
                 '아직 시작 전이에요'
               ) : day < today ? (
@@ -834,11 +918,11 @@ export default function DayView({
                   {span(focus)}
                 </strong>{' '}
                 집중
-                {beside
-                  ? ` · 계획 ${span(planned)} 중 ${span(kept)}`
-                  : !planned && goal
-                    ? ` · 목표 ${goal}`
-                    : ''}
+                {beside ? ` · 계획 ${span(planned)} 중 ${span(kept)}` : ''}
+                {/* On a wider window the goal has the column beside for itself. */}
+                {goalMeter &&
+                  (phone || !planned) &&
+                  ` · 목표 ${goal || `${goalMeter.value}/${goalMeter.target}${goalMeter.type === 'sessions' ? '세션' : '개'}`}`}
               </>
             )}
           </p>
@@ -871,6 +955,7 @@ export default function DayView({
             key={d.key}
             className={`${d.key === day ? 'on' : ''}${d.key === today ? ' today' : ''}${d.total ? '' : ' off'}`}
             aria-pressed={d.key === day}
+            data-day={d.key}
             aria-label={`${d.date.getMonth() + 1}월 ${d.date.getDate()}일 ${WEEKDAYS[d.date.getDay()]}요일, 집중 ${span(d.total)}`}
             data-card-at="under"
             // Another day of the week says what is on it before it is gone to.
@@ -906,6 +991,14 @@ export default function DayView({
             시간 계획
           </button>
         )}
+        <button
+          onClick={() => {
+            const start = freeAt();
+            ctx.open({ type: 'event', start, end: start + 3600000 });
+          }}
+        >
+          <CalendarPlus className="tool-icon" />새 일정
+        </button>
         <button onClick={() => ctx.open({ type: 'addSession' })}>
           <Clock className="tool-icon" />
           기록 추가
@@ -955,7 +1048,26 @@ export default function DayView({
           />
         ) : (
           <div
-            className="day-line"
+            className={`day-line${ctx.carried ? ' taking' : ''}`}
+            onDragOver={(event) => {
+              if (!ctx.carried || day < today) return;
+              event.preventDefault();
+              event.dataTransfer.dropEffect = 'move';
+              const y = event.clientY - event.currentTarget.getBoundingClientRect().top,
+                first = isToday ? Math.ceil(now / (15 * MINUTE)) * 15 * MINUTE : range.start,
+                time = Math.max(first, Math.round(line.time(y) / (15 * MINUTE)) * 15 * MINUTE);
+              if (ghost?.time !== time) setGhost({ time, y: Math.max(y, isToday ? nowY : 0) });
+            }}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setGhost(null);
+            }}
+            onDrop={(event) => {
+              if (!ctx.carried || !ghost) return;
+              event.preventDefault();
+              ctx.planTask(ctx.carried, ghost.time);
+              ctx.carry(null);
+              setGhost(null);
+            }}
             style={{ height: waiting ? Math.max(line.height, firstY + 80) : line.height }}
           >
             {line.marks.map(({ time, y, soft }, index) =>
@@ -982,7 +1094,12 @@ export default function DayView({
                 <time>{timeOf(aimed.from)}</time>
               </div>
             )}
-            {ghost && (
+            {ghost && ctx.carried && (
+              <div className="day-land num" style={{ top: ghost.y }}>
+                <time>{timeOf(ghost.time)}</time>
+              </div>
+            )}
+            {ghost && !ctx.carried && (
               <div className="day-ghost num" style={{ top: ghost.y }} aria-hidden="true">
                 <i>
                   <svg viewBox="0 0 12 12">
@@ -1054,12 +1171,12 @@ export default function DayView({
             ))}
           </section>
         )}
-        {sessions.length > 0 && (
+        {records.length > 0 && (
           <section className="day-records" aria-label="집중 기록">
             <h2>
-              집중 기록 <em className="num">{sessions.length}</em>
+              집중 기록 <em className="num">{records.length}</em>
             </h2>
-            {sessions.map((session) => {
+            {records.map((session) => {
               const task = taskOf(session.taskId),
                 title = task?.title || '보관한 업무',
                 step = stepLabel(task, session.stepId, session.stepTitle);
@@ -1104,7 +1221,7 @@ export default function DayView({
                   </button>
                   <button
                     aria-label={`${title} ${timeOf(session.startedAt)} 집중 기록 삭제`}
-                    onClick={() => ctx.open({ type: 'deleteSession', session })}
+                    onClick={() => void removeSession(session)}
                   >
                     삭제
                   </button>

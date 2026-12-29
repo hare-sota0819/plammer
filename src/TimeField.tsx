@@ -43,13 +43,19 @@ export default function TimeField({
   label,
   value,
   from,
+  to,
   disabled,
+  empty,
   onChange,
 }: {
   label: string;
   value: string;
   from?: string;
+  /** No time after this one is offered: a record cannot end later than now. */
+  to?: string;
   disabled?: boolean;
+  /** What stands in it with no time set, where it may be left without one. */
+  empty?: string;
   onChange: (time: string) => void;
 }) {
   const [text, setText] = useState<string | null>(null),
@@ -59,17 +65,19 @@ export default function TimeField({
   const open = text !== null;
   const start = from ? minutesOf(from) : 0;
   const times = from
-    ? [15, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360, 480].map((length) => ({
-        time: clockOf(start + length),
-        length,
-      }))
+    ? [15, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360, 480]
+        .map((length) => ({
+          time: clockOf(start + length),
+          length,
+        }))
+        .filter(({ length }, index) => !index || !to || start + length <= minutesOf(to))
     : Array.from({ length: 48 }, (_, index) => ({ time: clockOf(index * 30), length: 0 }));
   // Where the list stands before anything was chosen in it: at the time that is set, or after it.
   const near = Math.max(
     0,
     from
       ? times.findIndex(({ length }) => length >= (minutesOf(value) - start + 1440) % 1440)
-      : times.findIndex(({ time }) => time >= value),
+      : times.findIndex(({ time }) => time >= (value || '09:00')),
   );
   useLayoutEffect(() => {
     const box = list.current,
@@ -83,19 +91,24 @@ export default function TimeField({
       );
     box.style.left = `${spot.left}px`;
     box.style.top = `${spot.top}px`;
-    const row = box.children[near] as HTMLElement | undefined;
+    const row = box.children[near + (empty !== undefined && value ? 1 : 0)] as
+      HTMLElement | undefined;
     if (row) box.scrollTop = row.offsetTop - box.clientHeight / 2 + row.offsetHeight / 2;
   }, [open]);
   const settle = (time: string | null) => {
     setText(null);
     setAt(-1);
-    if (time && time !== value) onChange(time);
+    if ((time || (time === '' && empty !== undefined)) && time !== value) onChange(time);
   };
+  /** What was typed; cleared, it is no time at all. */
+  const typed = () => (text?.trim() ? readTime(text) : '');
   const step = (by: number) => {
     const next = Math.min(times.length - 1, Math.max(0, (at < 0 ? near : at) + (at < 0 ? 0 : by)));
     setAt(next);
     setText(times[next].time);
-    (list.current?.children[next] as HTMLElement | undefined)?.scrollIntoView({ block: 'nearest' });
+    list.current
+      ?.querySelectorAll('[role="option"]:not(.none)')
+      [next]?.scrollIntoView({ block: 'nearest' });
   };
   const keys = (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing) return;
@@ -103,7 +116,7 @@ export default function TimeField({
       step(event.key === 'ArrowDown' ? 1 : -1);
     else if (event.key === 'Enter') {
       if (!open) return;
-      settle(readTime(text));
+      settle(typed());
       field.current?.blur();
     } else if (event.key === 'Escape') {
       if (!open) return;
@@ -117,8 +130,9 @@ export default function TimeField({
     <>
       <input
         ref={field}
-        className="time-field num"
+        className={`time-field num${value ? '' : ' none'}`}
         aria-label={label}
+        placeholder={empty}
         value={text ?? value}
         disabled={disabled}
         inputMode="numeric"
@@ -135,7 +149,7 @@ export default function TimeField({
           setAt(-1);
         }}
         onKeyDown={keys}
-        onBlur={() => open && settle(readTime(text))}
+        onBlur={() => open && settle(typed())}
       />
       {open && (
         <ul
@@ -146,6 +160,20 @@ export default function TimeField({
           aria-label={`${label} 고르기`}
           {...{ [OVERLAY]: '' }}
         >
+          {empty !== undefined && value && (
+            <li
+              className="none"
+              role="option"
+              aria-selected={false}
+              onPointerDown={(event) => {
+                event.preventDefault();
+                settle('');
+                field.current?.blur();
+              }}
+            >
+              시각 없이
+            </li>
+          )}
           {times.map(({ time, length }, index) => (
             <li
               key={length || time}

@@ -25,6 +25,8 @@ import {
 import { usePhone } from './phone';
 import { HoursMinutes } from './LengthField';
 import { ChoiceRow, DateRow, DateTimeRow } from './PhoneField';
+import DateInput from './DateInput';
+import TimeField from './TimeField';
 
 /** A record as the form gives it: for a task there is, or for one to be made along with it. */
 export type SessionInput = {
@@ -47,6 +49,45 @@ const lastWay = (): Way => {
 };
 function localDateTime(date: Date) {
   return `${dayKey(date)}T${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+/** A moment as its day and its time, each typed or picked like everywhere else. */
+function DayAndTime({
+  name,
+  value,
+  from,
+  disabled,
+  onChange,
+}: {
+  name: string;
+  value: string;
+  from?: string;
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  const [day, time] = value.split('T');
+  return (
+    <div className="field">
+      <span>{name}</span>
+      <div className="day-and-time">
+        <DateInput
+          label={`${name} 날짜`}
+          required
+          max={dayKey(new Date())}
+          value={day}
+          disabled={disabled}
+          onChange={(next) => onChange(`${next}T${time}`)}
+        />
+        <TimeField
+          label={`${name} 시각`}
+          value={time}
+          from={from}
+          to={day === dayKey(new Date()) ? timeOf(Date.now()) : undefined}
+          disabled={disabled}
+          onChange={(next) => onChange(`${day}T${next}`)}
+        />
+      </div>
+    </div>
+  );
 }
 
 // With `session`, the form corrects that record's task, start and end instead of adding a new one.
@@ -156,9 +197,9 @@ export default function SessionForm({
     way === 'length'
       ? lengthProblem()
       : !validDates
-        ? '시작과 종료 일시를 입력해 주세요.'
+        ? '시작과 끝을 정해 주세요.'
         : endedAt <= startedAt
-          ? '종료 일시는 시작보다 뒤여야 해요.'
+          ? '끝은 시작보다 뒤여야 해요.'
           : endedAt > Date.now()
             ? '아직 지나지 않은 시간은 기록할 수 없어요.'
             : '';
@@ -205,7 +246,8 @@ export default function SessionForm({
       setBusy(false);
     }
   }
-  const phone = usePhone();
+  const phone = usePhone(),
+    sameDay = start.slice(0, 10) === end.slice(0, 10);
   // With nothing made yet there is nothing to choose between: only the name is asked for.
   const bare = !data.projects.length;
   const taskOptions = [
@@ -335,7 +377,7 @@ export default function SessionForm({
           <>
             <DateTimeRow
               label="시작"
-              title="시작 일시"
+              title="시작한 때"
               icon={<Clock size={20} />}
               required
               disabled={busy}
@@ -347,8 +389,8 @@ export default function SessionForm({
               }}
             />
             <DateTimeRow
-              label="종료"
-              title="종료 일시"
+              label="끝"
+              title="끝난 때"
               icon={<Flag size={20} />}
               required
               disabled={busy}
@@ -428,21 +470,20 @@ export default function SessionForm({
           {way === 'length' ? (
             <>
               <div className="form-grid">
-                <label className="field">
+                <div className="field">
                   <span>날짜</span>
-                  <input
-                    type="date"
-                    aria-label="기록할 날"
+                  <DateInput
+                    label="기록할 날"
                     required
                     max={today}
                     value={date}
                     disabled={busy}
-                    onChange={(event) => {
-                      setDate(event.target.value);
+                    onChange={(value) => {
+                      setDate(value);
                       setError('');
                     }}
                   />
-                </label>
+                </div>
                 <div className="field">
                   <span>길이</span>
                   {lengthInput}
@@ -453,36 +494,28 @@ export default function SessionForm({
           ) : (
             <>
               <div className="form-grid">
-                <label className="field">
-                  <span>시작 일시</span>
-                  <input
-                    type="datetime-local"
-                    required
-                    min="1970-01-01T00:00"
-                    max={localDateTime(new Date())}
-                    value={start}
-                    disabled={busy}
-                    onChange={(event) => {
-                      setStart(event.target.value);
-                      setError('');
-                    }}
-                  />
-                </label>
-                <label className="field">
-                  <span>종료 일시</span>
-                  <input
-                    type="datetime-local"
-                    required
-                    min="1970-01-01T00:00"
-                    max={localDateTime(new Date())}
-                    value={end}
-                    disabled={busy}
-                    onChange={(event) => {
-                      setEnd(event.target.value);
-                      setError('');
-                    }}
-                  />
-                </label>
+                <DayAndTime
+                  name="시작"
+                  value={start}
+                  disabled={busy}
+                  onChange={(value) => {
+                    setStart(value);
+                    // A record of another day ends on that day as well, unless it was over midnight.
+                    if (value.slice(0, 10) !== start.slice(0, 10) && sameDay)
+                      setEnd(value.slice(0, 11) + end.slice(11));
+                    setError('');
+                  }}
+                />
+                <DayAndTime
+                  name="끝"
+                  value={end}
+                  from={sameDay ? start.slice(11) : undefined}
+                  disabled={busy}
+                  onChange={(value) => {
+                    setEnd(value);
+                    setError('');
+                  }}
+                />
               </div>
               <div className="field manual-session-duration" aria-live="polite">
                 <span>집중 시간</span>

@@ -7,8 +7,10 @@ import Capsule, { Appointment, turnOf } from './Capsule';
 import { extra, overlap, overOf, tall } from './day-layout';
 import Empty from './Empty';
 import { Picture, projectPicture } from './pictures';
-import type { Task } from './types';
-import { dayRange, duration, firstStart, span, timeOf } from './utils';
+import type { Plan, Task } from './types';
+import { dayName, planDone } from './day-items';
+import { movePlan } from './item-menu';
+import { after, dayRange, daysBetween, duration, firstStart, span, timeOf } from './utils';
 
 const NEUTRAL = 'var(--text-3)',
   MINUTE = 60000,
@@ -26,7 +28,16 @@ const until = (ms: number) =>
   ms < MINUTE ? '곧' : `${span(Math.ceil(ms / MINUTE) * 60)} 뒤에`;
 // A plan carried by a finger moves five minutes for every few pixels: about a row for an hour.
 const STEP = 5 * MINUTE,
-  PX_PER_STEP = 7;
+  PX_PER_STEP = 7,
+  /** How much of a capsule's end is its foot, by which it is made longer. */
+  FOOT = 20;
+/** Marks the day of the week above that a carried plan would go to. */
+function aim(day?: string) {
+  for (const one of document.querySelectorAll('.day-week [data-day]'))
+    one.toggleAttribute('data-aim', one.getAttribute('data-day') === day);
+}
+/** How far its beginning has gone: not at all when only its end is moved. */
+const begins = (drag: { shift: number; length?: boolean }) => (drag.length ? 0 : drag.shift);
 
 /**
  * The day on a phone: its plans, records and events one under another in the order of their
@@ -49,20 +60,32 @@ export default function PhoneLine({
   past: boolean;
   search: string;
   onMenu: (item: Item) => (event: MouseEvent) => void;
-  onCheck: (task: Task) => void;
+  onCheck: (task: Task, plan?: Plan) => void;
 }) {
   const { now, current, day } = ctx;
+  /** Finished: of a plan that repeats, only that time of it. */
+  const doneOf = ({ plan, task }: Item) =>
+    !!task && (plan ? planDone(ctx.data, plan, task) : task.completed);
   // A plan being carried to another time: the day is drawn as it would be with the plan there.
-  const [drag, setDrag] = useState<{ key: string; shift: number; dropped?: boolean } | null>(null);
+  // Taken by its foot it is made longer or shorter instead, and on a day of the week above it goes
+  // to that day.
+  const [drag, setDrag] = useState<{
+    key: string;
+    shift: number;
+    length?: boolean;
+    day?: string;
+    dropped?: boolean;
+  } | null>(null);
+  const byFoot = useRef(false);
   const carried = drag && items.find((item) => item.key === drag.key && item.kind === 'plan');
   const list = items
     .map((item) =>
       item === carried
         ? {
             ...item,
-            start: item.start + drag!.shift,
+            start: item.start + begins(drag!),
             end: item.end + drag!.shift,
-            from: item.start + drag!.shift,
+            from: item.start + begins(drag!),
             to: item.end + drag!.shift,
             parts: drag!.dropped ? item.parts : [],
           }
@@ -72,14 +95,21 @@ export default function PhoneLine({
   const here = useRef<HTMLElement | null>(null),
     top = useRef<HTMLDivElement>(null);
   const pill = useRef<HTMLDivElement | null>(null),
+    overDay = useRef<string | undefined>(undefined),
     fingerY = useRef(0);
   const placePill = () => {
-    if (pill.current) pill.current.style.transform = `translate3d(0, ${fingerY.current}px, 0)`;
+    // Over the week it hangs under the finger, or the day it is for could not be seen.
+    const y = fingerY.current + (overDay.current ? 76 : 0);
+    if (pill.current) pill.current.style.transform = `translate3d(0, ${y}px, 0)`;
   };
   /** How far a carried plan has gone, in whole steps and never out of its day. */
   const shiftOf = (item: Item, dy: number) => {
-    const range = dayRange(day),
-      start = Math.round((item.start + (dy / PX_PER_STEP) * STEP) / STEP) * STEP;
+    const range = dayRange(day);
+    if (byFoot.current) {
+      const end = Math.round((item.end + (dy / PX_PER_STEP) * STEP) / STEP) * STEP;
+      return Math.min(range.end, Math.max(item.start + STEP, end)) - item.end;
+    }
+    const start = Math.round((item.start + (dy / PX_PER_STEP) * STEP) / STEP) * STEP;
     return Math.min(range.end - (item.end - item.start), Math.max(range.start, start)) - item.start;
   };
   const planOf = (row: HTMLElement) =>
@@ -88,32 +118,71 @@ export default function PhoneLine({
     top,
     '.pd-row.plan[data-key]',
     {
-      lift: (row) => !!planOf(row) && !drag,
-      move: (row, dy, y) => {
+      lift: (row, at) => {
+        const cap = row.querySelector('.pd-cap')?.getBoundingClientRect();
+        byFoot.current = !!cap && at.x < cap.right + 10 && at.y > cap.bottom - FOOT;
+        return !!planOf(row) && !drag;
+      },
+      move: (row, dy, { x, y }) => {
         const item = planOf(row);
         if (!item) return;
         fingerY.current = y;
+        const over = byFoot.current
+            ? undefined
+            : document.elementFromPoint(x, y)?.closest<HTMLElement>('.day-week [data-day]')?.dataset
+                .day,
+          to = over && over !== day ? over : undefined;
+        if (to !== overDay.current) navigator.vibrate?.(4);
+        if (to !== overDay.current) aim(to);
+        overDay.current = to;
         placePill();
-        const shift = shiftOf(item, dy);
+        const shift = to ? 0 : shiftOf(item, dy);
         setDrag((old) =>
-          old?.key === item.key && old.shift === shift ? old : { key: item.key, shift },
+          old?.key === item.key && old.shift === shift && old.day === to
+            ? old
+            : { key: item.key, shift, length: byFoot.current, day: to },
         );
       },
       drop: (row, dy) => {
         const item = planOf(row),
-          shift = item ? shiftOf(item, dy) : 0;
-        if (!item?.plan || !shift) return setDrag(null);
+          to = overDay.current,
+          { plan } = item ?? {};
+        overDay.current = undefined;
+        aim();
+        if (!item || !plan) return setDrag(null);
+        if (to) {
+          // The same hour of that day.
+          const by = daysBetween(day, to),
+            on = (time: number) => new Date(time).setDate(new Date(time).getDate() + by);
+          setDrag(null);
+          return void movePlan(
+            ctx,
+            plan,
+            { startAt: on(plan.startAt), endAt: on(plan.endAt) },
+            `계획을 ${dayName(to)}로 옮겼어요.`,
+          );
+        }
+        const shift = shiftOf(item, dy),
+          length = byFoot.current;
+        if (!shift) return setDrag(null);
         // It stays where it was put until the store says so too.
-        setDrag({ key: item.key, shift, dropped: true });
-        void ctx
-          .run('plan:move', {
-            id: item.plan.id,
-            startAt: item.plan.startAt + shift,
-            endAt: item.plan.endAt + shift,
-          })
-          .then(() => setDrag(null));
+        setDrag({ key: item.key, shift, length, dropped: true });
+        const startAt = plan.startAt + (length ? 0 : shift),
+          endAt = plan.endAt + shift;
+        void movePlan(
+          ctx,
+          plan,
+          { startAt, endAt },
+          length
+            ? `계획을 ${after(span((endAt - startAt) / 1000), '으로', '로')} 바꿨어요.`
+            : `계획을 ${after(timeOf(startAt), '으로', '로')} 옮겼어요.`,
+        ).then(() => setDrag(null));
       },
-      rest: () => setDrag(null),
+      rest: () => {
+        overDay.current = undefined;
+        aim();
+        setDrag(null);
+      },
     },
     true,
     `${day} ${list.length > 0}`,
@@ -282,7 +351,8 @@ export default function PhoneLine({
           other = list.find((thing) => thing.key === shared?.with);
         const nowY = inside ? Math.min(1, (now - item.from) / (item.to - item.from)) * height : -1;
         // Its hour has begun, or gone by, and nothing was done in it.
-        const untouched = item.kind === 'plan' && !item.parts.length && !task?.completed,
+        const done = doneOf(item),
+          untouched = item.kind === 'plan' && !item.parts.length && !done,
           waits =
             untouched && behind
               ? '기록 없음'
@@ -317,7 +387,7 @@ export default function PhoneLine({
         return (
           <Fragment key={item.key}>
             <div
-              className={`pd-row ${item.kind} pc${task?.completed ? ' done' : ''}${live ? ' live' : ''}${behind ? ' behind' : ''}${behind && waits ? ' passed' : ''}${inside ? ' inside' : ''}${height > 110 ? ' high' : ''}${slot ? ' slot' : ''}`}
+              className={`pd-row ${item.kind} pc${done ? ' done' : ''}${live ? ' live' : ''}${behind ? ' behind' : ''}${behind && waits ? ' passed' : ''}${inside ? ' inside' : ''}${height > 110 ? ' high' : ''}${slot ? ' slot' : ''}`}
               style={{ ...pc(project?.color), '--h': `${height}px` } as React.CSSProperties}
               data-key={item.kind === 'plan' && item.plan ? item.key : undefined}
               data-hold={item.kind === 'plan' && item.plan ? '' : undefined}
@@ -338,10 +408,14 @@ export default function PhoneLine({
               )}
               <div className="pd-hold">
                 <button
-                  className={`pd-cap cap${item.kind === 'event' ? ' event' : ''}${item.kind === 'plan' && !item.parts.length && behind && !task?.completed ? ' passed' : ''}`}
+                  className={`pd-cap cap${item.kind === 'event' ? ' event' : ''}${item.kind === 'plan' && !item.parts.length && behind && !done ? ' passed' : ''}`}
                   tabIndex={-1}
                   aria-hidden="true"
-                  onClick={() => task && ctx.selectTask(task)}
+                  onClick={(press) =>
+                    task
+                      ? ctx.selectTask(task)
+                      : item.event && ctx.cards.hold(press.currentTarget, day, item.event.id)
+                  }
                   onContextMenu={onMenu(item)}
                 >
                   <Capsule
@@ -351,7 +425,7 @@ export default function PhoneLine({
                     running={live && current?.status === 'running'}
                     turn={turnOf(item.key)}
                     end={over && !slot ? tall(item.length, CAP) : undefined}
-                    knock={task?.completed}
+                    knock={done}
                     picture={
                       item.kind === 'event' ? (
                         <Appointment />
@@ -370,6 +444,14 @@ export default function PhoneLine({
                 >
                   {words}
                 </button>
+              ) : item.event ? (
+                <button
+                  className="pd-text num"
+                  onClick={(press) => ctx.cards.hold(press.currentTarget, day, item.event!.id)}
+                  onContextMenu={onMenu(item)}
+                >
+                  {words}
+                </button>
               ) : (
                 <div className="pd-text num">{words}</div>
               )}
@@ -377,9 +459,9 @@ export default function PhoneLine({
                 <button
                   className="pd-check"
                   role="checkbox"
-                  aria-checked={task.completed}
+                  aria-checked={done}
                   aria-label={`${task.title} 완료`}
-                  onClick={() => onCheck(task)}
+                  onClick={() => onCheck(task, item.plan)}
                 >
                   <i className="check-ring">
                     <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -443,7 +525,9 @@ export default function PhoneLine({
                   <span>
                     {stop
                       ? `오늘은 ${span((stop - now) / 1000)} 남았어요`
-                      : '오늘 계획은 여기까지예요'}
+                      : list.some(({ kind }) => kind === 'plan')
+                        ? '오늘 계획은 여기까지예요'
+                        : '오늘은 여기까지예요'}
                   </span>
                 ) : (
                   stop > 0 && <span>빈 시간 {span((stop - end) / 1000)}</span>
@@ -474,8 +558,10 @@ export default function PhoneLine({
             </i>
             <span className="num">
               <small>
-                {timeOf(carried.start + drag!.shift)} – {timeOf(carried.end + drag!.shift)} ·{' '}
-                {span((carried.end - carried.start) / 1000)}
+                {drag!.day && `${dayName(drag!.day)} `}
+                {timeOf(carried.start + begins(drag!))} – {timeOf(carried.end + drag!.shift)}
+                {!drag!.day &&
+                  ` · ${span((carried.end + drag!.shift - carried.start - begins(drag!)) / 1000)}`}
               </small>
               <b>{carried.task?.title}</b>
             </span>

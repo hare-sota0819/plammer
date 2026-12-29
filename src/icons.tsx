@@ -48,6 +48,11 @@ const drawings = {
     box(1, 4, 7, 2, 1) + disc(12, 5, 3.5) + box(10, 12, 7, 2, 1) + disc(6, 13, 3.5),
     disc(12, 5, 1.5) + disc(6, 13, 1.5),
   ],
+  // The tasks beside a screen: lines of a list, the first of them the one at hand.
+  side: [
+    `${box(1, 1, 16, 16, 3)}${box(4, 4, 10, 3, 1)}${box(4, 9, 7, 2, 1)}${box(4, 12, 5, 2, 1)}`,
+    box(4, 4, 10, 3, 1),
+  ],
   // Everything there is no tab for.
   more: [disc(9, 9, 8), disc(5, 9, 1.5) + disc(9, 9, 1.5) + disc(13, 9, 1.5)],
 } satisfies Record<string, [body: string, spot: string]>;

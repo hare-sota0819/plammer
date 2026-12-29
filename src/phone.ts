@@ -1,8 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { platform } from './platform';
+import { isWeb } from './platform';
 
-/** The app opened in a browser instead of in the desktop window. */
-export const isWeb = platform === 'web';
+export { isWeb };
 // One column; it must match the stylesheet and App's SINGLE.
 const PHONE = '(max-width: 719px)';
 

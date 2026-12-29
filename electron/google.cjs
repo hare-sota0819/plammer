@@ -3,6 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash, randomBytes } = require('node:crypto');
 const brand = require('./brand.cjs');
+const { calendarOf, eventOf } = require('./google-read.cjs');
+const { googleEvents, GRACE } = require('./google-events.cjs');
 
 // Google Calendar for any desktop: the events are shown beside the day's focus records, and a time
 // plan can be copied into a calendar. Sign-in is OAuth for installed apps: the system browser,
@@ -20,8 +22,6 @@ const PAST_DAYS = 30,
 // A month turned to in the calendar is read too, this far from today.
 const REACH_DAYS = 400;
 const DAY = 86400000;
-// What is written about an event is shown beside it, not kept: a long one is cut.
-const NOTES = 800;
 const base64url = (buffer) => buffer.toString('base64url');
 
 /** Where to reach Google. Tests point the app at a local fake instead. */
@@ -42,107 +42,6 @@ function endpoints(testing) {
       };
 }
 
-/** A calendar entry as the renderer shows it. */
-function calendarOf(item) {
-  return {
-    id: item.id,
-    title: item.summaryOverride || item.summary || item.id,
-    writable: item.accessRole === 'owner' || item.accessRole === 'writer',
-    primary: !!item.primary,
-    // Ticked in Google Calendar's own list: what "all calendars" means here too.
-    selected: !!item.selected || !!item.primary,
-  };
-}
-
-/** Google keeps what is written about an event as HTML; here only its words are shown. */
-function plain(html) {
-  const names = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-  return String(html || '')
-    .replace(/<br\s*\/?>|<\/(p|div|li|h\d)>/gi, '\n')
-    .replace(/<li[^>]*>/gi, '· ')
-    .replace(/<[^>]*>/g, '')
-    .replace(/&(?:#(\d+)|(\w+));/g, (all, code, name) =>
-      code ? String.fromCodePoint(Math.min(Number(code), 0x10ffff)) : (names[name] ?? all),
-    )
-    .replace(/\n{3,}/g, '\n\n')
-    .trim()
-    .slice(0, NOTES);
-}
-const nameOf = (person) => person?.displayName || person?.email || '';
-/** Who else comes: neither the user's own copy nor a room is a guest. */
-const guestsOf = (item) => (item.attendees || []).filter((one) => !one.self && !one.resource);
-/**
- * Why an event can only be looked at here, '' when it can be changed: its calendar is only read
- * ('calendar'), it is somebody else's and the user was invited ('invited'), or it is of a kind
- * Google makes itself, a birthday say ('kind').
- */
-function heldBy(item, calendar) {
-  if (!calendar.writable) return 'calendar';
-  if (item.locked || (item.organizer ? !item.organizer.self : item.attendees?.length))
-    return 'invited';
-  return item.eventType && item.eventType !== 'default' ? 'kind' : '';
-}
-
-/**
- * One Google event as the timeline draws it, or null for events not to show: cancelled ones and
- * invitations the user declined. All-day events run from local midnight, as Google means them.
- */
-function eventOf(item, calendar) {
-  if (!item || item.status === 'cancelled') return null;
-  if (item.attendees?.some((person) => person.self && person.responseStatus === 'declined'))
-    return null;
-  const allDay = !!item.start?.date;
-  const at = (point) =>
-    point?.dateTime
-      ? Date.parse(point.dateTime)
-      : point?.date
-        ? new Date(`${point.date}T00:00:00`).getTime()
-        : NaN;
-  const start = at(item.start),
-    end = at(item.end);
-  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
-  return {
-    id: `google:${calendar.id}:${item.id}`,
-    title: item.summary || '(제목 없음)',
-    start,
-    end: Math.max(end, start),
-    allDay,
-    // The account's own calendar is called by its address unless it was given a name.
-    calendar: calendar.primary && calendar.title === calendar.id ? 'Google 캘린더' : calendar.title,
-    calendarId: calendar.id,
-    // Set on events this app made for a time plan, so the plan is not drawn twice.
-    planId: item.extendedProperties?.private?.archivePlanId || '',
-    place: item.location || '',
-    notes: plain(item.description),
-    guests: guestsOf(item)
-      .slice(0, 30)
-      .map((one) => ({ name: nameOf(one), answer: one.responseStatus || 'needsAction' })),
-    // One day of an event that repeats.
-    repeats: !!item.recurringEventId,
-    // Whose it is, where it is not the user's own.
-    by:
-      item.organizer && !item.organizer.self
-        ? nameOf(item.organizer)
-        : nameOf(!item.creator?.self && item.creator),
-    held: heldBy(item, calendar),
-    // Which version of it this is: a change is only written over the one that was seen.
-    tag: item.etag || '',
-  };
-}
-/** The same thing at the same time, whatever else about it has changed. */
-const alike = (a, b) =>
-  !!a &&
-  !!b &&
-  a.title === b.title &&
-  a.allDay === b.allDay &&
-  a.start === b.start &&
-  a.end === b.end;
-const localDay = (time) => {
-  const date = new Date(time),
-    pad = (value) => String(value).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-};
-
 /** Nobody answered: what was to be done can be done later, unlike a refusal. */
 function outOfReach() {
   const error = new Error('Google에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.');
@@ -156,13 +55,26 @@ class GoogleCalendar {
    * @param {object} options userData: the data folder; appPath: where a bundled client sits;
    *   safeStorage: Electron's, to keep the sign-in encrypted; open: opens the system browser;
    *   onChange: called when the state shown to the user changes; movePlan: puts a plan at the
-   *   times its event was moved to; testing: test mode.
+   *   times its event was moved to; slot: which of several accounts this is, from 1; holds:
+   *   whether a calendar is this account's to answer for; testing: test mode.
    */
   constructor(
     store,
-    { userData, appPath, safeStorage, open, onChange, movePlan, testing = false },
+    {
+      userData,
+      appPath,
+      safeStorage,
+      open,
+      onChange,
+      movePlan,
+      slot = 1,
+      holds = () => true,
+      testing = false,
+    },
   ) {
     this.store = store;
+    this.slot = slot;
+    this.holds = holds;
     this.userData = userData;
     this.appPath = appPath;
     this.safeStorage = safeStorage;
@@ -179,6 +91,8 @@ class GoogleCalendar {
     this.raw = new Map();
     // Changed here while a sync was under way: what that sync read of them is already old.
     this.touched = new Map();
+    // How each series that was opened repeats, by its name in Google.
+    this.rules = new Map();
     // When Google says the copy of a plan was last written from here.
     this.pushed = new Map();
     this.again = false;
@@ -257,7 +171,10 @@ class GoogleCalendar {
 
   // The sign-in stays on this computer, encrypted by the system where it can be.
   tokenFile() {
-    return path.join(this.userData, 'google-token.bin');
+    return path.join(
+      this.userData,
+      this.slot === 1 ? 'google-token.bin' : `google-token-${this.slot}.bin`,
+    );
   }
   readToken() {
     try {
@@ -283,6 +200,7 @@ class GoogleCalendar {
     fs.rmSync(this.tokenFile(), { force: true });
     this.access = null;
     this.raw.clear();
+    this.rules.clear();
     this.state = {
       ...this.state,
       connected: false,
@@ -294,7 +212,24 @@ class GoogleCalendar {
   }
 
   publicState() {
-    return { ...this.state, busy: this.busy };
+    const { events } = this.state,
+      going = this.orders().length > 0;
+    return {
+      ...this.state,
+      // One that is being deleted is not shown while it can still be taken back.
+      events: going ? events.filter((event) => !this.going(event)) : events,
+      busy: this.busy,
+    };
+  }
+  /** The calendars whose events are shown: the ones ticked in Google, but for what was chosen here. */
+  shown(calendars = this.state.calendars) {
+    const prefs = this.store.getSetting('preferences', {}),
+      chosen = prefs.googleCalendars || {};
+    return calendars.filter(
+      (calendar) =>
+        chosen[calendar.id] ??
+        (prefs.googleCalendarId ? calendar.id === prefs.googleCalendarId : calendar.selected),
+    );
   }
   enabled() {
     return !!this.store.getSetting('preferences', {}).googleEnabled && this.state.connected;
@@ -544,11 +479,7 @@ class GoogleCalendar {
     this.onChange();
     try {
       await this.catchUp();
-      const prefs = this.store.getSetting('preferences', {});
-      const calendars = await this.loadCalendars();
-      const chosen = prefs.googleCalendarId
-        ? calendars.filter((calendar) => calendar.id === prefs.googleCalendarId)
-        : calendars.filter((calendar) => calendar.selected);
+      const chosen = this.shown(await this.loadCalendars());
       const { start, end } = this.range();
       const events = [],
         raw = new Map(),
@@ -627,112 +558,6 @@ class GoogleCalendar {
     return this.sync({ force: true });
   }
 
-  /**
-   * Changes an event in Google Calendar: its name, and when it is. Resolves to what became of it:
-   *   { event, before }  written; `before` is how it was, to go back to
-   *   { ask }            'repeat' or 'guests': something only the user can say was left out
-   *   { changed }        it was changed in Google meanwhile, and is now this
-   *   { gone }           it is no longer there
-   * Nothing is ever written that was not answered for: which days of a repeating event, and
-   * whether the guests are told.
-   * @param {object} change id; title; allDay; start and end (milliseconds, or YYYY-MM-DD with the
-   *   last day named, for whole days); was: the event as it was shown; scope: 'one' or 'all';
-   *   notify: whether Google mails the guests; over: write over a newer version
-   */
-  async editEvent({ id, title, allDay, start, end, was, scope, notify, over = false }) {
-    const known = this.raw.get(String(id || ''));
-    if (!known) throw new Error('일정을 찾을 수 없어요. 캘린더를 다시 동기화해 주세요.');
-    const { calendar } = known,
-      now = eventOf(known.item, calendar);
-    if (heldBy(known.item, calendar)) throw new Error('여기서는 보기만 할 수 있는 일정이에요.');
-    const wanted = this.wanted(now, { title, allDay, start, end });
-    if (now.repeats && !['one', 'all'].includes(scope)) return { ask: 'repeat' };
-    if (now.guests.length && typeof notify !== 'boolean') return { ask: 'guests' };
-    const seen = was && typeof was === 'object' ? was : now;
-    const every = now.repeats && scope === 'all';
-    if (every && !alike({ ...wanted, title: '' }, { ...now, title: '' }))
-      throw new Error('반복되는 모든 날의 시각은 Google 캘린더에서 바꿀 수 있어요.');
-    // A name for every day is written on the event they all come from.
-    const name = every ? known.item.recurringEventId : known.item.id,
-      where = `/calendars/${encodeURIComponent(calendar.id)}/events/${encodeURIComponent(name)}`;
-    let tag = seen.tag || now.tag;
-    try {
-      if (over || every) tag = (await this.api(where)).etag;
-      for (let round = 0; ; round++) {
-        try {
-          const item = await this.api(where, {
-            method: 'PATCH',
-            // Said outright: left out, Google mails the guests who are not on Google Calendar.
-            query: { sendUpdates: notify ? 'all' : 'none' },
-            tag,
-            body: this.patchOf(known.item, now, wanted),
-          });
-          if (every) return { event: { ...now, title: wanted.title }, before: now };
-          return { event: this.put(item, calendar), before: now };
-        } catch (error) {
-          if (error.status !== 412) throw error;
-          if (every && round > 1)
-            throw new Error(
-              'Google에서 이 일정이 계속 바뀌고 있어요. 잠시 뒤에 다시 저장해 주세요.',
-            );
-          const fresh = await this.api(where),
-            event = every ? null : this.put(fresh, calendar);
-          if (!every && !event) return { gone: true };
-          // An answer that never arrived: it had been written after all.
-          if (alike(event, wanted)) return { event, before: now };
-          // Something else about it changed, a guest's answer say: the user saw what matters.
-          if (round > 1 || !(every || over || alike(event, seen))) return { changed: event };
-          tag = fresh.etag;
-        }
-      }
-    } catch (error) {
-      if (error.status === 404 || error.status === 410) {
-        this.drop(id);
-        return { gone: true };
-      }
-      if (error.status === 403)
-        throw new Error('Google 캘린더가 이 일정은 고치지 못하게 막아 두었어요.');
-      if (error.offline)
-        error.message =
-          'Google에 연결하지 못해서 바꾸지 않았어요. 인터넷을 확인하고 다시 해 주세요.';
-      throw error;
-    }
-  }
-  /** The change that is asked for, checked, over the event as it is. */
-  wanted(now, { title, allDay = now.allDay, start, end }) {
-    const name = title === undefined ? now.title : String(title).trim();
-    if (!name || name.length > 500) throw new Error('일정 이름을 적어 주세요.');
-    if (start === undefined && end === undefined) return { ...now, title: name };
-    const whole = (day) => /^\d{4}-\d{2}-\d{2}$/.test(day) && Date.parse(`${day}T00:00:00`);
-    if (allDay) {
-      const last = new Date(whole(end) || NaN);
-      last.setDate(last.getDate() + 1);
-      [start, end] = [whole(start) || NaN, last.getTime()];
-    }
-    if (![start, end].every(Number.isFinite)) throw new Error('일정 시각을 확인해 주세요.');
-    if (end <= start) throw new Error('끝나는 때가 시작보다 늦어야 해요.');
-    if (end - start > REACH_DAYS * DAY) throw new Error('일정이 너무 길어요.');
-    return { ...now, title: name, allDay: !!allDay, start, end };
-  }
-  /** Only what is different, so that everything else about the event stays as Google has it. */
-  patchOf(item, now, wanted) {
-    const body = {};
-    if (wanted.title !== now.title) body.summary = wanted.title;
-    if (!alike({ ...wanted, title: '' }, { ...now, title: '' })) {
-      const point = (time, old) =>
-        wanted.allDay
-          ? { date: localDay(time), ...(now.allDay ? {} : { dateTime: null, timeZone: null }) }
-          : {
-              dateTime: new Date(time).toISOString(),
-              // Google asks for it on a day of a repeating event.
-              ...(old?.timeZone ? { timeZone: old.timeZone } : {}),
-              ...(now.allDay ? { date: null } : {}),
-            };
-      body.start = point(wanted.start, item.start);
-      body.end = point(wanted.end, item.end);
-    }
-    return body;
-  }
   /** Takes in one event as Google answered with it, without reading everything again. */
   put(item, calendar) {
     const event = eventOf(item, calendar),
@@ -938,7 +763,12 @@ class GoogleCalendar {
   async renamePlans(taskId) {
     const since = Date.now() - PAST_DAYS * DAY;
     for (const plan of this.store.plans())
-      if (plan.taskId === taskId && plan.googleEventId && plan.endAt > since) {
+      if (
+        plan.taskId === taskId &&
+        plan.googleEventId &&
+        plan.endAt > since &&
+        this.holds(plan.googleCalendarId)
+      ) {
         const { googleError } = await this.carryPlan(plan.id, { title: true });
         if (googleError) return { googleError };
       }
@@ -963,13 +793,20 @@ class GoogleCalendar {
   /** Tells Google what it missed. A plan that was also moved there, later, is left to follow it. */
   async catchUp() {
     const { plans, gone } = this.owed();
+    for (const { held, at, calendarId } of this.orders())
+      if (this.holds(calendarId) && Date.now() - at > GRACE) await this.carryOut(held);
     for (const one of gone) {
+      if (!this.holds(one.googleCalendarId)) continue;
       await this.deletePlan(one);
       const owed = this.owed();
-      this.store.setSetting('googleOwed', { ...owed, gone: owed.gone.slice(1) });
+      this.store.setSetting('googleOwed', {
+        ...owed,
+        gone: owed.gone.filter((other) => other.googleEventId !== one.googleEventId),
+      });
     }
     for (const [id, { at, title }] of Object.entries(plans)) {
       const plan = this.store.plan(id);
+      if (!this.holds(plan?.googleCalendarId || this.planCalendar())) continue;
       let mine = !!plan;
       if (plan?.googleEventId) {
         const event = await this.api(this.eventPath(plan)).catch((error) => {
@@ -991,4 +828,5 @@ class GoogleCalendar {
   }
 }
 
+Object.assign(GoogleCalendar.prototype, googleEvents);
 module.exports = { GoogleCalendar, eventOf, calendarOf, SCOPES };

@@ -148,6 +148,68 @@ export function secondsBetween(sessions: Session[], start: number, end: number) 
   return sum;
 }
 
+export type Kept = {
+  /** Seconds set aside, seconds worked on what they were for, and seconds on anything else. */
+  planned: number;
+  done: number;
+  other: number;
+  byProject: { id: string; planned: number; done: number }[];
+};
+/**
+ * The time set aside in the study days `from`..`to` against the time spent. A task's plans of a
+ * day are held against all it got that day, whatever the hour: a plan kept an hour late is kept.
+ * A plan that is still ahead is not held against anyone.
+ */
+export function keptPlans(
+  source: { tasks: Task[]; sessions: Session[]; plans: Plan[] },
+  from: string,
+  to: string,
+  now: number,
+  startHour = 0,
+): Kept {
+  const home = new Map(source.tasks.map((task) => [task.id, task.projectId])),
+    days = new Map<string, Map<string, number>>();
+  for (const plan of source.plans) {
+    const day = studyDay(plan.startAt, startHour);
+    if (day < from || day > to || plan.startAt >= now || !home.has(plan.taskId)) continue;
+    const tasks = days.get(day) ?? new Map<string, number>();
+    tasks.set(
+      plan.taskId,
+      (tasks.get(plan.taskId) || 0) + (Math.min(plan.endAt, now) - plan.startAt) / 1000,
+    );
+    days.set(day, tasks);
+  }
+  const sums = new Map<string, { planned: number; done: number }>();
+  let planned = 0,
+    done = 0;
+  for (const [day, tasks] of days) {
+    const start = studyDayStart(day, startHour),
+      end = studyDayStart(shiftDay(day, 1), startHour);
+    for (const [task, seconds] of tasks) {
+      const spent = secondsBetween(
+          source.sessions.filter((session) => session.taskId === task),
+          start,
+          end,
+        ),
+        sum = sums.get(home.get(task)!) ?? { planned: 0, done: 0 };
+      sums.set(home.get(task)!, { planned: sum.planned + seconds, done: sum.done + spent });
+      planned += seconds;
+      done += spent;
+    }
+  }
+  const all = secondsBetween(
+    source.sessions,
+    studyDayStart(from, startHour),
+    studyDayStart(shiftDay(to, 1), startHour),
+  );
+  return {
+    planned,
+    done,
+    other: Math.max(0, all - done),
+    byProject: [...sums].map(([id, sum]) => ({ id, ...sum })).sort((a, b) => b.planned - a.planned),
+  };
+}
+
 /** Every study day that has at least one recorded second. */
 export function activeDays(sessions: Session[], startHour = 0) {
   const days = new Set<string>();
@@ -184,6 +246,27 @@ export function goalAmount(type: GoalProgress['type'], amount: number) {
   return type === 'time'
     ? formatDuration(amount * 60).replace(/ 0분$/, '')
     : `${amount}${type === 'sessions' ? '세션' : '개'}`;
+}
+/** A session this short is a slip of the finger: its time counts, but not as a session. */
+export const countsAsSession = (session: Pick<Session, 'seconds'>) => session.seconds >= 60;
+/**
+ * The preferences with the daily goal as it was on a day: a goal changed since is not held against
+ * the days before it. `log` is written whenever it changes (electron/store.cjs, logGoal).
+ */
+export function goalOn(
+  settings: Preferences,
+  log: { from: string; type: string; target: number; min: number }[],
+  day: string,
+): Preferences {
+  const then = log.filter((line) => line.from <= day).at(-1);
+  return then
+    ? {
+        ...settings,
+        dailyGoalType: then.type as Preferences['dailyGoalType'],
+        dailyGoalTarget: then.target,
+        dailyGoalMin: then.min,
+      }
+    : settings;
 }
 /** Progress toward the daily goal. Time goals are counted in minutes. */
 export function goalProgress(

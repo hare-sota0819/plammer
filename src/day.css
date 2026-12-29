@@ -108,6 +108,10 @@
   font-size: 13px;
   color: var(--text-2);
 }
+.goal-button em {
+  font-style: normal;
+  color: var(--text-3);
+}
 .goal-button strong {
   font-weight: 500;
 }
@@ -269,6 +273,11 @@
 .task-tree-row.upcoming > span:first-child {
   color: var(--text-3);
 }
+.project-group.drop-into {
+  border-radius: 8px;
+  background: var(--sel);
+  box-shadow: inset 0 0 0 1.5px var(--text);
+}
 .project-group.drop-before,
 .task-tree-row.drop-before {
   box-shadow: 0 -2px 0 var(--text);
@@ -352,23 +361,16 @@
   letter-spacing: 0;
   color: var(--text-2);
 }
-.day-date input {
+/* The date is where another one is picked: all of it is the button. */
+.desktop-app:not(.phone) .day-date .day-jump {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  opacity: 0;
-  cursor: pointer;
+  inset: 0 -10px;
+  padding: 0;
+  border-radius: 8px;
+  background: none;
 }
-.day-date input::-webkit-calendar-picker-indicator {
-  position: absolute;
-  inset: 0;
-  width: auto;
-  height: auto;
-  cursor: pointer;
-}
-.day-date:has(input:focus-visible) {
-  outline: 2px solid var(--text);
-  outline-offset: 2px;
+.desktop-app:not(.phone) .day-date .day-jump:hover {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
 }
 .day-move {
   display: flex;
@@ -2218,8 +2220,8 @@
     position: static;
     transform: none;
     flex: none;
-    gap: 0;
-    padding: 0;
+    gap: 4px;
+    padding: 4px 6px;
     border: 0;
     border-top: 1px solid var(--rule);
     border-radius: 0;
@@ -2229,15 +2231,22 @@
   .fold-switch button {
     flex: 1;
     justify-content: center;
-    height: 38px;
+    height: 34px;
     padding: 0;
     font-size: 13px;
     color: var(--text-2);
   }
+  .fold-switch button :is(svg, i) {
+    opacity: 0.45;
+  }
+  /* The one that is open stands on the same pale plate as in the list of screens. */
   .fold-switch button[aria-pressed='true'] {
-    background: none;
+    background: var(--sel);
     font-weight: 650;
     color: var(--text);
+  }
+  .fold-switch button[aria-pressed='true'] :is(svg, i) {
+    opacity: 1;
   }
   .timer-bar {
     grid-template-columns: minmax(0, 1fr) auto;

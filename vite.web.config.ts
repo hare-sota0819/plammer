@@ -78,12 +78,16 @@ export default defineConfig({
   plugins: [react(), finish],
   css: { postcss: { plugins: [hoverNeedsPointer] } },
   resolve: {
-    alias: Object.fromEntries(
-      ['sqlite', 'crypto', 'path', 'fs'].map((name) => [
-        `node:${name}`,
-        at(`./web/core/node/${name}.cjs`),
-      ]),
-    ),
+    alias: {
+      'node:stream/promises': at('./web/core/node/none.cjs'),
+      'node:zlib': at('./web/core/node/none.cjs'),
+      ...Object.fromEntries(
+        ['sqlite', 'crypto', 'path', 'fs'].map((name) => [
+          `node:${name}`,
+          at(`./web/core/node/${name}.cjs`),
+        ]),
+      ),
+    },
   },
   worker: { format: 'es' },
   build: { outDir: at('./dist-web'), emptyOutDir: true },

@@ -1,5 +1,6 @@
 import type { Ctx } from './ctx';
-import { span, timeOf } from './utils';
+import { dayGoal } from './day-goal';
+import { recordDay, span, timeOf } from './utils';
 import './slip.css';
 
 /** A slip of paper the timer prints when a session is over: what was done, and the day so far. */
@@ -8,9 +9,19 @@ export default function Slip({ ctx }: { ctx: Ctx }) {
   if (!finished) return null;
   const { session, total } = finished,
     task = data.tasks.find((item) => item.id === session.taskId),
-    settings = data.settings;
-  // Only a goal set in hours can be read off the day's sum; without one the sum stands alone.
-  const met = settings.dailyGoalType === 'time' && total >= settings.dailyGoalTarget * 60;
+    // Only a goal set in hours can be read off the day's sum; without one the sum stands alone.
+    goal = dayGoal(data, recordDay(session.endedAt - 1), total),
+    met = goal?.type === 'time' && goal.reached;
+  // Stopped a moment too soon: the last one can be gone on with, as if it had only been paused.
+  const latest = !data.sessions.some((other) => other.endedAt > session.endedAt),
+    open =
+      latest &&
+      !data.timer &&
+      !!task &&
+      !task.completed &&
+      !task.archived &&
+      ['pomo', 'free'].includes(session.mode) &&
+      ctx.now - session.endedAt < 3600000;
   return (
     <div className="slip-well">
       <section className={`slip${met ? ' met' : ''}`} key={session.id} role="status">
@@ -36,6 +47,19 @@ export default function Slip({ ctx }: { ctx: Ctx }) {
           </div>
         </dl>
         <footer>
+          {open && (
+            <button
+              onClick={() =>
+                void ctx.run('timer:reopen', { id: session.id }).then((done) => {
+                  if (!done) return;
+                  ctx.selectTask(task!);
+                  clearFinished();
+                })
+              }
+            >
+              이어서 재기
+            </button>
+          )}
           <button
             onClick={() => {
               clearFinished();

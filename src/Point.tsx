@@ -25,6 +25,9 @@ const CODES: Record<string, string> = {
   mint: '#86f8cf',
 };
 
+export const pointCode = (colour: PointColour) =>
+  colour.startsWith('#') ? colour : CODES[colour] || CODES.lime;
+
 // What the open workspace is marked in, and a colour being tried over it before it is saved.
 let saved: PointColour = 'lime',
   tried: PointColour | null = null;

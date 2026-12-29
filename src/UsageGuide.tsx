@@ -5,6 +5,7 @@ import { webGuide } from './WebGuide';
 import { Marked } from './ui';
 import { WaterStage } from './WelcomeStage';
 
+const mod = isMac ? '⌘' : 'Ctrl+';
 const desktopPages = [
   {
     title: '프로젝트를 만들고, 할 일을 담아요',
@@ -18,14 +19,42 @@ const desktopPages = [
       ],
       [
         '시간 정하기',
-        '오른쪽 목록에서 + 버튼을 누르면 시간표에 캡슐로 놓여요. 끌어서 다른 시각으로 옮길 수 있어요.',
+        isMac
+          ? '오른쪽 목록에서 + 버튼을 누르면 시간표에 놓여요.'
+          : '업무를 시간표로 끌어다 놓거나 오른쪽 목록의 + 버튼을 누르면 캡슐로 놓여요. 끌면 옮겨지고, 아래 끝을 끌면 길이가 바뀌어요.',
+      ],
+      [
+        '매주 하는 일은 반복으로',
+        '업무에 마감일을 정하고 ‘반복’을 고르면, 끝낼 때마다 다음 차례로 넘어가요.',
       ],
       [
         '끝내고 치우기',
-        '동그라미를 누르면 완료예요. 우클릭하면 수정·오늘 큐·보관 메뉴가 열리고, 보관한 것은 아카이브에 있어요.',
+        `동그라미를 누르면 완료예요. 우클릭하면 미루기, 옮기기, 삭제가 나와요. 잘못했으면 ${mod}Z로 되돌리고, 삭제한 것은 아카이브에 30일 동안 남아요.`,
       ],
     ],
-    tip: '',
+    tip: `${mod}K를 누르면 업무, 일정, 기록을 한 칸에서 찾아요. 단축키는 ${mod}/로 모두 볼 수 있어요.`,
+  },
+  {
+    title: '일정은 달력에서 바로 넣어요',
+    mark: '일정',
+    short: '일정',
+    description: 'Google 캘린더를 연결하지 않아도 돼요.',
+    steps: [
+      [
+        '빈 날 누르기',
+        '달력의 빈 날이나 주 보기의 빈 시간을 누르면 적는 칸이 떠요. 며칠에 걸친 일은 그만큼 끌면 돼요.',
+      ],
+      [
+        '매주 듣는 수업은 반복으로',
+        '‘반복’에서 요일과 끝나는 날을 정해요. 고치거나 삭제할 때 이 일정만인지, 이후 모두인지 물어봐요.',
+      ],
+      ['옮기고 복제하기', '끌면 다른 날로 옮겨지고, Alt를 누른 채 놓으면 하나 더 생겨요.'],
+      [
+        'Google 캘린더와 함께 쓰기',
+        '설정에서 연결하면 Google 일정도 여기서 만들고 고치고 삭제할 수 있어요. 계정은 여러 개도 돼요.',
+      ],
+    ],
+    tip: '일정과 시간 계획, 마감 시각을 얼마나 전에 알릴지는 설정의 ‘알림’에서 정해요.',
   },
   {
     title: '할 일을 선택하고, 집중을 시작해요',
@@ -38,7 +67,10 @@ const desktopPages = [
         `업무를 고르고 아래 타이머를 눌러요. 재는 중에 다른 업무를 열어 봐도 계속 재고, ${isMac ? 'Mac이 잠자는' : 'PC가 절전인'} 동안은 빼고 세요.`,
       ],
       ['재는 방법 두 가지', '뽀모도로는 정한 시간만큼 줄어들고, 자율 측정은 멈출 때까지 늘어나요.'],
-      ['깜빡한 시간 넣기', '시간표 위 ‘기록 추가’로 나중에 넣을 수 있어요.'],
+      [
+        '잘못 멈췄거나 깜빡했을 때',
+        '끝난 뒤 나오는 쪽지의 ‘이어서 재기’로 이어 재고, 안 잰 시간은 시간표 위 ‘기록 추가’로 넣어요.',
+      ],
     ],
     tip: '아래쪽 ‘미니 타이머’를 켜면 다른 창 위에 작은 표시로 남고, 마우스를 올리면 펼쳐져요. 휴식, 하루 목표, 오늘 큐는 설정의 ‘공부 방식’에서 켜요.',
   },
@@ -98,8 +130,8 @@ export const guidePages = isWeb ? webGuide(matchMedia('(max-width: 719px)').matc
 const example = { '--pc': '#4f83cc' } as CSSProperties;
 
 /** The part of the app a page is about, drawn small. The last page has none: it is not on screen. */
-function Preview({ index, onDone }: { index: number; onDone: () => void }) {
-  if (index === 0)
+function Preview({ about, onDone }: { about: string; onDone: () => void }) {
+  if (about === '프로젝트')
     return (
       <div className="guide-preview guide-list" aria-hidden="true">
         <p className="pc" style={example}>
@@ -110,8 +142,21 @@ function Preview({ index, onDone }: { index: number; onDone: () => void }) {
         <span className="done">완료한 업무</span>
       </div>
     );
+  if (about === '일정')
+    return (
+      <div className="guide-preview guide-week" aria-hidden="true">
+        {['월', '화', '수', '목', '금', '토', '일'].map((name, index) => (
+          <p key={name}>
+            {name}
+            <b>{index + 4}</b>
+            {(index === 1 || index === 3) && <span>화학</span>}
+          </p>
+        ))}
+        <i>시험 기간</i>
+      </div>
+    );
   // The same small timer the first run lets be tried.
-  if (index === 1)
+  if (about === '시간 측정')
     return (
       <div className="guide-preview guide-stage">
         <WaterStage use="" onDone={onDone} height={140} />
@@ -131,7 +176,7 @@ export function GuidePage({ index }: { index: number }) {
       <p className="guide-description" aria-live="polite">
         {tried ? '30분을 3초 만에 끝내셨네요.' : page.description}
       </p>
-      <Preview index={index} onDone={() => setTried(true)} />
+      <Preview about={page.short} onDone={() => setTried(true)} />
       <ol className="guide-steps">
         {page.steps.map(([title, body], i) => (
           <li key={title}>

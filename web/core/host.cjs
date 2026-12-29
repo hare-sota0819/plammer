@@ -1,12 +1,15 @@
 // The app's main process without Electron: the same commands on the same store and timer, for a
 // place with no windows, tray, files or system integrations (a Web Worker, or a test).
-// electron/main.cjs is the original; a data command added there belongs here too.
+// What changes the records is the same code (electron/data.cjs); a command that main.cjs answers
+// itself and that is about more than windows or files belongs here too.
 const { randomUUID } = require('node:crypto');
-const { Store } = require('../../electron/store.cjs');
+const { Spaces } = require('../../electron/spaces.cjs');
 const { Timer } = require('../../electron/timer.cjs');
 const { createExtras } = require('../../electron/extras.cjs');
+const { createData, text } = require('../../electron/data.cjs');
 const { withDefaults } = require('../../electron/prefs.cjs');
 const brand = require('../../electron/brand.cjs');
+const { writeZip, readZip } = require('./zip.cjs');
 const {
   exportRecords,
   previewRecords,
@@ -18,70 +21,49 @@ const {
 // Commands about windows, updates, connected calendars and folders. There is nothing here to act
 // on, so they do nothing rather than fail.
 const DESKTOP_ONLY = /^(widget|main|update|apple|google|data):/;
-
-function text(value, max = 500) {
-  if (typeof value !== 'string' || !value.trim() || value.length > max)
-    throw new Error('입력 내용을 확인해 주세요.');
-  return value.trim();
-}
+/** A name that every file system takes, for the backup a workspace is written to. */
+const fileName = (name) =>
+  name
+    .replace(/[\\/:*?"<>|\x00-\x1f]/g, '_')
+    .replace(/^[. ]+|[. ]+$/g, '')
+    .slice(0, 40) || 'space';
 
 /**
  * @param {object} options
- * @param {string} options.dbPath given to the store as is
+ * @param {string} options.dir the folder the workspaces are in, '' in a browser
+ * @param {(store: object) => Uint8Array} [options.dump] a whole copy of a database, where
+ *   electron/spaces.cjs cannot make one itself
+ * @param {(file: string, data: Uint8Array) => unknown} [options.put] lays a database down
+ * @param {() => Promise<unknown>} [options.room] makes room for one more database
  * @param {() => number} [options.now]
  * @param {(kind: 'state' | 'sound' | 'notice' | 'notify', value: unknown) => void} [options.emit]
  * @param {boolean} [options.keepRunning] a session keeps counting while the app is gone, instead
  *   of being paused where it was last seen running
  * @param {string} [options.version]
- * @param {(store: Store) => void} [options.seed] fills a workspace nobody has used yet
+ * @param {(store: object) => void} [options.seed] fills a workspace nobody has used yet
  */
 function createHost({
-  dbPath,
+  dir,
+  dump,
+  put,
+  room = async () => {},
   now = Date.now,
   emit = () => {},
   keepRunning = false,
   version = '',
   seed,
 }) {
-  const store = new Store(dbPath);
-  let timer, extras;
+  const spaces = new Spaces(dir, { now }),
+    { store } = spaces;
+  if (dump) spaces.dump = dump;
+  // The workspaces a backup has been made of since the app was opened.
+  const backups = new Set();
+  let timer, extras, data;
   let pendingRecordImport = null;
 
   if (seed && !store.getSetting('onboarded') && !store.projects().length) seed(store);
 
   const preferences = () => withDefaults(store.getSetting('preferences', {}));
-  // The web app keeps one space for now. It is described the way electron/spaces.cjs describes
-  // the open one, so the interface reads the same numbers.
-  const SPACE = 'main';
-  function space() {
-    const row = (sql, ...values) => store.db.prepare(sql).get(...values);
-    const records = row(
-        'SELECT COUNT(*) AS count, COALESCE(SUM(seconds),0) AS seconds, MIN(startedAt) AS firstAt, MAX(endedAt) AS lastAt FROM sessions',
-      ),
-      saved = store.getSetting('preferences', {});
-    return {
-      id: SPACE,
-      // Named after its user: with one space there is nothing else to tell apart.
-      name: saved.username ? `${saved.username}님` : brand.name,
-      createdAt: 0,
-      current: true,
-      projects: row(
-        'SELECT COUNT(*) AS count FROM projects WHERE archived=0 AND id<>?',
-        store.getSetting('reminderProjectId') || '',
-      ).count,
-      tasks: row('SELECT COUNT(*) AS count FROM tasks WHERE archived=0').count,
-      sessions: records.count,
-      seconds: records.seconds,
-      firstAt: records.firstAt ?? null,
-      lastAt: records.lastAt ?? null,
-      goalName: saved.goalName || '',
-      goalDate: saved.goalDate || '',
-      goalEndDate: saved.goalEndDate || '',
-      empty: !row(
-        'SELECT (SELECT COUNT(*) FROM projects)+(SELECT COUNT(*) FROM tasks)+(SELECT COUNT(*) FROM sessions) AS count',
-      ).count,
-    };
-  }
   function snapshot() {
     const base = store.snapshot();
     return {
@@ -104,6 +86,7 @@ function createHost({
         ownClient: false,
         connected: false,
         account: '',
+        accounts: [],
         calendars: [],
         events: [],
         lastSync: null,
@@ -122,7 +105,7 @@ function createHost({
         checkedAt: 0,
       },
       widgetVisible: false,
-      spaces: { current: SPACE, stats: [SPACE], list: [space()] },
+      spaces: { current: spaces.index.current, stats: spaces.stats(), list: spaces.list() },
     };
   }
   const broadcast = () => {
@@ -142,6 +125,17 @@ function createHost({
       broadcast();
     }
     return session;
+  }
+  /** Opens another workspace, as electron/main.cjs does: a session being timed is saved first. */
+  function openSpace(id) {
+    if (id === spaces.index.current) return false;
+    if (!spaces.find(id)) throw new Error('워크스페이스를 찾을 수 없어요.');
+    const saved = !!(timer.state && stopSession());
+    extras.clearBreak();
+    pendingRecordImport = null;
+    spaces.open(id);
+    timer.load();
+    return saved;
   }
   function onOvertime(state) {
     const task = store.task(state.taskId);
@@ -190,6 +184,7 @@ function createHost({
     stopSession,
     now,
   });
+  data = createData({ store, timer, extras, now });
   extras.applyPrefs();
   if (timer.state?.recovered) {
     if (keepRunning) {
@@ -200,89 +195,12 @@ function createHost({
     } else notice('앱이 종료되기 전 세션을 일시정지 상태로 복구했어요.');
   }
 
-  function taskInput(p) {
-    if (!p || typeof p !== 'object') throw new Error('업무 정보를 확인해 주세요.');
-    const title = text(p.title);
-    if (
-      p.projectId !== 'inbox' &&
-      !store.projects().some((x) => x.id === p.projectId && !x.archived)
-    )
-      throw new Error('프로젝트를 선택해 주세요.');
-    const date = p.dueDate || '',
-      start = p.startDate || '';
-    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('마감일을 확인해 주세요.');
-    if (start && !/^\d{4}-\d{2}-\d{2}$/.test(start)) throw new Error('시작일을 확인해 주세요.');
-    if (start && date && start > date) throw new Error('시작일은 마감일보다 늦을 수 없어요.');
-    if (
-      typeof p.notes !== 'string' ||
-      p.notes.length > 20000 ||
-      !Array.isArray(p.tags) ||
-      p.tags.length > 20 ||
-      p.tags.some((x) => typeof x !== 'string' || x.length > 50)
-    )
-      throw new Error('메모와 태그를 확인해 주세요.');
-    return {
-      title,
-      projectId: store.projectId(p.projectId),
-      notes: p.notes,
-      tags: [...new Set(p.tags.map((x) => x.trim()).filter(Boolean))],
-      dueDate: date,
-      // A start on the deadline itself says nothing more than the deadline does.
-      startDate: start === date ? '' : start,
-    };
-  }
-
   // Resolves to {result} for a command that changed something, {result, quiet} for one that did not.
   async function run(command, p) {
     let result;
     switch (command) {
       case 'snapshot':
         return { result: snapshot(), quiet: true };
-      case 'project:add':
-      case 'project:update': {
-        const name = text(p.name, 100);
-        // No colour is the default; a chosen one is always stored as #rrggbb.
-        const color = /^#[0-9a-f]{6}$/i.test(p.color) ? p.color.toLowerCase() : '';
-        const mark = typeof p.mark === 'string' ? p.mark : '';
-        if (command === 'project:add') result = store.addProject({ name, color, mark });
-        else store.updateProject(text(p.id), { name, color, mark });
-        break;
-      }
-      case 'project:archive':
-      case 'project:delete': {
-        const id = text(p.id);
-        if (store.task(timer.state?.taskId || '')?.projectId === id) timer.stop();
-        if (command === 'project:archive') store.archiveProject(id, !!p.archived);
-        else store.deleteProject(id);
-        break;
-      }
-      case 'task:add':
-        result = store.addLocalTask(taskInput(p));
-        if (p.priority !== undefined)
-          result = store.updateTaskExtras(result.id, { priority: p.priority });
-        break;
-      case 'task:update':
-        // Saving the task's own window settles its dates, set or not.
-        result = store.updateTask(text(p.id), { ...taskInput(p), needsDate: false });
-        if (p.priority !== undefined)
-          result = store.updateTaskExtras(result.id, { priority: p.priority });
-        break;
-      case 'task:complete':
-      case 'task:archive': {
-        const id = text(p.id);
-        if (timer.state?.taskId === id) timer.stop();
-        result = store.updateTask(
-          id,
-          command === 'task:complete' ? { completed: !!p.completed } : { archived: !!p.archived },
-        );
-        break;
-      }
-      case 'session:add':
-        result = store.addManualSession(p);
-        break;
-      case 'session:delete':
-        store.deleteSession(text(p.id));
-        break;
       case 'timer:start':
         extras.clearBreak();
         result = timer.start(text(p.taskId), p.mode, p.minutes);
@@ -296,20 +214,15 @@ function createHost({
       case 'timer:stop':
         result = stopSession();
         break;
+      case 'timer:reopen':
+        extras.clearBreak();
+        result = timer.reopen(text(p.id));
+        break;
       case 'onboarding:done':
       case 'profile:update':
         result = store.updateProfile(p, { completeOnboarding: command === 'onboarding:done' });
+        store.adoptGoal();
         break;
-      case 'goal:update': {
-        const { name, date, endDate } = store.validateGoal(p.name, p.date, p.endDate ?? '');
-        store.setSetting('preferences', {
-          ...store.getSetting('preferences', {}),
-          goalName: name,
-          goalDate: date,
-          goalEndDate: endDate,
-        });
-        break;
-      }
       case 'settings:update':
         result = store.updatePreferences(p);
         extras.applyPrefs();
@@ -347,16 +260,70 @@ function createHost({
       case 'records:import':
         if (!pendingRecordImport || p.token !== pendingRecordImport.token)
           throw new Error('가져올 기록 파일을 다시 선택해 주세요.');
-        result = importRecords(store, pendingRecordImport.records, p.mappings);
+        result = store.step('기록 가져오기', () =>
+          importRecords(store, pendingRecordImport.records, p.mappings),
+        );
         pendingRecordImport = null;
         break;
       case 'records:cancel':
         pendingRecordImport = null;
         return { result: null, quiet: true };
+      case 'space:open':
+        result = { saved: openSpace(text(p.id, 100)) };
+        break;
+      case 'space:add':
+        await room();
+        result = spaces.begin(p, openSpace);
+        break;
+      case 'space:rename':
+        result = spaces.rename(text(p.id, 100), p.name);
+        break;
+      // The file is the page's part: it saves the bytes under the suggested name.
+      case 'space:export': {
+        const id = text(p.id, 100),
+          { name, files } = spaces.pack(id, { version }),
+          stamp = new Date(now()).toLocaleDateString('sv-SE');
+        const bytes = await writeZip(files);
+        backups.add(id);
+        return {
+          result: { name, fileName: `${brand.file}-${fileName(name)}-${stamp}.zip`, bytes },
+          quiet: true,
+        };
+      }
+      case 'space:import': {
+        await room();
+        const files = await readZip(p.bytes).catch(() => new Map()),
+          words = files.get('space.json'),
+          database = files.get('space.sqlite');
+        result = await spaces.take(words ? new TextDecoder().decode(words) : '', (file) =>
+          put(file, database),
+        );
+        break;
+      }
+      case 'space:delete': {
+        const id = text(p.id, 100);
+        // The backup comes first. Only a space with nothing in it goes without one.
+        if (!spaces.list().find((space) => space.id === id)?.empty && !backups.has(id))
+          throw new Error('먼저 이 워크스페이스를 ZIP 파일로 내보내 주세요.');
+        await spaces.remove(id);
+        backups.delete(id);
+        break;
+      }
+      case 'space:stats': {
+        const chosen = spaces.setStats(p.ids);
+        broadcast();
+        return { result: spaces.records(chosen), quiet: true };
+      }
+      case 'project:send': {
+        const id = text(p.id);
+        result = spaces.send(id, text(p.spaceId, 100), () => {
+          if (store.task(timer.state?.taskId || '')?.projectId === id) timer.stop();
+        });
+        break;
+      }
       default: {
         if (DESKTOP_ONLY.test(command)) return { result: null, quiet: true };
-        // plan:add, plan:move and plan:delete are here too: without Google they are only the store's.
-        const extra = await extras.command(command, p);
+        const extra = (await data.command(command, p)) || (await extras.command(command, p));
         if (!extra) throw new Error('지원하지 않는 요청이에요.');
         return extra;
       }
@@ -384,7 +351,7 @@ function createHost({
     close() {
       extras.dispose();
       if (!keepRunning && timer.state) timer.pause();
-      store.close();
+      spaces.close();
     },
   };
 }
