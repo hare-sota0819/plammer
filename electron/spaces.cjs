@@ -8,6 +8,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const { Store, SCHEMA_VERSION } = require('./store.cjs');
+const { pickPreferences } = require('./prefs.cjs');
 const { writeZip } = require('./zip.cjs');
 const { unzip, entries } = require('./unzip.cjs');
 const brand = require('./brand.cjs');
@@ -60,6 +61,10 @@ const NOTHING = {
   pointColor: 'lime',
   empty: true,
 };
+
+// Whatever is wrong with a backup, the user hears the same thing, unless there is more to say.
+const told = (message) => Object.assign(new Error(message), { told: true });
+const notOurs = () => told(`${brand.name}에서 내보낸 워크스페이스 파일이 아니에요.`);
 
 function spaceName(value) {
   const name = typeof value === 'string' ? value.trim() : '';
@@ -321,8 +326,7 @@ class Spaces {
   }
   /** A new, empty space. It is not opened. */
   add(value) {
-    if (this.index.spaces.length >= MAX_SPACES)
-      throw new Error(`워크스페이스는 ${MAX_SPACES}개까지 만들 수 있어요.`);
+    this.room();
     const id = randomUUID(),
       entry = {
         id,
@@ -388,64 +392,79 @@ class Spaces {
       store.close();
     }
   }
-  /**
-   * Writes a space as one ZIP file: space.sqlite, a whole copy of its database, and space.json,
-   * which says what it is. A session being timed is not part of it.
-   */
-  exportTo(id, file, { version = '' } = {}) {
-    const entry = this.find(id);
-    if (!entry) throw new Error('워크스페이스를 찾을 수 없어요.');
-    const copy = path.join(this.dir, FOLDER, `.export-${randomUUID()}.sqlite`),
-      temporary = `${file}.${randomUUID()}.tmp`;
+  /** A complete copy of a space's database, whatever is still waiting in its write-ahead log. */
+  dump(store) {
+    const copy = path.join(this.dir, FOLDER, `.export-${randomUUID()}.sqlite`);
     try {
-      const facts = this.within(entry, (store) => {
-        // A complete copy in one file, whatever is still waiting in the write-ahead log.
-        store.db.exec(`VACUUM INTO ${quoted(copy)}`);
-        return summarize(store);
-      });
+      store.db.exec(`VACUUM INTO ${quoted(copy)}`);
       const db = new DatabaseSync(copy);
       try {
         db.exec("DELETE FROM settings WHERE key='activeTimer'");
       } finally {
         db.close();
       }
-      const manifest = {
-        format: FORMAT,
-        version: 1,
-        schema: SCHEMA_VERSION,
-        app: version,
-        id: entry.id,
-        name: entry.name,
-        createdAt: entry.createdAt,
-        exportedAt: this.now(),
-        summary: facts,
-      };
-      writeZip(temporary, [
-        { name: 'space.json', data: Buffer.from(JSON.stringify(manifest, null, 2)) },
-        { name: 'space.sqlite', data: fs.readFileSync(copy) },
-      ]);
-      fs.renameSync(temporary, file);
-      return { name: entry.name, bytes: fs.statSync(file).size };
+      return fs.readFileSync(copy);
     } finally {
-      for (const leftover of [copy, temporary]) fs.rmSync(leftover, { force: true });
+      fs.rmSync(copy, { force: true });
     }
+  }
+  /**
+   * What a space's backup is made of: space.sqlite, a whole copy of its database, and space.json,
+   * which says what it is. A session being timed is not part of it.
+   */
+  pack(id, { version = '' } = {}) {
+    const entry = this.find(id);
+    if (!entry) throw new Error('워크스페이스를 찾을 수 없어요.');
+    const { data, summary } = this.within(entry, (store) => ({
+      data: this.dump(store),
+      summary: summarize(store),
+    }));
+    const manifest = {
+      format: FORMAT,
+      version: 1,
+      schema: SCHEMA_VERSION,
+      app: version,
+      id: entry.id,
+      name: entry.name,
+      createdAt: entry.createdAt,
+      exportedAt: this.now(),
+      summary,
+    };
+    return {
+      name: entry.name,
+      files: [
+        { name: 'space.json', data: new TextEncoder().encode(JSON.stringify(manifest, null, 2)) },
+        { name: 'space.sqlite', data },
+      ],
+    };
+  }
+  /** Writes a space's backup as one ZIP file. */
+  exportTo(id, file, options) {
+    const { name, files } = this.pack(id, options),
+      temporary = `${file}.${randomUUID()}.tmp`;
+    try {
+      writeZip(temporary, files);
+      fs.renameSync(temporary, file);
+      return { name, bytes: fs.statSync(file).size };
+    } finally {
+      fs.rmSync(temporary, { force: true });
+    }
+  }
+  /** Whether there is room for one more. */
+  room() {
+    if (this.index.spaces.length >= MAX_SPACES)
+      throw new Error(`워크스페이스는 ${MAX_SPACES}개까지 만들 수 있어요.`);
   }
   /** Adds the space in a ZIP file made by exportTo as a new space. It is not opened. */
   async importFrom(file) {
-    // Whatever is wrong with the file, the user hears the same thing, unless there is more to say.
-    const told = (message) => Object.assign(new Error(message), { told: true });
-    const fail = () => {
-      throw told(`${brand.name}에서 내보낸 워크스페이스 파일이 아니에요.`);
-    };
-    if (this.index.spaces.length >= MAX_SPACES)
-      throw new Error(`워크스페이스는 ${MAX_SPACES}개까지 만들 수 있어요.`);
+    this.room();
     const stat = fs.statSync(file);
-    if (!stat.isFile() || stat.size > MAX_BACKUP) fail();
+    if (!stat.isFile() || stat.size > MAX_BACKUP) throw notOurs();
     let list;
     try {
       list = entries(file);
     } catch {
-      fail();
+      throw notOurs();
     }
     const sizes = new Map(list.map((entry) => [entry.name, entry.uncompressed]));
     if (
@@ -453,23 +472,37 @@ class Spaces {
       !(sizes.get('space.json') <= 1024 * 1024) ||
       !(sizes.get('space.sqlite') <= 4 * MAX_BACKUP)
     )
-      fail();
-    const id = randomUUID(),
-      folder = path.join(this.dir, FOLDER, `.import-${id}`),
-      entry = { id, name: '', file: `${FOLDER}/${id}.sqlite`, createdAt: this.now() };
+      throw notOurs();
+    const folder = path.join(this.dir, FOLDER, `.import-${randomUUID()}`);
     try {
       await unzip(file, folder);
-      let manifest;
+      return await this.take(fs.readFileSync(path.join(folder, 'space.json'), 'utf8'), (target) =>
+        fs.renameSync(path.join(folder, 'space.sqlite'), target),
+      );
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+  }
+  /**
+   * Takes in what a backup held: `words` is its space.json and `put` lays its database down where
+   * it is to stay. Nothing is kept of one that is not whole.
+   */
+  async take(words, put) {
+    this.room();
+    let manifest;
+    try {
+      manifest = JSON.parse(words);
+    } catch {
+      throw notOurs();
+    }
+    if (manifest?.format !== FORMAT || manifest.version !== 1) throw notOurs();
+    const id = randomUUID(),
+      entry = { id, name: '', file: `${FOLDER}/${id}.sqlite`, createdAt: this.now() },
+      file = this.fileOf(entry);
+    try {
+      await put(file);
+      const db = new DatabaseSync(file);
       try {
-        manifest = JSON.parse(fs.readFileSync(path.join(folder, 'space.json'), 'utf8'));
-      } catch {
-        fail();
-      }
-      if (manifest?.format !== FORMAT || manifest.version !== 1) fail();
-      const copy = path.join(folder, 'space.sqlite');
-      let db;
-      try {
-        db = new DatabaseSync(copy);
         const tables = db
           .prepare("SELECT name FROM sqlite_master WHERE type='table'")
           .all()
@@ -478,16 +511,13 @@ class Spaces {
           db.prepare('PRAGMA quick_check').get().quick_check !== 'ok' ||
           !['projects', 'tasks', 'sessions', 'settings'].every((name) => tables.includes(name))
         )
-          fail();
+          throw notOurs();
         if (db.prepare('PRAGMA user_version').get().user_version > SCHEMA_VERSION)
           throw told(
             `더 새로운 ${brand.name}에서 내보낸 워크스페이스예요. 앱을 업데이트한 뒤 가져와 주세요.`,
           );
-      } catch (error) {
-        if (error.told) throw error;
-        fail();
       } finally {
-        db?.close();
+        db.close();
       }
       let title = FIRST_NAME;
       try {
@@ -498,28 +528,63 @@ class Spaces {
       entry.name = this.unused(title);
       if (Number.isFinite(manifest.createdAt) && manifest.createdAt > 0)
         entry.createdAt = manifest.createdAt;
-      fs.renameSync(copy, this.fileOf(entry));
+      // Opening it as a store brings an older make-up up to date.
+      const store = new Store(file);
       try {
-        // Opening it as a store brings an older make-up up to date.
-        const store = new Store(this.fileOf(entry));
-        try {
-          store.setSetting('activeTimer', null);
-          this.sign(store, entry);
-          entry.summary = summarize(store);
-        } finally {
-          store.close();
-        }
-      } catch {
-        for (const tail of ['', '-wal', '-shm'])
-          fs.rmSync(this.fileOf(entry) + tail, { force: true });
-        fail();
+        store.setSetting('activeTimer', null);
+        this.sign(store, entry);
+        entry.summary = summarize(store);
+      } finally {
+        store.close();
       }
-    } finally {
-      fs.rmSync(folder, { recursive: true, force: true });
+    } catch (error) {
+      for (const tail of ['', '-wal', '-shm']) fs.rmSync(file + tail, { force: true });
+      throw error.told ? error : notOurs();
     }
     this.index.spaces.push(entry);
     this.save();
     return this.describe(entry);
+  }
+  /**
+   * A new space, opened by `open`, with the goal and the colour it was given. They are checked
+   * before anything is made: a goal is optional, a wrong one is not.
+   */
+  begin(p, open) {
+    const { store } = this,
+      goal = store.validateGoal(p.goalName ?? '', p.goalDate ?? '', p.goalEndDate ?? ''),
+      colour = pickPreferences({ pointColor: p.pointColor }),
+      made = this.add(p.name),
+      saved = open(made.id);
+    if (goal.name)
+      store.setSetting('preferences', {
+        ...store.getSetting('preferences', {}),
+        goalName: goal.name,
+        goalDate: goal.date,
+        goalEndDate: goal.endDate,
+      });
+    store.adoptGoal();
+    // The colour it is marked in, where one was chosen with its name.
+    if (colour.pointColor) store.updatePreferences(colour);
+    return { id: made.id, saved };
+  }
+  /** Puts a whole project of the open space into another one, with its tasks, plans and records. */
+  send(projectId, spaceId, before) {
+    const { store } = this,
+      entry = this.find(spaceId),
+      project = store.projects().find((one) => one.id === projectId);
+    if (!entry || entry.id === this.index.current || !project || project.isInbox)
+      throw new Error('옮길 워크스페이스를 확인해 주세요.');
+    before?.();
+    const rows = store.rowsOf({ projects: [projectId] });
+    this.within(entry, (other) => {
+      rows.projects[0].position = other.nextProjectPosition();
+      other.within(() => other.insertRows(rows));
+    });
+    store.dropRows(rows);
+    // It is there now, not here: the ways back that would touch it are gone.
+    store.journal.lose(rows);
+    this.noteSummary(entry);
+    return { name: entry.name };
   }
   /**
    * Removes a space that is not open. `discard` takes its database file away (the system's
@@ -573,6 +638,7 @@ class Spaces {
           projects: store.projects(),
           tasks: store.tasks(),
           sessions: store.sessions(),
+          dones: store.dones(),
         }));
       });
   }

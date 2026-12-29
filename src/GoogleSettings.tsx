@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import type { Snapshot } from './types';
 import { Choice, Section, Toggle } from './StudySettings';
 import { errors } from './utils';
@@ -64,10 +64,7 @@ export default function GoogleSettings({ data }: { data: Snapshot }) {
   const google = data.google,
     settings = data.settings;
   const connected = !!settings.googleEnabled && google.connected;
-  const [shown, setShown] = useState(settings.googleCalendarId || ''),
-    [target, setTarget] = useState(settings.googlePlanCalendarId || ''),
-    [copy, setCopy] = useState(settings.googlePlans),
-    [clientId, setClientId] = useState(''),
+  const [clientId, setClientId] = useState(''),
     [secret, setSecret] = useState(''),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(''),
@@ -85,6 +82,29 @@ export default function GoogleSettings({ data }: { data: Snapshot }) {
     }
   }
   const primary = google.calendars.find((calendar) => calendar.primary);
+  /** Whether a calendar's events are shown: as it was ticked here, or as it is in Google Calendar. */
+  const shows = (calendar: (typeof google.calendars)[number]) =>
+    settings.googleCalendars?.[calendar.id] ??
+    (settings.googleCalendarId ? calendar.id === settings.googleCalendarId : calendar.selected);
+  // A tick is there at once; what it brings in follows.
+  const [ticks, setTicks] = useState<Record<string, boolean>>({});
+  const tick = (id: string, on: boolean) => {
+    setTicks((old) => ({ ...old, [id]: on }));
+    setFailure('');
+    api
+      .command('settings:update', {
+        googleCalendars: Object.fromEntries(
+          google.calendars.map((calendar) => [
+            calendar.id,
+            calendar.id === id ? on : (ticks[calendar.id] ?? shows(calendar)),
+          ]),
+        ),
+      })
+      .then(() => api.command('google:sync'))
+      .catch((error) => setFailure(errors(error)));
+  };
+  const save = (patch: Partial<Snapshot['settings']>) =>
+    void api.command('settings:update', patch).catch((error) => setFailure(errors(error)));
   const problem = failure || (!message && google.error) || '';
   const broken = connected && !!problem;
   return (
@@ -95,8 +115,8 @@ export default function GoogleSettings({ data }: { data: Snapshot }) {
       tone={broken ? 'bad' : connected ? 'ok' : undefined}
     >
       <p className="settings-description">
-        Google 캘린더의 일정이 하루 시간표와 달력에 함께 보여요. 여기서 고치면 Google 캘린더에서도
-        바뀌고, 시간 계획도 넣을 수 있어요. 집중 기록은 캘린더에 쓰지 않아요.
+        Google 캘린더의 일정이 하루 시간표와 달력에 함께 보여요. 여기서 만들고 고치고 삭제하면 Google
+        캘린더에서도 그대로 바뀌어요. 집중 기록은 캘린더에 쓰지 않아요.
       </p>
       {!google.available ? (
         <form
@@ -149,70 +169,93 @@ export default function GoogleSettings({ data }: { data: Snapshot }) {
         )
       ) : (
         <>
-          <p className="setting-row google-account">
-            <span>계정</span>
-            <b>{google.account || '연결됨'}</b>
-          </p>
-          <Choice
-            label="보여 줄 캘린더"
-            value={shown}
-            options={[
-              ['', 'Google 캘린더에서 표시 중인 캘린더 전체'],
-              ...google.calendars.map(({ id, title }) => [id, title] as [string, string]),
-            ]}
-            onChange={setShown}
-          />
+          {google.accounts.map(({ slot, account, error }) => (
+            <div className="google-account" key={slot}>
+              <div className="setting-row">
+                <span>
+                  {account || 'Google 계정'}
+                  {error && <small className="bad">{error}</small>}
+                </span>
+                <button
+                  type="button"
+                  className="text-button"
+                  aria-label={`${account} 연결 해제`}
+                  disabled={busy}
+                  onClick={() =>
+                    void perform(async () => {
+                      await api.command('google:disconnect', { slot });
+                      setMessage(
+                        '연결을 해제했어요. Google 캘린더의 일정과 앱의 계획은 그대로 있어요.',
+                      );
+                    })
+                  }
+                >
+                  연결 해제
+                </button>
+              </div>
+              <div className="google-calendars" role="group" aria-label={`${account} 캘린더`}>
+                {google.calendars
+                  .filter((calendar) => (calendar.slot ?? 1) === slot)
+                  .map((calendar) => (
+                    <label
+                      key={calendar.id}
+                      className="pc"
+                      style={{ '--pc': calendar.color || '#8a8a88' } as CSSProperties}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={ticks[calendar.id] ?? shows(calendar)}
+                        onChange={(event) => tick(calendar.id, event.target.checked)}
+                      />
+                      <span>{calendar.own ? '내 캘린더' : calendar.title}</span>
+                      {!calendar.writable && <small>보기만</small>}
+                    </label>
+                  ))}
+              </div>
+            </div>
+          ))}
+          <div className="setting-row">
+            <span>
+              다른 계정
+              <small>학교 계정과 개인 계정의 일정을 함께 볼 수 있어요.</small>
+            </span>
+            <GoogleConnect data={data} label="계정 추가" quiet onError={setFailure} />
+          </div>
           <Choice
             label="시간 계획을 넣을 캘린더"
-            value={target}
+            value={settings.googlePlanCalendarId || ''}
             options={[
               ['', `기본 캘린더${primary ? ` (${primary.title})` : ''}`],
               ...google.calendars
                 .filter((calendar) => calendar.writable && !calendar.primary)
                 .map(({ id, title }) => [id, title] as [string, string]),
             ]}
-            onChange={setTarget}
+            onChange={(googlePlanCalendarId) => save({ googlePlanCalendarId })}
           />
           <Toggle
             label="새 시간 계획을 Google 캘린더에도 넣기"
-            hint="계획을 만들 때마다 바꿀 수도 있어요. 계획을 지우면 Google 캘린더의 일정도 지워져요."
-            checked={copy}
-            onChange={setCopy}
+            hint="계획을 만들 때마다 바꿀 수도 있어요. 계획을 삭제하면 Google 캘린더의 일정도 삭제돼요."
+            checked={settings.googlePlans}
+            onChange={(googlePlans) => save({ googlePlans })}
           />
           <div className="settings-buttons">
             {google.lastSync && (
-              <span>마지막 동기화 {new Date(google.lastSync).toLocaleString('ko-KR')}</span>
+              <span>
+                마지막 동기화 {new Date(google.lastSync).toLocaleString('ko-KR')} · 5분마다 다시
+                확인해요
+              </span>
             )}
             <button
-              className="muted-button"
-              disabled={busy}
-              onClick={() =>
-                void perform(async () => {
-                  await api.command('google:disconnect');
-                  setMessage(
-                    '연결을 해제했어요. Google 캘린더의 일정과 앱의 계획은 그대로 있어요.',
-                  );
-                })
-              }
-            >
-              연결 해제
-            </button>
-            <button
               className="secondary"
-              disabled={busy}
+              disabled={busy || google.busy}
               onClick={() =>
                 void perform(async () => {
-                  await api.command('settings:update', {
-                    googleCalendarId: shown,
-                    googlePlanCalendarId: target,
-                    googlePlans: copy,
-                  });
                   await api.command('google:sync');
-                  setMessage('동기화했어요. 이후 5분마다, 그리고 앱으로 돌아올 때 확인해요.');
+                  setMessage('동기화했어요.');
                 })
               }
             >
-              저장하고 동기화
+              지금 동기화
             </button>
           </div>
         </>

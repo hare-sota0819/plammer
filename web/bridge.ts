@@ -3,9 +3,10 @@
 import type { API, Snapshot } from '../src/types';
 import type { Reply, Request, Storage } from './core/messages';
 
-const MAX_BYTES = 20 * 1024 * 1024;
+const MAX_BYTES = 20 * 1024 * 1024,
+  MAX_BACKUP = 300 * 1024 * 1024;
 
-function download(name: string, content: string, type: string) {
+function download(name: string, content: string | Uint8Array<ArrayBuffer>, type: string) {
   const url = URL.createObjectURL(new Blob([content], { type }));
   const link = document.createElement('a');
   link.href = url;
@@ -78,11 +79,21 @@ export function createBridge({ seed = '' } = {}): { api: API; storage: Promise<S
   }
   function notify({ title, body, silent }: { title: string; body: string; silent: boolean }) {
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
-    try {
-      new Notification(title, { body, silent });
-    } catch {
-      // Android shows notifications only from a service worker; the notice in the app remains.
-    }
+    // A phone shows them only from the service worker; a page without one, by itself.
+    const plain = () => {
+      try {
+        new Notification(title, { body, silent });
+      } catch {
+        // The notice in the app remains.
+      }
+    };
+    void (navigator.serviceWorker?.getRegistration() ?? Promise.resolve(undefined))
+      .then((worker) =>
+        worker?.active
+          ? worker.showNotification(title, { body, silent, icon: './icons/icon-192.png' })
+          : plain(),
+      )
+      .catch(plain);
   }
   worker.addEventListener('message', ({ data }: MessageEvent<Reply>) => {
     if (data.type === 'ready') settle.resolve(data.storage);
@@ -130,6 +141,21 @@ export function createBridge({ seed = '' } = {}): { api: API; storage: Promise<S
       if (!file) return null;
       if (file.size > MAX_BYTES) throw new Error('20MB 이하의 집중 기록 파일을 선택해 주세요.');
       return ask('records:preview', { text: await file.text() });
+    },
+    async 'space:export'({ id }: { id: string }) {
+      const { name, fileName, bytes } = await ask<{
+        name: string;
+        fileName: string;
+        bytes: Uint8Array<ArrayBuffer>;
+      }>('space:export', { id });
+      download(fileName, bytes, 'application/zip');
+      return { name, path: fileName };
+    },
+    async 'space:import'() {
+      const file = await pickFile('.zip,application/zip');
+      if (!file) return null;
+      if (file.size > MAX_BACKUP) throw new Error('300MB 이하의 워크스페이스 파일을 선택해 주세요.');
+      return ask('space:import', { bytes: new Uint8Array(await file.arrayBuffer()) });
     },
     async 'export:save'({ name, content }: { name: string; content: string }) {
       if (!/^[\w.-]{1,80}\.(csv|json|md)$/.test(name) || content.length > MAX_BYTES)

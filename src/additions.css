@@ -82,10 +82,10 @@
   font-style: normal;
   font-size: 12px;
 }
-.context-menu:has([aria-checked]) button {
+.context-menu:has(> [aria-checked]) > button {
   padding-left: 8px;
 }
-.context-menu:has([aria-checked]) button i {
+.context-menu:has(> [aria-checked]) > button i {
   display: block;
 }
 .context-menu > small {

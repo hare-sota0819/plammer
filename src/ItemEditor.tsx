@@ -35,8 +35,7 @@ const dayWords = (key: string) => {
   const date = fromDay(key),
     now = new Date(),
     year =
-      date.getFullYear() === now.getFullYear() ||
-      Math.abs(daysBetween(dayKey(now), key)) < 120
+      date.getFullYear() === now.getFullYear() || Math.abs(daysBetween(dayKey(now), key)) < 120
         ? ''
         : `${date.getFullYear()}년 `;
   return `${year}${date.getMonth() + 1}월 ${date.getDate()}일 ${'일월화수목금토'[date.getDay()]}`;

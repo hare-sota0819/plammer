@@ -49,6 +49,7 @@ import { arrangeProjects, arrangeTasks, PROJECT_ORDERS, TASK_ORDERS } from './or
 import { IconButton, Modal } from './ui';
 import Hello from './Hello';
 import { called } from './greeting';
+import { drawPage, nextSize } from './size';
 import { playSound, tap } from './sound';
 import {
   useCallback,
@@ -198,7 +199,7 @@ export default function App() {
     [picker, setPicker] = useState<PickerState | null>(null),
     // What is being dragged in the project list, and the row it would land before or after.
     [drag, setDrag] = useState<{ kind: 'project' | 'task'; id: string; home: string } | null>(null),
-    [over, setOver] = useState<{ id: string; after: boolean } | null>(null);
+    [over, setOver] = useState<{ id: string; after: boolean; into?: boolean } | null>(null);
   const setToast = useCallback(
     (text: string, way?: Way) => setNote(text ? { text, way } : null),
     [],
@@ -310,6 +311,7 @@ export default function App() {
       setWeekStart(s.settings.weekStart);
       soundRef.current = { sound: s.settings.sound, volume: s.settings.soundVolume };
       applyPoint(s.settings.pointColor);
+      if (!isWidget) drawPage(s.settings.textSize);
       setData(withColours(s));
       setNow(Date.now());
     };
@@ -456,6 +458,15 @@ export default function App() {
     return () => document.removeEventListener('keydown', key);
   }, []);
   useAutoExport(isWidget ? null : data);
+  // The timer set going, however it was: a small sound for those who asked for one.
+  const measuring = data?.timer?.id,
+    measured = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!data) return;
+    const { tapSound, soundVolume } = data.settings;
+    if (measuring && measured.current === '' && tapSound && !isWidget) tap('start', soundVolume);
+    measured.current = measuring || '';
+  }, [measuring, !!data]);
   async function run<T = unknown>(name: string, payload?: unknown): Promise<T | undefined> {
     try {
       return await api.command<T>(name, payload);
@@ -697,6 +708,14 @@ export default function App() {
       return event.preventDefault();
     }
     if (!mod || event.altKey) return;
+    // Larger, smaller and back, as in a browser. A browser does this by itself.
+    if (!isWeb && ['=', '+', '-', '0'].includes(event.key)) {
+      event.preventDefault();
+      const { textSize } = data.settings;
+      return void run('settings:update', {
+        textSize: event.key === '0' ? 100 : nextSize(textSize, event.key === '-' ? -1 : 1),
+      });
+    }
     if (event.code === 'KeyZ' || (event.code === 'KeyY' && !isMac)) {
       // In a box of text it is the text that is meant.
       if (typing) return;
@@ -863,6 +882,24 @@ export default function App() {
       event.preventDefault();
       setMenu({ ...menuPoint(event), label, items });
     },
+    taskMenu: (event, task, first) => {
+      const p = projectOf(task);
+      if (p) taskMenu(event, p, task, first, false);
+    },
+    carried: (drag?.kind === 'task' && data.tasks.find((t) => t.id === drag.id)) || null,
+    carry: (task) =>
+      task ? setDrag({ kind: 'task', id: task.id, home: task.projectId }) : endDrag(),
+    planTask: (task, startAt) =>
+      void run<Plan & { undo?: number }>('plan:add', {
+        taskId: task.id,
+        startAt,
+        endAt: startAt + 3600000,
+        google: settings.googlePlans && data.google.connected && !!settings.googleEnabled,
+      }).then((plan) => {
+        if (!plan) return;
+        if (view === 'calendar') setFlash({ id: `plan:${plan.id}`, day: recordDay(startAt) });
+        undoable(`${timeOf(startAt)}에 한 시간 계획을 넣었어요.`, plan.undo);
+      }),
     // Pressing the control that opened the list closes it again.
     pick: (anchor, projectId) =>
       setPicker((old) => (old && old.anchor === anchor ? null : { anchor, projectId })),
@@ -917,7 +954,7 @@ export default function App() {
     void run('order:set', { tasks });
   };
   const dropClass = (id: string) =>
-    `${drag?.id === id ? ' dragging' : ''}${over?.id === id ? (over.after ? ' drop-after' : ' drop-before') : ''}`;
+    `${drag?.id === id ? ' dragging' : ''}${over?.id === id ? (over.into ? ' drop-into' : over.after ? ' drop-after' : ' drop-before') : ''}`;
   const hoverRow = (event: DragEvent<HTMLElement>, id: string) => {
     event.preventDefault();
     event.stopPropagation();
@@ -1302,11 +1339,29 @@ export default function App() {
                 key={p.id}
                 onDragOver={(event) => {
                   if (drag?.kind === 'project' && drag.id !== p.id) hoverRow(event, p.id);
+                  // A task let go anywhere on another project becomes one of its own.
+                  if (drag?.kind === 'task' && drag.home !== p.id) {
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = 'move';
+                    if (over?.id !== p.id) setOver({ id: p.id, after: false, into: true });
+                  }
                 }}
                 onDrop={(event) => {
-                  if (drag?.kind !== 'project' || over?.id !== p.id) return;
+                  if (!drag || over?.id !== p.id) return;
                   event.preventDefault();
-                  placeProject(drag.id, p.id, over.after);
+                  if (drag.kind === 'project') placeProject(drag.id, p.id, over.after);
+                  else {
+                    const task = data.tasks.find((t) => t.id === drag.id);
+                    if (task) {
+                      void changeTasks(
+                        ctx,
+                        [task],
+                        { projectId: p.id },
+                        `업무를 ‘${p.name}’ 프로젝트로 옮겼어요.`,
+                      );
+                      setOpenFolders((old) => new Set([...old, p.id]));
+                    }
+                  }
                   endDrag();
                 }}
               >
@@ -1324,6 +1379,10 @@ export default function App() {
                   <button
                     className="project-toggle"
                     aria-expanded={openFolders.has(p.id)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Delete')
+                        setDialog({ type: 'project', project: p, remove: true });
+                    }}
                     onClick={() =>
                       setOpenFolders((old) => {
                         const next = new Set(old);
@@ -1373,6 +1432,9 @@ export default function App() {
                           draggable={!t.completed}
                           onClick={() => selectTask(t)}
                           onContextMenu={(event) => taskMenu(event, p, t)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Delete') deleteTasks(ctx, [t]);
+                          }}
                           onDragStart={(event) => {
                             event.stopPropagation();
                             event.dataTransfer.effectAllowed = 'move';
@@ -1484,10 +1546,6 @@ export default function App() {
               searchRef={searchRef}
               matches={matching}
               events={book.of(day).flatMap((item) => (item.event ? [item.event] : []))}
-              taskMenu={(event, task, first) => {
-                const p = projectOf(task);
-                if (p) taskMenu(event, p, task, first, false);
-              }}
               startSelected={() => void toggleTimer()}
               newTask={newTask}
             />
@@ -1601,6 +1659,7 @@ export default function App() {
             today={today}
             seconds={secondsOn(panelDay)}
             onOpen={selectTask}
+            ctx={ctx}
             run={run}
             menu={phone ? ctx.menu : undefined}
           />
@@ -2099,7 +2158,13 @@ export default function App() {
               setToast(`업무 ${loaded.added}개를 불러왔어요.`);
             })
           }
-          onDelete={(id) => act(async () => void (await api.command('template:delete', { id })))}
+          onRename={(id, name) => run('template:rename', { id, name })}
+          onDelete={(template) =>
+            void run<{ undo?: number }>('template:delete', { id: template.id }).then(
+              (result) =>
+                result && undoable(`‘${template.name}’ 구성을 삭제했어요.`, result.undo),
+            )
+          }
         />
       )}
       {dialog?.type === 'dates' && (
@@ -2241,6 +2306,7 @@ function SettingsDialog({
     ['study', work ? '작업 방식' : '공부 방식'],
     ['timer', '타이머'],
     ['rest', '휴식'],
+    ['alerts', '알림'],
     ['sound', '알림음 · 기록'],
     ['goal', '하루 목표'],
     ['desktop', '데스크톱'],

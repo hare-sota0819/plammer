@@ -54,7 +54,7 @@ function fit(name: string, words: string) {
 
 /**
  * One box that finds anything: a task whatever project it is in, an event, a project, a day by
- * its name. With nothing typed it offers what was worked on last and what can be made.
+ * its name, when something was worked on. With nothing typed it offers what was worked on last and what can be made.
  */
 export default function Finder({
   ctx,
@@ -181,15 +181,12 @@ export default function Finder({
         .sort((a, b) => b.how - a.how);
     const resting = (task: Task) =>
       task.archived || !!data.projects.find((one) => one.id === task.projectId)?.archived;
-    out.push(
-      ...best(
-        [...data.tasks].sort((a, b) => +resting(a) - +resting(b) || +a.completed - +b.completed),
-        (task) => task.title,
-        (task) => `${task.tags.map((tag) => `#${tag}`).join(' ')} ${task.notes}`,
-      )
-        .slice(0, MOST)
-        .map(({ one }) => ofTask(one, '업무')),
-    );
+    const tasks = best(
+      [...data.tasks].sort((a, b) => +resting(a) - +resting(b) || +a.completed - +b.completed),
+      (task) => task.title,
+      (task) => `${task.tags.map((tag) => `#${tag}`).join(' ')} ${task.notes}`,
+    ).slice(0, MOST);
+    out.push(...tasks.map(({ one }) => ofTask(one, '업무')));
     // An event that comes round again is offered once: its next time, or else the last one.
     const events = new Map<string, CalendarEvent>();
     for (const event of calendarEvents(data, now - 365 * DAY, now + 365 * DAY)) {
@@ -230,6 +227,23 @@ export default function Finder({
           color: one.color,
           icon: <Folder />,
           go: () => go.project(one),
+        })),
+    );
+    // When it was last worked on: each record leads to its day.
+    const named = new Map(tasks.filter(({ how }) => how >= 1).map(({ one }) => [one.id, one]));
+    out.push(
+      ...data.sessions
+        .filter(({ taskId, seconds }) => named.has(taskId) && seconds >= 60)
+        .sort((a, b) => b.endedAt - a.endedAt)
+        .slice(0, 5)
+        .map((session) => ({
+          key: `record:${session.id}`,
+          group: '집중 기록',
+          label: named.get(session.taskId)!.title,
+          note: `${dayName(recordDay(session.startedAt))} ${timeOf(session.startedAt)} – ${timeOf(session.endedAt)}`,
+          end: span(session.seconds),
+          color: colourOf(named.get(session.taskId)!.projectId),
+          go: () => go.day(recordDay(session.startedAt)),
         })),
     );
     if (fit(settingsLabel, words))
@@ -301,7 +315,7 @@ export default function Finder({
           aria-activedescendant={found.length ? `finder-row-${active}` : undefined}
           autoComplete="off"
           spellCheck={false}
-          placeholder="업무, 일정, 프로젝트, 날짜 찾기"
+          placeholder="업무, 일정, 기록, 날짜 찾기"
           value={text}
           onChange={(event) => {
             setText(event.target.value);
@@ -333,7 +347,7 @@ export default function Finder({
             >
               <i aria-hidden="true">{one.icon || <b />}</i>
               <span>
-                <strong>{marked(one.label, words)}</strong>
+                <strong>{one.key.startsWith('new-') ? one.label : marked(one.label, words)}</strong>
                 {one.note && <small className="num">{one.note}</small>}
               </span>
               {one.end && <em className="num">{one.end}</em>}

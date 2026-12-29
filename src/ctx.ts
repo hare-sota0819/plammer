@@ -32,6 +32,13 @@ export type Ctx = {
   open: (dialog: DialogState) => void;
   /** Opens a menu at the pointer, for a right-click or a menu button. */
   menu: (event: MouseEvent, label: string, items: MenuEntry[]) => void;
+  /** Everything that can be done with a task, wherever it stands; `first` goes at the top. */
+  taskMenu: (event: MouseEvent, task: Task, first?: MenuEntry[]) => void;
+  /** The task being dragged from a list, to be let go on a day's hours. */
+  carried: Task | null;
+  carry: (task: Task | null) => void;
+  /** Sets an hour aside for a task, from then on. */
+  planTask: (task: Task, startAt: number) => void;
   /** Opens the list for moving to another task, under the control that asks: a project's tasks, or the projects. */
   pick: (anchor: HTMLElement | null, projectId?: string) => void;
   run: Run;

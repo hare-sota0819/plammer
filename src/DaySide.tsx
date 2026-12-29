@@ -201,7 +201,7 @@ export function TaskPanel({
       )}
       <button
         className="secondary wide task-finish"
-        onClick={() => void run('task:complete', { id: task.id, completed: !task.completed })}
+        onClick={() => ctx.finish(task, !task.completed)}
       >
         {task.completed ? '완료 취소' : '업무 완료'}
       </button>
@@ -273,6 +273,7 @@ export function Unscheduled({
                 key={task.id}
                 className={`pc${ctx.selectedId === task.id ? ' selected' : ''}`}
                 style={pc(ctx.project(task)?.color)}
+                onContextMenu={(event) => ctx.taskMenu(event, task)}
               >
                 <i />
                 <button className="un-open" title={task.title} onClick={() => ctx.selectTask(task)}>
@@ -297,7 +298,16 @@ export function Unscheduled({
         )}
         {count > 0 && (
           <p className="side-hint">
-            <b>+</b> 버튼을 누르면 {ctx.day === ctx.today ? '오늘' : '이날'} 시간표에 넣을 수 있어요
+            {phone || isMac || ctx.day < ctx.today ? (
+              <>
+                <b>+</b> 버튼을 누르면 {ctx.day === ctx.today ? '오늘' : '이날'} 시간표에 넣을 수
+                있어요
+              </>
+            ) : (
+              <>
+                시간표로 끌어다 놓거나 <b>+</b>를 누르면 시간이 정해져요
+              </>
+            )}
           </p>
         )}
         <button className="new-task" onClick={() => newTask()}>
@@ -326,6 +336,15 @@ export function Unscheduled({
               key={task.id}
               className={`pc${ctx.selectedId === task.id ? ' selected' : ''}`}
               style={pc(ctx.project(task)?.color)}
+              onContextMenu={(event) => ctx.taskMenu(event, task)}
+              // Dragged onto the day, it gets its time where it is let go.
+              draggable={!phone && !isMac}
+              onDragStart={(event) => {
+                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.setData('text/plain', task.title);
+                ctx.carry(task);
+              }}
+              onDragEnd={() => ctx.carry(null)}
             >
               <i />
               <button className="un-open" title={task.title} onClick={() => ctx.selectTask(task)}>

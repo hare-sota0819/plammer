@@ -1,6 +1,8 @@
 // The preload bridge reports the host OS. Apple Reminders/Calendar and the
 // menu-bar timer exist only on macOS; every other feature is shared.
 export const platform = window.focusdesk?.platform ?? 'darwin';
+/** The app opened in a browser instead of in the desktop window. */
+export const isWeb = platform === 'web';
 export const isMac = platform === 'darwin';
 export const deviceName = isMac ? 'Mac' : platform === 'web' ? '기기' : 'PC';
 export const settingsLabel = isMac ? '설정 및 연동' : '설정';

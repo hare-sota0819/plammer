@@ -17,7 +17,7 @@ function workspace(t, options = {}) {
   let now = Date.now() - 24 * 60 * MIN;
   const open = () =>
     createHost({
-      dbPath: path.join(dir, 'archive.sqlite'),
+      dir,
       now: () => now,
       emit: (kind, value) => events.push([kind, value]),
       keepRunning: true,

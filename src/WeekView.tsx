@@ -471,6 +471,28 @@ export default function WeekView({
           className={`week-grid${held ? ' busy' : ''}`}
           ref={grid}
           style={{ height, '--tall': `${TALL}px` } as CSSProperties}
+          onDragOver={(event) => {
+            if (!ctx.carried) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'move';
+            const at = under(event.clientX, event.clientY),
+              range = ranges[at.index],
+              start = Math.min(range.end - HOUR, Math.max(range.start, snap(at.time, range.start)));
+            setHeld((old) =>
+              old?.start === start ? old : { id: 'new', kind: 'make', start, end: start + HOUR },
+            );
+          }}
+          onDragLeave={(event) => {
+            if (ctx.carried && !event.currentTarget.contains(event.relatedTarget as Node | null))
+              setHeld(null);
+          }}
+          onDrop={(event) => {
+            if (!ctx.carried || !held) return;
+            event.preventDefault();
+            ctx.planTask(ctx.carried, held.start);
+            ctx.carry(null);
+            setHeld(null);
+          }}
           onPointerMove={(event) => {
             if (event.pointerType !== 'mouse' || held || event.buttons) return;
             if ((event.target as Element).closest('.week-block')) return setSpot(null);
@@ -585,7 +607,7 @@ export default function WeekView({
                       height: Math.max(LEAST, ((riding.to - riding.from) / HOUR) * TALL) - 2,
                     }}
                   >
-                    <b>{holding?.label || '새 일정'}</b>
+                    <b>{holding?.label || ctx.carried?.title || '새 일정'}</b>
                     <span className="num">
                       {timeOf(held.start)} – {timeOf(held.end)}
                       {held.kind !== 'move' && ` · ${span((held.end - held.start) / 1000)}`}

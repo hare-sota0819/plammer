@@ -6,7 +6,10 @@ export type Host = {
   close(): void;
 };
 export function createHost(options: {
-  dbPath: string;
+  dir: string;
+  dump?: (store: { db: { db: unknown } }) => Uint8Array;
+  put?: (file: string, data: Uint8Array) => unknown;
+  room?: () => Promise<unknown>;
   now?: () => number;
   emit?: (kind: HostEvent, value: unknown) => void;
   keepRunning?: boolean;

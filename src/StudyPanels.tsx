@@ -23,6 +23,7 @@ import StepsEditor from './StepsEditor';
 import { dayQueue } from './queue';
 import { UNITS } from './ui';
 import { projectTitle, shortDay, shortDuration } from './utils';
+import type { Ctx } from './ctx';
 import { usePhone } from './phone';
 import { useHold } from './phone-drag';
 import { ChoiceRow } from './PhoneField';
@@ -373,6 +374,7 @@ export function DayPlan({
   today,
   seconds,
   onOpen,
+  ctx,
   run,
   menu,
 }: {
@@ -381,6 +383,7 @@ export function DayPlan({
   today: string;
   seconds: number;
   onOpen: (task: Task) => void;
+  ctx: Ctx;
   run: Run;
   /** On a phone a row's small buttons give way to one that opens them as a menu. */
   menu?: (event: MouseEvent, label: string, items: MenuEntry[]) => void;
@@ -464,8 +467,14 @@ export function DayPlan({
     },
     sortable,
   );
+  const queueTo = (task: Task, change: object, said: string) =>
+    void run<{ undo?: number }>('task:extras', { id: task.id, ...change }).then(
+      (result) => result && ctx.undoable(said, result.undo),
+    );
   const postpone = (task: Task) =>
-    void run('task:extras', { id: task.id, queueDay: shiftDay(today, 1), postpone: true });
+    queueTo(task, { queueDay: shiftDay(today, 1), postpone: true }, '내일 큐로 미뤘어요.');
+  const unqueue = (task: Task) =>
+    queueTo(task, { queueDay: '' }, `${day === today ? '오늘' : '이날'} 큐에서 뺐어요.`);
   const rowMenu = (task: Task, index: number) => (event: MouseEvent) => {
     event.preventDefault();
     menu?.(event, task.title, [
@@ -485,7 +494,7 @@ export function DayPlan({
         : []),
       {
         label: '큐에서 빼기',
-        onSelect: () => void run('task:extras', { id: task.id, queueDay: '' }),
+        onSelect: () => unqueue(task),
       },
     ]);
   };
@@ -553,7 +562,7 @@ export function DayPlan({
                 className={`queue-row ${task.completed ? 'done' : ''}`}
                 key={task.id}
                 data-hold={sortable ? '' : undefined}
-                onContextMenu={menu && rowMenu(task, index)}
+                onContextMenu={menu ? rowMenu(task, index) : (event) => ctx.taskMenu(event, task)}
               >
                 <span>{task.completed ? <Check size={11} /> : index + 1}</span>
                 <button onClick={() => onOpen(task)}>
@@ -626,7 +635,7 @@ export function DayPlan({
                     className="icon-button"
                     aria-label={`${task.title} 큐에서 빼기`}
                     title="큐에서 빼기"
-                    onClick={() => void run('task:extras', { id: task.id, queueDay: '' })}
+                    onClick={() => unqueue(task)}
                   >
                     <X />
                   </button>

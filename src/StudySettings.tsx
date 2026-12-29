@@ -1,15 +1,25 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import type { SettingsPage, Snapshot, StudyPreferences } from './types';
+import type { Preferences, SettingsPage, Snapshot, StudyPreferences } from './types';
 import { isMac } from './platform';
 import { errors } from './utils';
-import { playSound } from './sound';
+import { playSound, tap } from './sound';
 import './features.css';
 import { isWeb } from './phone';
 import { Choice as ListChoice } from './PhoneField';
+import { SIZES } from './size';
 import { PointPicker, tryPoint } from './Point';
 
 const api = window.focusdesk;
 type Patch = Partial<StudyPreferences>;
+
+const AHEAD: [number, string][] = [
+  [-1, '알리지 않음'],
+  [0, '시작할 때'],
+  [5, '5분 전'],
+  [10, '10분 전'],
+  [30, '30분 전'],
+  [60, '1시간 전'],
+];
 
 // A preset only fills in the options below it; every one of them can still be changed afterwards.
 const PRESETS: {
@@ -274,6 +284,26 @@ export default function StudySettings({
             </div>
           </div>
         )}
+        <div className="setting-row">
+          <span>
+            글자 크기
+            {!isWeb && <small>{isMac ? '⌘' : 'Ctrl'}을 누른 채 +, −로도 바꿀 수 있어요.</small>}
+          </span>
+          <div className="segmented size-pick" role="group" aria-label="글자 크기">
+            {SIZES.map(([value, name]) => (
+              <button
+                key={value}
+                type="button"
+                aria-label={name}
+                title={name}
+                aria-pressed={settings.textSize === value}
+                onClick={() => update({ textSize: value })}
+              >
+                가
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="setting-row point-row">
           <span>
             강조색
@@ -294,6 +324,21 @@ export default function StudySettings({
               });
             }}
           />
+        </div>
+        <div className="setting-row">
+          <span>한 주의 시작</span>
+          <div className="segmented" role="group" aria-label="한 주의 시작">
+            {([0, 1] as const).map((day) => (
+              <button
+                key={day}
+                type="button"
+                aria-pressed={settings.weekStart === day}
+                onClick={() => update({ weekStart: day })}
+              >
+                {day ? '월요일' : '일요일'}
+              </button>
+            ))}
+          </div>
         </div>
       </Section>
 
@@ -407,6 +452,45 @@ export default function StudySettings({
         )}
       </Section>
 
+      <Section page="alerts" title="알림">
+        {isWeb ? (
+          <WebAlerts on={settings.notifications} update={update} />
+        ) : (
+          <Toggle
+            label={isMac ? 'Mac 알림' : 'PC 알림'}
+            hint="집중과 휴식이 끝날 때, 계획과 일정이 다가올 때, 마감을 알려요."
+            checked={settings.notifications}
+            onChange={(value) =>
+              void api
+                .command('settings:update', { notifications: value })
+                .catch((error) => onError(errors(error)))
+            }
+          />
+        )}
+        <Choice
+          label="일정"
+          hint="일정마다 따로 정할 수도 있어요."
+          value={settings.eventAlert}
+          disabled={!settings.notifications}
+          options={AHEAD}
+          onChange={(value) => update({ eventAlert: value })}
+        />
+        <Choice
+          label="시간 계획"
+          value={settings.planAlert}
+          disabled={!settings.notifications}
+          options={AHEAD}
+          onChange={(value) => update({ planAlert: value })}
+        />
+        <Choice
+          label="마감 시각이 있는 업무"
+          value={settings.dueAlert}
+          disabled={!settings.notifications}
+          options={[...AHEAD, [180, '3시간 전'], [1440, '하루 전']]}
+          onChange={(value) => update({ dueAlert: value })}
+        />
+      </Section>
+
       <Section page="sound" title="알림음 · 기록">
         <Choice
           label="소리"
@@ -441,6 +525,15 @@ export default function StudySettings({
             />
           </label>
         )}
+        <Toggle
+          label="누를 때 나는 소리"
+          hint="업무를 끝내거나 타이머를 시작할 때 작게 톡 소리가 나요."
+          checked={settings.tapSound}
+          onChange={(value) => {
+            update({ tapSound: value });
+            if (value) tap('done', settings.soundVolume);
+          }}
+        />
         {/* A phone has no keyboard or mouse to watch. */}
         {!isWeb &&
           number(
@@ -508,16 +601,6 @@ export default function StudySettings({
 
       <Section page="desktop" title="데스크톱">
         <Toggle
-          label="데스크톱 알림"
-          hint="집중과 휴식이 끝날 때, 계획한 시간, 마감을 알려요."
-          checked={settings.notifications}
-          onChange={(value) =>
-            void api
-              .command('settings:update', { notifications: value })
-              .catch((error) => onError(errors(error)))
-          }
-        />
-        <Toggle
           label="전역 단축키"
           hint={`일시정지·계속 ${keys(data.shortcuts.toggle)} · 종료 ${keys(data.shortcuts.stop)} · 미니 타이머 ${keys(data.shortcuts.widget)}`}
           checked={settings.shortcuts}
@@ -546,5 +629,38 @@ export default function StudySettings({
         </div>
       </Section>
     </>
+  );
+}
+
+/**
+ * On a phone the browser has to be asked first, and only from a press; what it says is final until
+ * the user changes it in the phone's own settings.
+ */
+function WebAlerts({ on, update }: { on: boolean; update: (patch: Partial<Preferences>) => void }) {
+  const can = 'Notification' in window,
+    [state, setState] = useState(can ? Notification.permission : 'denied');
+  const hint = !can
+    ? '이 브라우저에서는 알림을 쓸 수 없어요. 아이폰은 홈 화면에 추가한 뒤에 켤 수 있어요.'
+    : state === 'denied'
+      ? '막혀 있어요. 폰 설정에서 이 앱의 알림을 허용하면 켤 수 있어요.'
+      : '앱을 켜 둔 동안 집중이 끝날 때, 계획과 일정이 다가올 때 알려요.';
+  return (
+    <label className="setting-row study-toggle">
+      <span>
+        알림
+        <small>{hint}</small>
+      </span>
+      <input
+        type="checkbox"
+        disabled={!can || state === 'denied'}
+        checked={on && state === 'granted'}
+        onChange={async (event) => {
+          if (!event.target.checked) return update({ notifications: false });
+          const answer = state === 'granted' ? state : await Notification.requestPermission();
+          setState(answer);
+          if (answer === 'granted') update({ notifications: true });
+        }}
+      />
+    </label>
   );
 }

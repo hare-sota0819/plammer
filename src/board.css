@@ -63,6 +63,9 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.choosing .task-card-main:hover:not(:disabled) {
+  background: none;
+}
 .pick-bar {
   position: sticky;
   z-index: 6;

@@ -34,7 +34,7 @@ const {
 } = require('./records.cjs');
 const { createExtras } = require('./extras.cjs');
 const { createData, text } = require('./data.cjs');
-const { withDefaults, pickPreferences } = require('./prefs.cjs');
+const { withDefaults } = require('./prefs.cjs');
 const { createFold, inside } = require('./mini.cjs');
 const brand = require('./brand.cjs');
 const { adopt, sweep } = require('./adopt.cjs');
@@ -282,8 +282,17 @@ function syncChrome() {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.setBackgroundColor(paper());
     if (!isMac)
-      mainWindow.setTitleBarOverlay({ color: '#00000000', symbolColor: ink(), height: STRIP });
+      mainWindow.setTitleBarOverlay({ color: '#00000000', symbolColor: ink(), height: strip() });
   }
+}
+/** How large the main window is drawn, as chosen in the settings: 1 for as it was designed. */
+const drawn = () => withDefaults(store.getSetting('preferences', {})).textSize / 100;
+/** The strip the window is dragged by; Windows' own buttons sit in it, so they keep its height. */
+const strip = () => Math.round(STRIP * drawn());
+function applySize() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.setZoomFactor(drawn());
+  syncChrome();
 }
 function snapshot() {
   const base = store.snapshot();
@@ -547,7 +556,7 @@ function createMain() {
         minWidth: Math.min(MIN_SIZE.width, area.width),
         minHeight: Math.min(MIN_SIZE.height, area.height),
         titleBarStyle: 'hidden',
-        titleBarOverlay: { color: '#00000000', symbolColor: ink(), height: STRIP },
+        titleBarOverlay: { color: '#00000000', symbolColor: ink(), height: strip() },
         icon: iconFile,
       };
   // Reopen where the window was left, unless that monitor is gone.
@@ -580,6 +589,9 @@ function createMain() {
     },
   });
   secure(mainWindow);
+  // By itself: the mini timer is the same page and is as large as its window.
+  mainWindow.webContents.setZoomMode('isolated');
+  mainWindow.webContents.on('dom-ready', applySize);
   load(mainWindow);
   mainWindow.once('ready-to-show', () => {
     if (!startHidden) mainWindow.show();
@@ -1278,6 +1290,7 @@ function setupIPC() {
           result = store.updatePreferences(p);
           extras.applyPrefs();
           applyAppearance();
+          if (p.textSize !== undefined) applySize();
           fold.hold('pinned', !foldingOn());
           if (p.autoUpdate === true && !testing) void updater.check();
           break;
@@ -1448,26 +1461,7 @@ function setupIPC() {
             throw new Error('메인 앱에서 워크스페이스를 바꿔 주세요.');
           if (command === 'space:open') result = { saved: openSpace(text(p.id, 100)) };
           else if (command === 'space:add') {
-            // Checked before anything is made: a goal is optional, a wrong one is not.
-            const goal = store.validateGoal(
-              p.goalName ?? '',
-              p.goalDate ?? '',
-              p.goalEndDate ?? '',
-            );
-            const colour = pickPreferences({ pointColor: p.pointColor });
-            const made = spaces.add(p.name);
-            const saved = openSpace(made.id);
-            if (goal.name)
-              store.setSetting('preferences', {
-                ...store.getSetting('preferences', {}),
-                goalName: goal.name,
-                goalDate: goal.date,
-                goalEndDate: goal.endDate,
-              });
-            store.adoptGoal();
-            // The colour it is marked in, where one was chosen with its name.
-            if (colour.pointColor) store.updatePreferences(colour);
-            result = { id: made.id, saved };
+            result = spaces.begin(p, openSpace);
           } else if (command === 'space:rename') result = spaces.rename(text(p.id, 100), p.name);
           else if (command === 'space:export') {
             const space = spaces.find(text(p.id, 100));
@@ -1516,21 +1510,10 @@ function setupIPC() {
         }
         // A whole project goes to another workspace, with its tasks, plans and records.
         case 'project:send': {
-          const id = text(p.id),
-            entry = spaces.find(text(p.spaceId, 100)),
-            project = store.projects().find((one) => one.id === id);
-          if (!entry || entry.id === spaces.index.current || !project || project.isInbox)
-            throw new Error('옮길 워크스페이스를 확인해 주세요.');
-          if (store.task(timer.state?.taskId || '')?.projectId === id) timer.stop();
-          const rows = store.rowsOf({ projects: [id] });
-          spaces.within(entry, (other) => {
-            rows.projects[0].position = other.nextProjectPosition();
-            other.within(() => other.insertRows(rows));
+          const id = text(p.id);
+          result = spaces.send(id, text(p.spaceId, 100), () => {
+            if (store.task(timer.state?.taskId || '')?.projectId === id) timer.stop();
           });
-          store.dropRows(rows);
-          store.journal.lose(rows);
-          spaces.noteSummary(entry);
-          result = { name: entry.name };
           break;
         }
         default: {

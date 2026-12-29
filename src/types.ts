@@ -72,8 +72,6 @@ export type Plan = {
   /** The Google Calendar event the plan was copied to, if any. */
   googleEventId?: string;
   googleCalendarId?: string;
-  /** Calendars shown or hidden here, whatever is ticked in Google. */
-  googleCalendars?: Record<string, boolean>;
 };
 /** Time set aside again and again: how, and from when. */
 export type PlanSeries = { id: string; taskId: string; repeat: Repeat; startDay: string };
@@ -272,6 +270,8 @@ export type Preferences = StudyPreferences & {
   googleEnabled?: boolean;
   /** The calendar whose events are shown. Empty: every calendar ticked in Google Calendar. */
   googleCalendarId?: string;
+  /** Calendars shown or hidden here, whatever is ticked in Google. */
+  googleCalendars?: Record<string, boolean>;
   /** The calendar time plans are copied to. Empty: the account's own. */
   googlePlanCalendarId?: string;
 };
@@ -310,6 +310,7 @@ export type SpaceRecords = {
   projects: Project[];
   tasks: Task[];
   sessions: Session[];
+  dones: Done[];
 };
 export type Snapshot = {
   /** The spaces, the open one, and the ones statistics count. */
@@ -366,6 +367,8 @@ export type Snapshot = {
       color: string;
       /** The own calendar of its account, where there are several accounts. */
       own?: boolean;
+      /** Which account it is of (`accounts`). */
+      slot?: number;
     }[];
     events: CalendarEvent[];
     /** From when to when they were read. */
@@ -412,6 +415,7 @@ export type SettingsPage =
   | 'study'
   | 'timer'
   | 'rest'
+  | 'alerts'
   | 'sound'
   | 'goal'
   | 'desktop'

@@ -438,11 +438,11 @@ function TrashList({ ctx, items }: { ctx: Ctx; items: Trashed[] }) {
   const facts = ({ kind, detail }: Trashed) =>
     [
       KINDS[kind],
-      detail.tasks && `업무 ${detail.tasks}개`,
-      detail.seconds && detail.seconds >= 60 && `집중 ${span(detail.seconds)}`,
+      kind === 'project' && !!detail.tasks && `업무 ${detail.tasks}개`,
+      kind !== 'session' && !!detail.seconds && detail.seconds >= 60 && `집중 ${span(detail.seconds)}`,
       kind === 'session' &&
         detail.startedAt &&
-        `${new Date(detail.startedAt).getMonth() + 1}월 ${new Date(detail.startedAt).getDate()}일`,
+        `${new Date(detail.startedAt).getMonth() + 1}월 ${new Date(detail.startedAt).getDate()}일 ${span(detail.seconds || 0)}`,
     ]
       .filter(Boolean)
       .join(' · ');

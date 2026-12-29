@@ -59,7 +59,9 @@ export function spaceMenuItems({
   return [
     ...data.spaces.list.map((space) => ({
       label: space.name,
-      note: spaceFacts(space),
+      note: space.empty
+        ? '비어 있어요'
+        : `프로젝트 ${space.projects}개${space.sessions ? ` · 집중 ${span(space.seconds)}` : ''}`,
       mark: <SpaceMark space={space} />,
       checked: space.current,
       onSelect: () => {

@@ -101,7 +101,6 @@ export default function DayView({
   searchRef,
   matches,
   events,
-  taskMenu,
   startSelected,
   newTask,
 }: {
@@ -113,12 +112,11 @@ export default function DayView({
   matches: (task: Task) => boolean;
   /** What the connected calendars hold, without the copies of the app's own plans. */
   events: CalendarEvent[];
-  taskMenu: (event: MouseEvent, task: Task, first: MenuEntry[]) => void;
   /** The same as the timer's own start button. */
   startSelected: () => void;
   newTask: (title?: string) => void;
 }) {
-  const { data, now, day, today, current, selectedId, run } = ctx;
+  const { data, now, day, today, current, selectedId, run, taskMenu } = ctx;
   const scroller = useRef<HTMLDivElement>(null),
     strip = useRef<HTMLDivElement>(null),
     top = useRef<HTMLElement>(null),
@@ -1012,7 +1010,26 @@ export default function DayView({
           />
         ) : (
           <div
-            className="day-line"
+            className={`day-line${ctx.carried ? ' taking' : ''}`}
+            onDragOver={(event) => {
+              if (!ctx.carried || day < today) return;
+              event.preventDefault();
+              event.dataTransfer.dropEffect = 'move';
+              const y = event.clientY - event.currentTarget.getBoundingClientRect().top,
+                first = isToday ? Math.ceil(now / (15 * MINUTE)) * 15 * MINUTE : range.start,
+                time = Math.max(first, Math.round(line.time(y) / (15 * MINUTE)) * 15 * MINUTE);
+              if (ghost?.time !== time) setGhost({ time, y: Math.max(y, isToday ? nowY : 0) });
+            }}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setGhost(null);
+            }}
+            onDrop={(event) => {
+              if (!ctx.carried || !ghost) return;
+              event.preventDefault();
+              ctx.planTask(ctx.carried, ghost.time);
+              ctx.carry(null);
+              setGhost(null);
+            }}
             style={{ height: waiting ? Math.max(line.height, firstY + 80) : line.height }}
           >
             {line.marks.map(({ time, y, soft }, index) =>
@@ -1039,7 +1056,12 @@ export default function DayView({
                 <time>{timeOf(aimed.from)}</time>
               </div>
             )}
-            {ghost && (
+            {ghost && ctx.carried && (
+              <div className="day-land num" style={{ top: ghost.y }}>
+                <time>{timeOf(ghost.time)}</time>
+              </div>
+            )}
+            {ghost && !ctx.carried && (
               <div className="day-ghost num" style={{ top: ghost.y }} aria-hidden="true">
                 <i>
                   <svg viewBox="0 0 12 12">

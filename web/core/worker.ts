@@ -4,11 +4,12 @@ import './node/buffer';
 import sqlite3InitModule, { type Database, type Sqlite3Static } from '@sqlite.org/sqlite-wasm';
 import wasmUrl from '@sqlite.org/sqlite-wasm/sqlite3.wasm?url';
 import { configure } from './node/sqlite.cjs';
+import { configure as configureFiles } from './node/fs.cjs';
+import { memoryShelf, poolShelf, type Bytes, type Shelf } from './disk';
 import { createHost, type Host } from './host.cjs';
 import { openKept, type Kept } from './kept';
 import type { Reply, Request, Storage } from './messages';
 
-const DB_PATH = '/plammer.sqlite';
 const LOCKED = `다른 탭에서 ${__APP_NAME__}가 열려 있어요. 그 탭을 닫고 새로고침해 주세요.`;
 const send = (reply: Reply) => postMessage(reply);
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -36,8 +37,8 @@ async function lock() {
 
 type Opened = {
   storage: Storage;
-  open: (path: string) => Database;
-  /** Writes the database out, where the database does not do so itself. */
+  shelf: Shelf;
+  /** Writes the databases out, where they do not do so themselves. */
   save?: () => Promise<void>;
 };
 async function openOpfs(sqlite3: Sqlite3Static): Promise<Opened> {
@@ -47,37 +48,37 @@ async function openOpfs(sqlite3: Sqlite3Static): Promise<Opened> {
     forceReinitIfPreviouslyFailed: true,
   };
   const pool = await sqlite3.installOpfsSAHPoolVfs(options);
-  return { storage: 'opfs', open: (path) => new pool.OpfsSAHPoolDb(path) };
+  return { storage: 'opfs', shelf: poolShelf(pool) };
 }
+/** The first database has a place of its own in what is kept; the others go by their paths. */
+const placeOf = (path: string) => (path === '/plammer.sqlite' ? 'database' : `database:${path}`);
 async function openInMemory(sqlite3: Sqlite3Static, kept: Kept | null): Promise<Opened> {
-  const { capi, wasm, oo1 } = sqlite3;
-  const bytes = await kept?.get<Uint8Array>('database');
-  let db: Database;
-  const open = () => {
-    db = new oo1.DB(':memory:', 'c');
-    if (bytes) {
-      const pointer = wasm.allocFromTypedArray(bytes);
-      db.checkRc(
-        capi.sqlite3_deserialize(
-          db.pointer!,
-          'main',
-          pointer,
-          bytes.byteLength,
-          bytes.byteLength,
-          capi.SQLITE_DESERIALIZE_FREEONCLOSE | capi.SQLITE_DESERIALIZE_RESIZEABLE,
-        ),
-      );
-    }
-    return db;
-  };
+  const files: Bytes = new Map(),
+    stale = new Set<string>();
+  const paths = ['/plammer.sqlite', ...((await kept?.get<string[]>('databases')) ?? [])];
+  for (const path of paths) {
+    const bytes = await kept?.get<Uint8Array>(placeOf(path));
+    if (bytes) files.set(path, bytes);
+  }
+  const shelf = memoryShelf(sqlite3, files, (path) => stale.add(path));
   return {
     storage: kept ? 'indexeddb' : 'memory',
-    open,
-    save: kept ? () => kept.set('database', capi.sqlite3_js_db_export(db)) : undefined,
-  };
+    shelf,
+    save:
+      kept &&
+      (async () => {
+        const open = shelf.gather();
+        const due = new Set([...open, ...stale]);
+        stale.clear();
+        for (const path of due) await kept.set(placeOf(path), files.get(path));
+        await kept.set(
+          'databases',
+          [...files.keys()].filter((path) => path !== '/plammer.sqlite'),
+        );
+      }),
+  } as Opened;
 }
-async function openStorage(sqlite3: Sqlite3Static): Promise<Opened> {
-  const kept = await openKept().catch(() => null);
+async function openStorage(sqlite3: Sqlite3Static, kept: Kept | null): Promise<Opened> {
   const before = await kept?.get<Storage>('storage');
   // A browser stays with the storage it began with. Falling back from OPFS just because it failed
   // once would show an empty workspace in place of the real one.
@@ -142,8 +143,16 @@ async function start(wanted: string) {
   });
   const load = sqlite3InitModule as (options: object) => Promise<Sqlite3Static>;
   const sqlite3 = await load({ locateFile: () => new URL(wasmUrl, import.meta.url).href });
-  const opened = await openStorage(sqlite3);
-  configure(sqlite3, opened.open);
+  const kept = await openKept().catch(() => null),
+    opened = await openStorage(sqlite3, kept),
+    { shelf } = opened;
+  configure(sqlite3, shelf.open);
+  // The list of workspaces. Without it, it is made again from the databases themselves.
+  configureFiles(
+    { ...shelf, keep: (list) => void kept?.set('spaces', list).catch(console.error) },
+    await kept?.get<string>('spaces'),
+  );
+  await shelf.room();
   const notice = (value: string) => send({ type: 'event', kind: 'notice', value });
   let warned = false;
   if (opened.save)
@@ -154,7 +163,10 @@ async function start(wanted: string) {
   // A made-up workspace to look at (?seed=demo); it only ever fills a database nobody has used.
   const seed = wanted ? (await import('./demo-seed.cjs')).SEEDS[wanted] : undefined;
   host = createHost({
-    dbPath: DB_PATH,
+    dir: '',
+    dump: (store) => sqlite3.capi.sqlite3_js_db_export(store.db.db as Database),
+    put: shelf.put,
+    room: shelf.room,
     keepRunning: true,
     version: __APP_VERSION__,
     seed,

@@ -72,6 +72,7 @@ class GoogleAccounts {
             // Only the first account's own calendar is the one meant when none is named.
             primary: calendar.primary && account === this.first,
             own: calendar.primary,
+            slot: account.slot,
           })),
         ),
       ),
