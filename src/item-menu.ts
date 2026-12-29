@@ -4,7 +4,7 @@ import type { MenuEntry } from './ContextMenu';
 import type { DayItem } from './day-items';
 import type { Carried, EventEdit, Plan } from './types';
 import { fieldsOf, seriesOf } from './item-fields';
-import { errors } from './utils';
+import { after, errors, span } from './utils';
 import { planDone } from './day-items';
 
 /** What a right-click on a thing of the calendar offers. What needs an answer opens its card. */
@@ -23,6 +23,7 @@ export function itemMenu(ctx: Ctx, item: DayItem, day: string, open: () => void)
           label: done ? '완료 취소' : '완료',
           onSelect: () => ctx.finish(task, !done, plan),
         },
+        lengthMenu(ctx, plan),
         {
           label: '계획 복제',
           onSelect: () =>
@@ -76,6 +77,45 @@ export async function dropPlan(ctx: Ctx, plan: Plan) {
     `계획을 삭제했어요.${told?.googleError ? ` Google 캘린더의 일정은 삭제하지 못했어요. ${told.googleError}` : ''}`,
     told?.undo,
   );
+}
+/** Gives a plan other times, and says so with the way back. */
+export async function movePlan(
+  ctx: Ctx,
+  plan: Plan,
+  times: { startAt: number; endAt: number },
+  said: string,
+) {
+  const told = await ctx.run<Plan & Carried & { undo?: number }>('plan:move', {
+    id: plan.id,
+    ...times,
+  });
+  if (told)
+    ctx.undoable(
+      `${said}${told.googleError ? ` Google 캘린더의 일정은 바꾸지 못했어요. ${told.googleError}` : ''}`,
+      told.undo,
+    );
+  return told;
+}
+/** How long a plan is, to be changed at a press. */
+export function lengthMenu(ctx: Ctx, plan: Plan): MenuEntry {
+  const now = Math.round((plan.endAt - plan.startAt) / 60000);
+  return {
+    label: '길이',
+    note: span(now * 60),
+    more: [15, 30, 45, 60, 90, 120, 180].map((minutes) => ({
+      label: span(minutes * 60),
+      checked: minutes === now,
+      onSelect: () => {
+        if (minutes !== now)
+          void movePlan(
+            ctx,
+            plan,
+            { startAt: plan.startAt, endAt: plan.startAt + minutes * 60000 },
+            `계획을 ${after(span(minutes * 60), '으로', '로')} 바꿨어요.`,
+          );
+      },
+    })),
+  };
 }
 /** Takes away an event that does not repeat and has no guests. */
 export async function dropEvent(ctx: Ctx, id: string) {

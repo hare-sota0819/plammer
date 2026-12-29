@@ -925,7 +925,7 @@ export default function ItemEditor({
           aria-label={kind === 'goal' ? '목표 이름' : kind === 'event' ? '일정 이름' : '업무 이름'}
           rows={1}
           maxLength={kind === 'goal' ? 60 : 500}
-          placeholder={making ? '새 일정' : NAMELESS}
+          placeholder={making ? '제목' : NAMELESS}
           value={form.title}
           disabled={busy}
           onChange={(change) => set({ title: change.target.value.replace(/\n/g, ' ') })}

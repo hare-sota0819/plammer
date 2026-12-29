@@ -2,12 +2,13 @@ import { useState, type CSSProperties } from 'react';
 import { Plus } from 'lucide-react';
 import { ColourPanel } from './ColourPanel';
 import { Picture } from './pictures';
-import { PROJECT_COLOURS } from './utils';
+import { MORE_COLOURS, PROJECT_COLOURS } from './utils';
 
 const pc = (color: string) => ({ '--pc': color }) as CSSProperties;
-const NAMES = ['보라', '파랑', '초록', '주황', '분홍', '회색'];
+const COLOURS = [...PROJECT_COLOURS, ...MORE_COLOURS],
+  NAMES = ['보라', '파랑', '초록', '주황', '분홍', '회색', '다홍', '청록', '자주', '올리브', '남색', '갈색'];
 
-/** The six colours to press, and behind the + any other. */
+/** The twelve colours to press, and behind the + any other. */
 export function ProjectColourPicker({
   value,
   name,
@@ -22,13 +23,13 @@ export function ProjectColourPicker({
   onChange: (colour: string) => void;
 }) {
   const [open, setOpen] = useState(false),
-    // The last colour from outside the six stays in the row while the dialog is open.
-    [own, setOwn] = useState(PROJECT_COLOURS.includes(value) ? '' : value);
+    // The last colour from outside them stays in the row while the dialog is open.
+    [own, setOwn] = useState(COLOURS.includes(value) ? '' : value);
   const pick = (colour: string) => {
-    if (!PROJECT_COLOURS.includes(colour)) setOwn(colour);
+    if (!COLOURS.includes(colour)) setOwn(colour);
     if (colour !== value) onChange(colour);
   };
-  const extra = PROJECT_COLOURS.includes(value) ? own : value;
+  const extra = COLOURS.includes(value) ? own : value;
   const swatch = (colour: string, label: string) => (
     <button
       type="button"
@@ -45,7 +46,7 @@ export function ProjectColourPicker({
   return (
     <>
       <div className="color-options" role="group" aria-label="프로젝트 색상">
-        {PROJECT_COLOURS.map((colour, i) => swatch(colour, NAMES[i]))}
+        {COLOURS.map((colour, i) => swatch(colour, NAMES[i]))}
         {extra && swatch(extra, extra)}
         <button
           type="button"

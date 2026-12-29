@@ -131,16 +131,21 @@ export default function CalendarView({
   const { data, day, today, now, cards } = ctx,
     settings = data.settings;
   const [month, setMonth] = useState(monthOf(day)),
-    [weekFrom, setWeek] = useState(weekOf(day));
-  // A finger turns the month as it turns the day.
-  const phone = usePhone(),
-    byWeek = !phone && settings.calendarView === 'week',
-    grid = useRef<HTMLDivElement>(null);
+    // A finger turns the month as it turns the day.
+    phone = usePhone(),
+    byWeek = settings.calendarView === 'week';
+  // A phone has room for three days by the hour, from any day on.
+  const stretch = phone ? 3 : 7,
+    fromOf = (key: string) => (phone ? key : weekOf(key)),
+    [weekFrom, setWeek] = useState(fromOf(day));
+  const grid = useRef<HTMLDivElement>(null),
+    hours = useRef<HTMLDivElement>(null);
   const turn = (step: number) =>
     byWeek
-      ? setWeek((shown) => (step ? nextDay(shown, step * 7) : weekOf(today)))
+      ? setWeek((shown) => (step ? nextDay(shown, step * stretch) : fromOf(today)))
       : setMonth((shown) => (step ? shiftMonth(shown, step) : monthOf(today)));
-  useSwipe(grid, turn, phone);
+  useSwipe(grid, turn, phone && !byWeek);
+  useSwipe(hours, turn, phone && byWeek);
   useTurn(turn);
   const first = fromDay(`${month}-01`),
     lead = (first.getDay() - getWeekStart() + 7) % 7,
@@ -148,13 +153,13 @@ export default function CalendarView({
   const last = new Date(first.getFullYear(), first.getMonth() + 1, 0),
     weeks = Math.ceil((lead + last.getDate()) / 7);
   const days = byWeek
-    ? Array.from({ length: 7 }, (_, index) => nextDay(weekFrom, index))
+    ? Array.from({ length: stretch }, (_, index) => nextDay(weekFrom, index))
     : Array.from({ length: weeks * 7 }, (_, index) => nextDay(start, index));
   /** From the month to the week that was looked at in it, and back to that week's month. */
   const look = (view: 'month' | 'week') => {
     if (view === settings.calendarView) return;
-    if (view === 'week') setWeek(weekOf(monthOf(day) === month ? day : `${month}-01`));
-    else setMonth(monthOf(nextDay(weekFrom, 3)));
+    if (view === 'week') setWeek(fromOf(monthOf(day) === month ? day : `${month}-01`));
+    else setMonth(monthOf(nextDay(weekFrom, Math.floor(stretch / 2))));
     void ctx.run('settings:update', { calendarView: view });
   };
   const square = useSquares(grid, weeks),
@@ -165,7 +170,7 @@ export default function CalendarView({
   // What went to another month is shown there.
   useEffect(() => {
     if (!flash || days.includes(flash.day)) return;
-    if (byWeek) setWeek(weekOf(flash.day));
+    if (byWeek) setWeek(fromOf(flash.day));
     else setMonth(monthOf(flash.day));
   }, [flash]);
   // Google's events are read around today; a month further off is asked for when it is turned to.
@@ -294,13 +299,13 @@ export default function CalendarView({
     ).length;
 
   const [year, number] = month.split('-').map(Number),
-    name = byWeek ? '주' : '달',
+    name = byWeek ? (phone ? '3일' : '주') : '달',
     here = days.includes(today) && (byWeek || month === monthOf(today));
   // A week is told by its month, or by both it is in; the days themselves head the columns.
   const [shownYear, shownMonths] = byWeek
     ? [
         days[0].slice(0, 4),
-        [...new Set([days[0], days[6]].map((key) => `${fromDay(key).getMonth() + 1}월`))].join(
+        [...new Set([days[0], days.at(-1)!].map((key) => `${fromDay(key).getMonth() + 1}월`))].join(
           ' – ',
         ),
       ]
@@ -338,19 +343,17 @@ export default function CalendarView({
                 </svg>
               </button>
             </div>
-            {!phone && (
-              <div className="segmented calendar-look" role="group" aria-label="달력 보기">
-                {(['month', 'week'] as const).map((view) => (
-                  <button
-                    key={view}
-                    aria-pressed={(view === 'week') === byWeek}
-                    onClick={() => look(view)}
-                  >
-                    {view === 'month' ? '월' : '주'}
-                  </button>
-                ))}
-              </div>
-            )}
+            <div className="segmented calendar-look" role="group" aria-label="달력 보기">
+              {(['month', 'week'] as const).map((view) => (
+                <button
+                  key={view}
+                  aria-pressed={(view === 'week') === byWeek}
+                  onClick={() => look(view)}
+                >
+                  {view === 'month' ? '월' : phone ? '3일' : '주'}
+                </button>
+              ))}
+            </div>
             <p className="month-summary">
               {unread && data.google.busy && 'Google 일정을 읽는 중 · '}
               {byWeek ? '이 주' : '이달'} 집중 <b>{hm(monthFocus)}</b> · 남은 마감{' '}
@@ -392,7 +395,14 @@ export default function CalendarView({
         </p>
       </ViewHead>
       {byWeek ? (
-        <WeekView ctx={ctx} book={book} days={days} flash={flash} openDay={openDay} />
+        <WeekView
+          ctx={ctx}
+          book={book}
+          days={days}
+          flash={flash}
+          openDay={openDay}
+          shell={hours}
+        />
       ) : (
         <div
           className={`month-grid${shape}${carried ? ' carrying' : ''}`}
@@ -419,7 +429,7 @@ export default function CalendarView({
                   const date = fromDay(key),
                     items = holds[column],
                     seconds = focus.get(key) || 0,
-                    reached = seconds > 0 && met(key),
+                    reached = met(key),
                     level = Math.max(FLOOR, Math.min(1, seconds / most) * BRIM);
                   // As many lines as the square is high; the last one counts what is left out.
                   const room = Math.max(
@@ -513,6 +523,13 @@ export default function CalendarView({
                           <span className={`month-focus${reached ? ' met' : ''}`}>
                             {amount(seconds)}
                           </span>
+                        </span>
+                      )}
+                      {/* A goal counted in tasks can be met on a day nothing was timed on. */}
+                      {reached && !seconds && (
+                        <span className="month-focus met">
+                          {dayGoal(data, key, 0)?.value}
+                          {settings.dailyGoalType === 'sessions' ? '세션' : '개'}
                         </span>
                       )}
                       <ul className="month-items">

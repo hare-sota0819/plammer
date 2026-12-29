@@ -314,6 +314,9 @@ b.more-tile {
 }
 .phone .side-me {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
+  align-items: center;
   gap: 2px;
   margin: 0 0 20px;
   padding: 14px 16px 8px;
@@ -954,17 +957,17 @@ b.more-tile {
 .phone .modal .study-number em {
   font-size: 14px;
 }
-.phone .study-toggle input[type='checkbox'] {
+.phone :is(.study-toggle input, input.toggle)[type='checkbox'] {
   width: 48px;
   height: 28px;
   padding: 0 3px;
   border-radius: 14px;
 }
-.phone .study-toggle input[type='checkbox']::before {
+.phone :is(.study-toggle input, input.toggle)[type='checkbox']::before {
   width: 22px;
   height: 22px;
 }
-.phone .study-toggle input[type='checkbox']:checked::before {
+.phone :is(.study-toggle input, input.toggle)[type='checkbox']:checked::before {
   transform: translateX(20px);
 }
 .phone .study-presets button {
@@ -1068,4 +1071,91 @@ b.more-tile {
 .phone .empty-first button {
   height: 60px;
   font-size: 16px;
+}
+
+/* ---- The sizes to choose from, each in its own ---- */
+.phone .modal .setting-row .segmented.size-pick > button {
+  min-width: 46px;
+  padding: 0;
+}
+.phone .modal .setting-row .segmented.size-pick > button:nth-child(1) {
+  font-size: 15px;
+}
+.phone .modal .setting-row .segmented.size-pick > button:nth-child(2) {
+  font-size: 18px;
+}
+.phone .modal .setting-row .segmented.size-pick > button:nth-child(3) {
+  font-size: 22px;
+}
+/* ---- The workspaces in the settings: what is to be known first, the buttons under it ---- */
+.phone .modal [data-settings='spaces'] .settings-buttons {
+  flex-wrap: wrap;
+  justify-content: stretch;
+  gap: 10px;
+  padding-top: 14px;
+}
+.phone .modal [data-settings='spaces'] .settings-buttons > span {
+  flex: 1 1 100%;
+  font-size: 14px;
+  line-height: 20px;
+}
+.phone .modal [data-settings='spaces'] .settings-buttons > button {
+  flex: 1 1 0;
+  height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  font-size: 15px;
+  font-weight: 600;
+}
+/* ---- Three days by the hour ---- */
+.phone .calendar-look.segmented {
+  order: 3;
+  margin: 0 0 0 10px;
+}
+.phone .calendar-look.segmented > button {
+  padding: 0 12px;
+}
+.phone .view-main:has(.week) {
+  padding-bottom: 0;
+}
+.phone .stats-kept h2 small {
+  display: block;
+  margin: 4px 0 8px;
+}
+.phone .week {
+  --gutter: 44px;
+  margin: 8px -20px 0 -12px;
+}
+.phone .month-view:has(> .week) .month-weekday {
+  display: none;
+}
+.phone .week-head > button {
+  justify-content: center;
+  height: 44px;
+  font-size: 14px;
+}
+.phone .week-head small {
+  margin-left: 0;
+}
+.phone .week-block b {
+  font-size: 13px;
+}
+.phone .task-filters {
+  gap: 10px;
+}
+.phone .task-choose {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  background: var(--sel);
+  font-size: 15px;
+  line-height: 36px;
+  white-space: nowrap;
+  color: var(--text);
+}
+.phone .task-filters .completed-visibility {
+  margin-right: auto;
+  white-space: nowrap;
 }

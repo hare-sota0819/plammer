@@ -2,6 +2,7 @@ import type { MouseEvent } from 'react';
 import type { DialogState, Plan, Project, Session, Snapshot, Task, TimerState } from './types';
 import type { MenuEntry } from './ContextMenu';
 import type { DayCards } from './DayCard';
+import type { DayBook } from './day-items';
 
 type Run = <T = unknown>(name: string, payload?: unknown) => Promise<T | undefined>;
 /**
@@ -47,6 +48,8 @@ export type Ctx = {
   undoable: (message: string, ...steps: (number | undefined)[]) => void;
   /** Ticks a task off or takes the tick back; with a plan that repeats, only that time of it. */
   finish: (task: Task, done: boolean, plan?: Plan) => void;
+  /** What each day holds. */
+  book: DayBook;
   /** The card that says what a day holds, and lets it be changed there. */
   cards: DayCards;
   /** Points out where a thing has gone, on the day it is on now. */

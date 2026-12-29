@@ -595,7 +595,7 @@ class Spaces {
     if (!entry) throw new Error('워크스페이스를 찾을 수 없어요.');
     if (id === this.index.current)
       throw new Error(
-        '열려 있는 워크스페이스는 지울 수 없어요. 다른 워크스페이스로 바꾼 뒤 지워 주세요.',
+        '열려 있는 워크스페이스는 삭제할 수 없어요. 다른 워크스페이스로 바꾼 뒤 삭제해 주세요.',
       );
     const file = this.fileOf(entry);
     try {

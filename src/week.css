@@ -19,7 +19,7 @@
 .week-head,
 .week-whole {
   display: grid;
-  grid-template-columns: var(--gutter) repeat(7, minmax(0, 1fr));
+  grid-template-columns: var(--gutter) repeat(var(--days, 7), minmax(0, 1fr));
   flex: none;
   padding-right: var(--bar-wide, 0px);
 }
@@ -192,7 +192,7 @@
 .week-grid {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--days, 7), minmax(0, 1fr));
   background: repeating-linear-gradient(
     to bottom,
     transparent 0 calc(var(--tall) - 1px),

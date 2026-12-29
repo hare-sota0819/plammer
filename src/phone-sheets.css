@@ -898,7 +898,7 @@
   margin-bottom: 8px;
   font-size: 15px;
 }
-.phone .modal input[type='checkbox']:not(.study-toggle *) {
+.phone .modal input[type='checkbox']:not(.study-toggle *, .toggle) {
   width: 22px;
   height: 22px;
 }
@@ -1057,83 +1057,83 @@
   width: 22px;
   height: 22px;
 }
-.day-sheet .item-open {
+:is(.day-sheet, .phone .event-modal) .item-open {
   padding: 4px 0 0;
 }
-.day-sheet .item-kind {
+:is(.day-sheet, .phone .event-modal) .item-kind {
   font-size: 15px;
   line-height: 21px;
 }
-.day-sheet .item-name {
+:is(.day-sheet, .phone .event-modal) .item-name {
   margin-top: 3px;
   padding: 4px 8px;
   border-radius: 10px;
   font-size: 23px;
   line-height: 31px;
 }
-.day-sheet .field-rows {
+:is(.day-sheet, .phone .event-modal) .field-rows {
   margin: 14px 0 0;
 }
-.day-sheet .day-strip {
+:is(.day-sheet, .phone .event-modal) .day-strip {
   margin-top: 18px;
 }
-.day-sheet .strip-track {
+:is(.day-sheet, .phone .event-modal) .strip-track {
   height: 44px;
   border-radius: 13px;
 }
-.day-sheet .strip-other {
+:is(.day-sheet, .phone .event-modal) .strip-other {
   top: 9px;
   bottom: 9px;
   border-radius: 8px;
 }
-.day-sheet .strip-mine {
+:is(.day-sheet, .phone .event-modal) .strip-mine {
   min-width: 14px;
   border-radius: 13px;
   box-shadow: 0 0 0 2.5px var(--card);
 }
-.day-sheet .strip-mine > i {
+:is(.day-sheet, .phone .event-modal) .strip-mine > i {
   left: -14px;
   width: calc(14px + min(8px, 20%));
 }
-.day-sheet .strip-mine > i:last-child {
+:is(.day-sheet, .phone .event-modal) .strip-mine > i:last-child {
   right: -14px;
 }
-.day-sheet .strip-hours {
+:is(.day-sheet, .phone .event-modal) .strip-hours {
   height: 20px;
   margin-top: 5px;
   font-size: 13px;
   line-height: 20px;
 }
-.day-sheet :is(.strip-clash, .item-note, .item-ask p, .item-held) {
+:is(.day-sheet, .phone .event-modal) :is(.strip-clash, .item-note, .item-ask p, .item-held) {
   font-size: 15px;
   line-height: 22px;
 }
-.day-sheet .item-foot {
+:is(.day-sheet, .phone .event-modal) .item-foot {
   margin-top: 20px;
 }
-.day-sheet .item-foot > div:not(.item-ask, .item-ways),
-.day-sheet .item-ask > div {
+:is(.day-sheet, .phone .event-modal) .item-foot > div:not(.item-ask, .item-ways),
+:is(.day-sheet, .phone .event-modal) .item-ask > div {
   gap: 10px;
 }
-.day-sheet .item-foot :is(.primary, .secondary) {
+:is(.day-sheet, .phone .event-modal) .item-foot :is(.primary, .secondary) {
   flex: 1 1 0;
   height: 52px;
   border-radius: 26px;
   font-size: 16px;
   font-weight: 650;
 }
-.day-sheet .item-foot .secondary {
+:is(.day-sheet, .phone .event-modal) .item-foot .secondary {
   flex: 0 0 auto;
   padding: 0 22px;
   border: 0;
   background: var(--sel);
   font-weight: 500;
 }
-.day-sheet .item-ways {
+:is(.day-sheet, .phone .event-modal) .item-ways {
   gap: 8px;
   margin: 0;
 }
-.day-sheet .item-ways button {
+:is(.day-sheet, .phone .event-modal) .item-ways button {
   height: 44px;
   padding: 0 16px;
   border-radius: 22px;
@@ -1142,7 +1142,7 @@
   font-weight: 600;
   color: var(--text);
 }
-.day-sheet .item-ways .danger {
+:is(.day-sheet, .phone .event-modal) .item-ways .danger {
   background: none;
   padding-right: 0;
   font-weight: 500;
@@ -1287,4 +1287,37 @@
     animation: none;
     transition: none;
   }
+}
+
+/* ---- A new event: its name first and large, as something to be written ---- */
+.phone .event-modal .item-name,
+.phone .event-modal .item-name:focus {
+  margin: 4px -4px 2px;
+  padding: 4px;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.phone .event-modal .item-foot {
+  padding-bottom: calc(16px + var(--safe-b));
+}
+.phone .item-open textarea.row-text {
+  min-height: 24px;
+  height: 24px;
+  field-sizing: content;
+}
+.phone .context-menu .menu-picture .space-mark {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 28px;
+}
+.phone .context-menu .menu-tick {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-left: auto;
 }

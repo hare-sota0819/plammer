@@ -707,3 +707,8 @@ button.pd-text:active {
   white-space: nowrap;
   color: var(--text);
 }
+/* The day a carried plan would go to, while the finger is on it. */
+.phone .day-week button[data-aim] b {
+  background: var(--text);
+  color: var(--main);
+}

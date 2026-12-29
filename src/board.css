@@ -403,28 +403,28 @@ li:hover .goal-pin,
 .space-button {
   gap: 8px !important;
 }
-.context-menu[aria-label='워크스페이스'] {
+.context-menu[aria-label='워크스페이스']:not(.phone *) {
   width: 264px;
 }
-.context-menu[aria-label='워크스페이스'] button {
+.context-menu[aria-label='워크스페이스']:not(.phone *) button {
   gap: 11px;
   height: 34px;
   padding: 0 10px 0 9px;
 }
-.context-menu[aria-label='워크스페이스'] button.tall {
+.context-menu[aria-label='워크스페이스']:not(.phone *) button.tall {
   height: 48px;
 }
 /* The tick stands at the end, where the eye ends up after the name. */
-.context-menu[aria-label='워크스페이스'] button > i:first-child {
+.context-menu[aria-label='워크스페이스']:not(.phone *) button > i:first-child {
   order: 3;
   display: block;
   width: 14px;
   text-align: right;
 }
-.context-menu[aria-label='워크스페이스'] button:not([aria-checked]) > i:first-child {
+.context-menu[aria-label='워크스페이스']:not(.phone *) button:not([aria-checked]) > i:first-child {
   display: none;
 }
-.context-menu[aria-label='워크스페이스'] button .space-mark {
+.context-menu[aria-label='워크스페이스']:not(.phone *) button .space-mark {
   display: grid;
   width: 28px;
   height: 28px;
@@ -432,10 +432,10 @@ li:hover .goal-pin,
   font-size: 13px;
   line-height: 28px;
 }
-.context-menu[aria-label='워크스페이스'] button[aria-checked='true'] > span {
+.context-menu[aria-label='워크스페이스']:not(.phone *) button[aria-checked='true'] > span {
   font-weight: 600;
 }
-.context-menu[aria-label='워크스페이스'] button small {
+.context-menu[aria-label='워크스페이스']:not(.phone *) button small {
   font-weight: 400;
 }
 .context-menu button .space-tool {

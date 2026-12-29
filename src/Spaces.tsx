@@ -233,7 +233,7 @@ export function DeleteSpaceDialog({
   return (
     <Modal title="워크스페이스 삭제" size="confirm" onClose={close}>
       <p className="space-ask">
-        <strong>{space.name}</strong> 워크스페이스를 지울까요?
+        <strong>{space.name}</strong> 워크스페이스를 삭제할까요?
       </p>
       <p className="space-lead">
         {space.empty ? '비어 있는 워크스페이스예요.' : `${spaceFacts(space)}이 들어 있어요.`} 지우면
@@ -282,7 +282,7 @@ export function DeleteSpaceDialog({
           onClick={() =>
             perform(async () => {
               await api.command('space:delete', { id: space.id });
-              done(`‘${space.name}’ 워크스페이스를 지웠어요.`);
+              done(`‘${space.name}’ 워크스페이스를 삭제했어요.`);
             })
           }
         >
@@ -412,6 +412,8 @@ export function SpaceSettings({
       <p className="settings-description">
         프로젝트와 업무, 집중 기록, 목표, 강조색을 워크스페이스별로 따로 담아요. 다른 설정은 모든
         워크스페이스가 함께 써요.
+        {isWeb &&
+          ' 기록은 이 기기의 브라우저에만 있어요. 기기를 바꾸거나 PC로 옮길 때는 ZIP으로 내보내서 그쪽에서 가져오면 돼요.'}
       </p>
       {data.spaces.list.map((space) => (
         <div className="setting-row space-row" key={space.id}>
@@ -489,7 +491,7 @@ export function SpaceSettings({
         </div>
       ))}
       <div className="settings-buttons">
-        <span>지우기 전에는 ZIP으로 내보내요. 열려 있으면 지울 수 없어요.</span>
+        <span>삭제하기 전에는 ZIP으로 내보내요. 열려 있는 것은 삭제할 수 없어요.</span>
         <button
           type="button"
           className="secondary"
@@ -655,10 +657,9 @@ export function SpaceButton({
   return (
     <button
       className="space-button"
-      // In a browser there is one workspace, and what is under its name is the name itself.
-      aria-label={isWeb ? '이름 바꾸기' : `워크스페이스: ${space?.name || ''}`}
-      aria-haspopup={isWeb ? 'dialog' : 'menu'}
-      title={isWeb ? '이름 바꾸기' : '워크스페이스 전환'}
+      aria-label={`워크스페이스: ${space?.name || ''}`}
+      aria-haspopup="menu"
+      title="워크스페이스 전환"
       onPointerDown={() => {
         wasOpen.current = !!document.querySelector('.context-menu[aria-label="워크스페이스"]');
       }}
@@ -675,7 +676,7 @@ export function SpaceButton({
     >
       <SpaceMark space={space} />
       <span>{space?.name}</span>
-      {isWeb ? <Pencil /> : <ChevronsUpDown />}
+      <ChevronsUpDown />
     </button>
   );
 }

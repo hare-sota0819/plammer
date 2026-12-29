@@ -24,6 +24,7 @@ import { useCarry } from './day-carry';
 import { Picture, projectPicture } from './pictures';
 import { dayGoal } from './day-goal';
 import { freeHour, planDone } from './day-items';
+import { dropPlan, itemMenu as eventMenu, lengthMenu } from './item-menu';
 import { CalendarClock, CalendarPlus, ChevronRight, Clock, Plus } from 'lucide-react';
 import {
   completionDay,
@@ -259,7 +260,7 @@ export default function DayView({
   // A plan drawn out or let go at another time: the day is laid out with it there. While it is
   // carried the day stands still, and a line shows where it would land.
   const laid = useRef<DayLine>(null);
-  const { carry, grab, pill } = useCarry({ scroller, range, line: laid, run }),
+  const { carry, grab, pill } = useCarry({ scroller, range, line: laid, ctx }),
     moved = carry && (carry.end || carry.dropped) ? carry : null,
     aimed = carry && !moved ? carry : null;
   const shownItems = items
@@ -455,13 +456,44 @@ export default function DayView({
     `${time < range.start ? '전날 ' : time > range.end ? '다음 날 ' : ''}${timeOf(time)}`;
   const itemMenu = (item: Item) => (event: MouseEvent) => {
     const { task, plan } = item;
-    if (!task) return;
+    if (!task) {
+      const held = ctx.book.of(day).find((one) => one.id === item.event?.id);
+      if (held)
+        eventMenu(ctx, held, day, () => {
+          const row = [...document.querySelectorAll<HTMLElement>('[data-key]')].find(
+            (one) => one.dataset.key === item.key,
+          );
+          if (row) ctx.cards.hold(row, day, held.id);
+        })(event);
+      return;
+    }
     // Every saved session it is made of can be put right from here; with several, by its time.
     const sessions = [...new Set(item.parts.map((part) => part.session))].filter((s) => !!s),
       several = sessions.length > 1;
     taskMenu(event, task, [
       ...(plan
-        ? [{ label: '계획 열기', onSelect: () => ctx.open({ type: 'planDetail', plan }) }, null]
+        ? [
+            { label: '계획 열기', onSelect: () => ctx.open({ type: 'planDetail', plan }) },
+            lengthMenu(ctx, plan),
+            {
+              label: '계획 복제',
+              onSelect: () =>
+                ctx.open({
+                  type: 'plan',
+                  taskId: plan.taskId,
+                  startAt: plan.startAt,
+                  minutes: Math.round((plan.endAt - plan.startAt) / MINUTE),
+                }),
+            },
+            {
+              label: '계획 삭제',
+              danger: true,
+              onSelect: () =>
+                // Of one that repeats, which times are meant is asked where it is open.
+                plan.seriesId ? ctx.open({ type: 'planDetail', plan }) : void dropPlan(ctx, plan),
+            },
+            null,
+          ]
         : []),
       ...(several
         ? [
@@ -866,7 +898,7 @@ export default function DayView({
         <div className="day-meter">
           <p className="num">
             {/* On a phone the line stands under the date by itself: a zero there says too little. */}
-            {phone && !focus && !planned && !goal ? (
+            {phone && !focus && !planned && !goalMeter ? (
               isToday ? (
                 '아직 시작 전이에요'
               ) : day < today ? (
@@ -883,9 +915,11 @@ export default function DayView({
                 집중
                 {beside
                   ? ` · 계획 ${span(planned)} 중 ${span(kept)}`
-                  : !planned && goal
-                    ? ` · 목표 ${goal}`
-                    : ''}
+                  : ''}
+                {/* On a wider window the goal has the column beside for itself. */}
+                {goalMeter &&
+                  (phone || !planned) &&
+                  ` · 목표 ${goal || `${goalMeter.value}/${goalMeter.target}${goalMeter.type === 'sessions' ? '세션' : '개'}`}`}
               </>
             )}
           </p>
@@ -918,6 +952,7 @@ export default function DayView({
             key={d.key}
             className={`${d.key === day ? 'on' : ''}${d.key === today ? ' today' : ''}${d.total ? '' : ' off'}`}
             aria-pressed={d.key === day}
+            data-day={d.key}
             aria-label={`${d.date.getMonth() + 1}월 ${d.date.getDate()}일 ${WEEKDAYS[d.date.getDay()]}요일, 집중 ${span(d.total)}`}
             data-card-at="under"
             // Another day of the week says what is on it before it is gone to.

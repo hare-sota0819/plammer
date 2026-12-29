@@ -27,7 +27,7 @@ export default function ProjectDialog({
   project?: Project;
   /** Opened only to say yes to deleting it. */
   remove?: boolean;
-  /** The colour a new project starts in: the first of the six that no open project has. */
+  /** The colour a new project starts in: the first of the twelve that no open project has. */
   fresh: string;
   taskCount: number;
   sessionCount: number;

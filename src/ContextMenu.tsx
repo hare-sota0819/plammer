@@ -227,7 +227,7 @@ export default function ContextMenu({ menu, close }: { menu: MenuState; close: (
         item.onSelect?.();
       }}
     >
-      {phone && item.checked === undefined ? (
+      {phone && (item.checked === undefined || item.mark) ? (
         <i className="menu-picture" aria-hidden="true">
           {item.mark || (item.color ? <b className="menu-dot" /> : picture(item.label))}
         </i>
@@ -240,6 +240,7 @@ export default function ContextMenu({ menu, close }: { menu: MenuState; close: (
         {item.label}
         {item.note && <small>{item.note}</small>}
       </span>
+      {phone && item.mark && item.checked && <Check className="menu-tick" aria-hidden="true" />}
       {item.keys && !phone && <kbd>{item.keys}</kbd>}
       {item.more && <ChevronRight className="menu-go" aria-hidden="true" />}
     </button>

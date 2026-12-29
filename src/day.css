@@ -108,6 +108,10 @@
   font-size: 13px;
   color: var(--text-2);
 }
+.goal-button em {
+  font-style: normal;
+  color: var(--text-3);
+}
 .goal-button strong {
   font-weight: 500;
 }

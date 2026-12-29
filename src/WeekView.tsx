@@ -5,6 +5,7 @@ import {
   useState,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
+  type RefObject,
 } from 'react';
 import type { Ctx } from './ctx';
 import { colourOf, whenOf, type DayBook, type DayItem } from './day-items';
@@ -12,6 +13,7 @@ import { itemMenu } from './item-menu';
 import { putItem, shiftItem } from './item-move';
 import Mark from './Mark';
 import { useMonthDrag } from './month-drag';
+import { usePhone } from './phone';
 import {
   dayRange,
   daysBetween,
@@ -89,13 +91,17 @@ export default function WeekView({
   days,
   flash,
   openDay,
+  shell,
 }: {
   ctx: Ctx;
   book: DayBook;
   days: string[];
   flash: { id: string; day: string } | null;
   openDay: (day: string) => void;
+  /** The whole of it, for the finger that turns to other days. */
+  shell: RefObject<HTMLDivElement | null>;
 }) {
+  const phone = usePhone();
   const { data, now, today, cards } = ctx;
   const scroller = useRef<HTMLDivElement>(null),
     grid = useRef<HTMLDivElement>(null),
@@ -361,7 +367,12 @@ export default function WeekView({
   const colourFor = (taskId: string) =>
     data.projects.find((project) => project.id === owner.get(taskId)?.projectId)?.color || '';
   return (
-    <div className="week" onPointerLeave={() => setSpot(null)}>
+    <div
+      className="week"
+      ref={shell}
+      style={{ '--days': days.length } as CSSProperties}
+      onPointerLeave={() => setSpot(null)}
+    >
       <div className="week-head" role="row">
         <span className="week-gutter" />
         {days.map((key) => {
@@ -397,6 +408,8 @@ export default function WeekView({
               if (whole.dragged.current) return void (whole.dragged.current = false);
               if (cards.shown?.held) return cards.close();
               const start = fromDay(key).getTime();
+              if (phone)
+                return ctx.open({ type: 'event', start, end: start + 86400000, allDay: true });
               cards.make(event.currentTarget, key, {
                 start,
                 end: start + 86400000,
@@ -409,12 +422,13 @@ export default function WeekView({
               .map((item) => {
                 const [began, ended] = item.days || [key, key];
                 if (began < key && column > 0) return null;
-                const reach = Math.min(6 - column, daysBetween(key, ended)) + 1;
+                const right = days.length - 1 - column,
+                  reach = Math.min(right, daysBetween(key, ended)) + 1;
                 return (
                   <button
                     type="button"
                     key={item.id}
-                    className={`week-band pc ${item.kind}${item.days ? ' band' : ''}${began < key ? ' from' : ''}${daysBetween(key, ended) > 6 - column ? ' on' : ''}${item.done ? ' done' : ''}${item.ahead ? ' ahead' : ''}${ended < today ? ' past' : ''}${whole.carried?.id === item.id ? ' away' : ''}${cards.shown?.item === item.id ? ' lit' : ''}${flash?.id === item.id ? ' just' : ''}`}
+                    className={`week-band pc ${item.kind}${item.days ? ' band' : ''}${began < key ? ' from' : ''}${daysBetween(key, ended) > right ? ' on' : ''}${item.done ? ' done' : ''}${item.ahead ? ' ahead' : ''}${ended < today ? ' past' : ''}${whole.carried?.id === item.id ? ' away' : ''}${cards.shown?.item === item.id ? ' lit' : ''}${flash?.id === item.id ? ' just' : ''}`}
                     data-item={item.id}
                     data-card-at=""
                     style={
@@ -522,6 +536,13 @@ export default function WeekView({
                 data-day={key}
                 data-card-at=""
                 onPointerDown={draw}
+                // A finger scrolls, so it draws nothing: it puts an event where it is laid down.
+                onClick={(event) => {
+                  if (!phone || (event.target as Element).closest('.week-block')) return;
+                  const at = under(event.clientX, event.clientY),
+                    from = start + Math.floor((at.time - start) / (30 * MINUTE)) * 30 * MINUTE;
+                  ctx.open({ type: 'event', start: from, end: from + HOUR });
+                }}
               >
                 {[...data.sessions, running].flatMap((session, at) =>
                   session.segments

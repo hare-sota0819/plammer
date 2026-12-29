@@ -73,6 +73,7 @@ import {
   PanelLeft,
   Pencil,
   Plus,
+  Search,
   Target,
   X,
 } from 'lucide-react';
@@ -122,6 +123,7 @@ import {
   amountText,
   shortDay,
   withColours,
+  MORE_COLOURS,
   PROJECT_COLOURS,
 } from './utils';
 const api = window.focusdesk;
@@ -152,7 +154,7 @@ const globalKeys = (data: Snapshot) => {
     `미니 타이머|${said(data.shortcuts.widget)}`,
   ];
 };
-const colors = PROJECT_COLOURS;
+const colors = [...PROJECT_COLOURS, ...MORE_COLOURS];
 // What each of the six is called, for a pointer resting on it and for a screen reader.
 export default function App() {
   const [data, setData] = useState<Snapshot | null>(null),
@@ -856,6 +858,16 @@ export default function App() {
       );
   };
   const projectOf = (task?: Task | null) => data.projects.find((p) => p.id === task?.projectId);
+  // What each day holds, as far as the calendar's search lets it through. It is read again only
+  // when the records are other ones: the clock redraws the window four times a second.
+  const looked = view === 'calendar' ? search : '';
+  if (read.current?.data !== data || read.current.search !== looked)
+    read.current = {
+      data,
+      search: looked,
+      book: dayBook(data, looked ? { search: looked, matches: matching } : {}),
+    };
+  const { book } = read.current;
   const ctx: Ctx = {
     data,
     now,
@@ -907,6 +919,7 @@ export default function App() {
     toast: setToast,
     undoable,
     finish: (task, done, plan) => void finish(task, done, plan),
+    book,
     cards,
     point: (id, on) => {
       setFlash({ id, day: on });
@@ -1138,16 +1151,6 @@ export default function App() {
     );
     ctx.menu(event, task.title, entries);
   };
-  // What each day holds, as far as the calendar's search lets it through. It is read again only
-  // when the records are other ones: the clock redraws the window four times a second.
-  const looked = view === 'calendar' ? search : '';
-  if (read.current?.data !== data || read.current.search !== looked)
-    read.current = {
-      data,
-      search: looked,
-      book: dayBook(data, looked ? { search: looked, matches: matching } : {}),
-    };
-  const { book } = read.current;
   const openDay = (key: string) => {
     setDay(key);
     setView('timeline');
@@ -1219,12 +1222,7 @@ export default function App() {
           <div className="side-me">
             <SpaceButton
               space={data.spaces.list.find((space) => space.current)}
-              onOpen={(at) =>
-                // In a browser there is one workspace: all its button can do is change the name.
-                isWeb
-                  ? setDialog({ type: 'profile' })
-                  : setMenu({ x: at.left, y: at.bottom + 4, ...spaceMenu })
-              }
+              onOpen={(at) => setMenu({ x: at.left, y: at.bottom + 4, ...spaceMenu })}
             />
             <button
               className="goal-button"
@@ -1246,6 +1244,8 @@ export default function App() {
                       data.settings.goalEndDate,
                     )}
                   </b>
+                  {/* The other days counted down to are a press away. */}
+                  {data.goals.length > 1 && <em className="num">+{data.goals.length - 1}</em>}
                 </>
               ) : (
                 <span>목표 설정</span>
@@ -1272,6 +1272,15 @@ export default function App() {
               {!phone && <Icon name="calendar" />}
               달력
             </button>
+            {phone && (
+              <button onClick={() => setFinding(true)}>
+                <i className="more-tile" aria-hidden="true">
+                  <Search size={17} />
+                </i>
+                찾기
+                <ChevronRight className="more-go" size={18} aria-hidden="true" />
+              </button>
+            )}
             <button className={view === 'tasks' ? 'active' : ''} onClick={() => setView('tasks')}>
               {phone ? (
                 <i className="more-tile" aria-hidden="true">
@@ -1585,7 +1594,13 @@ export default function App() {
                       aria-pressed={picking}
                       onClick={() => setPicking(!picking)}
                     >
-                      {picking ? '그만 고르기' : '여러 개 고르기'}
+                      {phone
+                        ? picking
+                          ? '그만'
+                          : '고르기'
+                        : picking
+                          ? '그만 고르기'
+                          : '여러 개 고르기'}
                     </button>
                     <label className="completed-visibility">
                       <input
@@ -1593,7 +1608,7 @@ export default function App() {
                         checked={showPastCompleted}
                         onChange={(e) => setShowPastCompleted(e.target.checked)}
                       />
-                      지난 완료 업무 포함
+                      {phone ? '지난 완료 포함' : '지난 완료 업무 포함'}
                     </label>
                     <Choice
                       title="업무 정렬"
