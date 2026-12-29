@@ -162,9 +162,9 @@ jobs:
 
   publish:
     name: Publish the release
-    needs: [version, windows, macos]
-    # A failed macOS build does not hold back the Windows release.
-    if: ${{ !cancelled() && needs.windows.result == 'success' }}
+    # Neither a failed macOS build nor a wait for a hosted Mac holds back the Windows release:
+    # the Mac files join it when they are there.
+    needs: [version, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -172,8 +172,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
+          name: windows
           path: assets
-          merge-multiple: true
 
       - name: Create the release
         env:
@@ -182,18 +182,13 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
           NAME: ${{ needs.version.outputs.name }}
           PROGRAM: ${{ needs.version.outputs.program }}
-          MACOS_RESULT: ${{ needs.macos.result }}
         run: |
           {
             echo "## 설치"
             echo
             echo "**Windows 10(1803 이상)·11 x64** — \`$PROGRAM-v$VERSION-windows-x64.zip\`의 압축을 풀고 \`$PROGRAM-win32-x64\\$PROGRAM.exe\`를 실행합니다. 예전 이름 archive로 쓰던 기록은 처음 실행할 때 그대로 가져옵니다. 서명하지 않은 빌드라 첫 실행 때 **Windows의 PC 보호** 화면이 나오면 **추가 정보 → 실행**을 누릅니다."
             echo
-            if [ "$MACOS_RESULT" = success ]; then
-              echo "**macOS 14 이상** — Apple Silicon(M1 이후)은 \`$PROGRAM-v$VERSION-mac-arm64.zip\`, 인텔 Mac은 \`$PROGRAM-v$VERSION-mac-x64.zip\`의 압축을 풀고 \`$PROGRAM.app\`을 응용 프로그램 폴더로 옮겨 실행합니다. 공증하지 않은 빌드라 처음 열 때 막히면 **시스템 설정 → 개인정보 보호 및 보안** 맨 아래에서 이 앱을 열도록 허용합니다."
-            else
-              echo "macOS 빌드는 이번 릴리스에 포함되지 않았습니다(빌드 실패)."
-            fi
+            echo "macOS 파일은 빌드가 끝나는 대로 이 릴리스에 더해집니다."
             echo
             echo "첫 실행 때 Mac은 Apple 캘린더, Windows는 Google 캘린더 연결 여부를 묻습니다. Google 캘린더는 두 운영체제 모두 설정에서 연결할 수 있습니다."
             echo
@@ -205,3 +200,34 @@ jobs:
             --title "$NAME $TAG" \
             --notes-file notes.md \
             --generate-notes
+
+  mac-files:
+    name: Add the Mac files
+    needs: [version, macos, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos
+          path: assets
+
+      - name: Put them in the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
+          PROGRAM: ${{ needs.version.outputs.program }}
+        run: |
+          gh release upload "$TAG" assets/*.zip --clobber --repo "$GITHUB_REPOSITORY"
+          export LINE="**macOS 14 이상** — Apple Silicon(M1 이후)은 \`$PROGRAM-v$VERSION-mac-arm64.zip\`, 인텔 Mac은 \`$PROGRAM-v$VERSION-mac-x64.zip\`의 압축을 풀고 \`$PROGRAM.app\`을 응용 프로그램 폴더로 옮겨 실행합니다. 공증하지 않은 빌드라 처음 열 때 막히면 **시스템 설정 → 개인정보 보호 및 보안** 맨 아래에서 이 앱을 열도록 허용합니다."
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > notes.md
+          python3 - <<'PY'
+          import os
+          text = open('notes.md', encoding='utf-8').read()
+          waiting = 'macOS 파일은 빌드가 끝나는 대로 이 릴리스에 더해집니다.'
+          open('notes.md', 'w', encoding='utf-8').write(text.replace(waiting, os.environ['LINE']))
+          PY
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
