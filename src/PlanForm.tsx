@@ -1,12 +1,21 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { CalendarDays, ListChecks, LoaderCircle } from 'lucide-react';
+import { CalendarDays, ListChecks, LoaderCircle, PenLine } from 'lucide-react';
 import type { Plan, Snapshot } from './types';
-import { dayKey, errors, fromDay, projectTitle, recordDay, span } from './utils';
+import { dayKey, errors, fromDay, inboxId, projectTitle, recordDay, span } from './utils';
 import { usePhone } from './phone';
 import { MinutesInput } from './LengthField';
 import { ChoiceRow, DateRow, Segments, StartWheel } from './PhoneField';
 
-export type PlanInput = { taskId: string; startAt: number; endAt: number; google: boolean };
+export type PlanInput = {
+  taskId?: string;
+  /** A task named here, made along with its plan. */
+  newTask?: { title: string; projectId: string };
+  startAt: number;
+  endAt: number;
+  google: boolean;
+};
+/** Stands for a task that is still to be named, among the tasks to choose from. */
+const NEW = 'new';
 const pad = (value: number) => String(value).padStart(2, '0');
 const timeText = (timestamp: number) => {
   const date = new Date(timestamp);
@@ -71,8 +80,11 @@ export default function PlanForm({
           : fromDay(day).getTime() + 9 * 3600000,
   );
   const [selected, setSelected] = useState(
-    plan?.taskId || open.find((task) => task.id === taskId)?.id || open[0]?.id || '',
+    plan?.taskId || open.find((task) => task.id === taskId)?.id || open[0]?.id || NEW,
   );
+  // With no work to choose from, or none that fits, what the time is for is named here.
+  const naming = !plan && selected === NEW,
+    [title, setTitle] = useState('');
   const [date, setDate] = useState(dayKey(new Date(first))),
     [start, setStart] = useState(timeText(first)),
     // As typed: any number of minutes, with the usual lengths a press away.
@@ -91,7 +103,8 @@ export default function PlanForm({
     date !== dayKey(new Date(first)) ||
     start !== timeText(first) ||
     minutes !== Math.round((plan.endAt - plan.startAt) / 60000);
-  const valid = Number.isFinite(startAt) && !!selected && fits && changed;
+  const valid =
+    Number.isFinite(startAt) && (naming ? !!title.trim() : !!selected) && fits && changed;
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (saving.current || !valid) return;
@@ -99,7 +112,19 @@ export default function PlanForm({
     setBusy(true);
     setError('');
     try {
-      await onSave({ taskId: selected, startAt, endAt, google: googleOn && google });
+      await onSave({
+        ...(naming
+          ? {
+              newTask: {
+                title: title.trim(),
+                projectId: projects.find((project) => !project.isInbox)?.id || inboxId(projects),
+              },
+            }
+          : { taskId: selected }),
+        startAt,
+        endAt,
+        google: googleOn && google,
+      });
     } catch (error) {
       setError(errors(error));
     } finally {
@@ -109,31 +134,55 @@ export default function PlanForm({
   }
   const phone = usePhone();
   const task = plan && data.tasks.find((item) => item.id === plan.taskId);
+  const nameField = naming && (
+    <label className="field">
+      <span>
+        {phone && open.length > 0 && (
+          <i className="field-row-icon" aria-hidden="true">
+            <PenLine size={20} />
+          </i>
+        )}
+        업무 이름
+      </span>
+      <input
+        value={title}
+        maxLength={500}
+        required
+        disabled={busy}
+        placeholder="무엇을 할까요?"
+        onChange={(event) => setTitle(event.target.value)}
+      />
+    </label>
+  );
   const fields = phone ? (
     <>
+      {!open.length && nameField}
       <div className="field-rows">
-        {!plan && (
+        {!plan && open.length > 0 && (
           <ChoiceRow
             label="업무"
             title="계획할 업무"
             icon={<ListChecks size={20} />}
             required
-            disabled={busy || !open.length}
-            empty="진행 중인 업무 없음"
+            disabled={busy}
             value={selected}
             onChange={setSelected}
-            options={projects.flatMap((project) =>
-              open
-                .filter((task) => task.projectId === project.id)
-                .map((task) => ({
-                  value: task.id,
-                  label: task.title,
-                  group: project.isInbox ? '미분류' : project.name,
-                  color: project.color,
-                })),
-            )}
+            options={[
+              { value: NEW, label: '새 업무 이름 적기' },
+              ...projects.flatMap((project) =>
+                open
+                  .filter((task) => task.projectId === project.id)
+                  .map((task) => ({
+                    value: task.id,
+                    label: task.title,
+                    group: project.isInbox ? '미분류' : project.name,
+                    color: project.color,
+                  })),
+              ),
+            ]}
           />
         )}
+        {open.length > 0 && nameField}
         <DateRow
           label="날짜"
           title="계획 날짜"
@@ -144,11 +193,11 @@ export default function PlanForm({
           onChange={setDate}
         />
       </div>
-      <h3 className="field-title">시작</h3>
+      <h3 className="field-title">언제 할까요?</h3>
       <div className="field-card">
         <StartWheel label="시작 시각" value={start} minutes={minutes || 0} onChange={setStart} />
       </div>
-      <h3 className="field-title">길이</h3>
+      <h3 className="field-title">얼마나 할까요?</h3>
       <Segments
         label="계획 길이"
         disabled={busy}
@@ -180,17 +229,17 @@ export default function PlanForm({
       {fields}
       {!phone && (
         <>
-          {!plan && (
+          {!plan && open.length > 0 && (
             <label className="field">
               <span>업무</span>
               <select
                 aria-label="계획할 업무"
                 required
                 value={selected}
-                disabled={busy || !open.length}
+                disabled={busy}
                 onChange={(event) => setSelected(event.target.value)}
               >
-                {!open.length && <option value="">진행 중인 업무 없음</option>}
+                <option value={NEW}>새 업무 이름 적기</option>
                 {projects.map((project) => {
                   const tasks = open.filter((task) => task.projectId === project.id);
                   return tasks.length ? (
@@ -206,6 +255,7 @@ export default function PlanForm({
               </select>
             </label>
           )}
+          {nameField}
           <div className="form-grid plan-time-fields">
             <label className="field">
               <span>날짜</span>
@@ -283,11 +333,9 @@ export default function PlanForm({
       {!fits && <p className="field-error">길이는 5분부터 24시간까지 정할 수 있어요.</p>}
       {!plan && (
         <p className="form-hint">
-          계획은 하루 시간표에 옅은 색으로 표시되고, 시작 시각에 알려 드려요. 집중 기록에는 들어가지
-          않아요.
+          시작 시각이 되면 알려 드려요. 계획만으로는 집중 기록이 쌓이지 않아요.
         </p>
       )}
-      {!plan && !open.length && <p className="field-error">진행 중인 업무를 먼저 추가해 주세요.</p>}
       {error && (
         <p className="field-error" role="alert">
           {error}

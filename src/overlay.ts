@@ -22,3 +22,12 @@ export function placeInWindow(
     top: Math.max(top, y),
   };
 }
+/** A tap that put something away must not also press what was lying under it. */
+export function swallowTap() {
+  const stop = (event: Event) => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  document.addEventListener('click', stop, { capture: true, once: true });
+  setTimeout(() => document.removeEventListener('click', stop, true), 500);
+}

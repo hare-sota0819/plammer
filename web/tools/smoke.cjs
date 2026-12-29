@@ -4,7 +4,6 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
-const http = require('node:http');
 const assert = require('node:assert/strict');
 
 const root = path.resolve(__dirname, '../..'),
@@ -29,49 +28,8 @@ for (const [file, how] of [
     process.exit(2);
   }
 const { _electron: electron } = require('@playwright/test');
-
-const TYPES = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript',
-  '.css': 'text/css',
-  '.wasm': 'application/wasm',
-  '.woff2': 'font/woff2',
-};
-// It is put in a folder of its address, as GitHub Pages does, so a path from the root finds nothing.
-const FOLDER = '/plammer/';
-/**
- * Plain static hosting: no special headers. `withoutOpfs` serves a worker that finds no OPFS, and
- * `served.next` a build after this one.
- */
-function serve(withoutOpfs, served) {
-  const server = http.createServer((request, response) => {
-    const { pathname } = new URL(request.url, 'http://localhost');
-    if (pathname === '/favicon.ico') {
-      response.writeHead(204).end();
-      return;
-    }
-    const file = path.join(
-      site,
-      pathname === FOLDER
-        ? 'index.html'
-        : pathname.startsWith(FOLDER)
-          ? pathname.slice(FOLDER.length)
-          : '-',
-    );
-    if (!file.startsWith(site + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
-      response.writeHead(404).end();
-      return;
-    }
-    let body = fs.readFileSync(file);
-    if (withoutOpfs && /^worker-.*\.js$/.test(path.basename(file)))
-      body = `${body}\ndelete FileSystemFileHandle.prototype.createSyncAccessHandle;`;
-    if (served.next && path.basename(file) === 'sw.js')
-      body = String(body).replace(/BUILD = '\w+'/, "BUILD = 'next'");
-    response.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'text/plain' });
-    response.end(body);
-  });
-  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
-}
+const { serve, FOLDER } = require('./serve.cjs');
+const { check } = require('./phone-check.cjs');
 
 /** A new browser profile on its own server. */
 async function browser(name, { withoutOpfs = false } = {}, work) {
@@ -127,7 +85,7 @@ const command = (page, name, payload) =>
 async function keeps({ page, url, storage, picture }, expected, shot) {
   await page.goto(url);
   assert.equal(await storage(), expected);
-  await page.locator('.welcome-titlebar').first().waitFor({ state: 'attached' });
+  await page.getByRole('heading', { name: '당신은 누구인가요?' }).waitFor();
   await picture(`${shot}-first`);
   await command(page, 'onboarding:done', { username: 'Test', goalName: '', goalDate: '' });
   const project = await command(page, 'project:add', { name: '밤식빵', color: '#d1911a' });
@@ -158,6 +116,7 @@ async function main() {
   await browser('kept in IndexedDB without OPFS', { withoutOpfs: true }, (b) =>
     keeps(b, 'indexeddb', 'indexeddb'),
   );
+  await browser('phone screens', {}, ({ page, url }) => check(page, url));
   await browser(
     'a second tab is told to wait',
     {},

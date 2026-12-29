@@ -170,8 +170,8 @@
   white-space: nowrap;
 }
 .stats-lines .today .name {
-  padding: 0 7px;
-  border-radius: 9px;
+  padding: 0 6px;
+  border-radius: 5px;
   background: var(--point);
   color: var(--point-ink);
   font-weight: 650;
@@ -184,8 +184,8 @@
   font-weight: 650;
 }
 .stats-lines .met b {
-  padding: 0 4px;
-  border-radius: 4px;
+  padding: 0 5px;
+  border-radius: 5px;
   background: var(--point);
   color: var(--point-ink);
 }

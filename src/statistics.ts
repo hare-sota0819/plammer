@@ -452,7 +452,7 @@ export function aiMarkdown(source: Source, settings: Preferences, now: number) {
       '',
       ...open.map(
         (task) =>
-          `- ${task.title}${task.project ? ` (${task.project})` : ''}: ${formatDuration(task.totalFocusSeconds)}${task.progress ? `, 분량 ${task.progress}` : ''}${task.reviewCount ? `, ${task.reviewCount}회독` : ''}${task.stuck ? ', 막힘' : ''}${task.priority === 'must' ? ', 꼭' : task.priority === 'optional' ? ', 여유되면' : ''}${task.steps ? `, 단계 ${task.steps}` : ''}${task.postponedCount ? `, ${task.postponedCount}번 미룸` : ''}${task.startDate ? `, 시작 ${task.startDate}` : ''}${task.dueDate ? `, 마감 ${task.dueDate}` : ''}`,
+          `- ${task.title}${task.project ? ` (${task.project})` : ''}: ${formatDuration(task.totalFocusSeconds)}${task.progress ? `, 분량 ${task.progress}` : ''}${task.reviewCount ? `, ${task.reviewCount}회독` : ''}${task.stuck ? ', 막힘' : ''}${task.priority === 'must' ? ', 꼭' : task.priority === 'optional' ? ', 여유 되면' : ''}${task.steps ? `, 단계 ${task.steps}` : ''}${task.postponedCount ? `, ${task.postponedCount}번 미룸` : ''}${task.startDate ? `, 시작 ${task.startDate}` : ''}${task.dueDate ? `, 마감 ${task.dueDate}` : ''}`,
       ),
     );
   return lines.join('\n') + '\n';
@@ -469,7 +469,7 @@ ${__APP_NAME__} 앱이 만든 공부 기록 파일입니다. 사람이 보는 �
   task_completed, session_id, step(세션에서 고른 단계, 없으면 빈칸)
 - ${__APP_FILE__}-summary.json: 최근 7일·30일 집계와 업무 목록입니다. 시간은 모두 초 단위이고,
   업무의 startDate는 시작일, dueDate는 마감일이며 정하지 않았으면 null입니다.
-  업무의 priority는 must(꼭) / normal(보통) / optional(여유되면), postponedCount는 미룬 횟수입니다.
+  업무의 priority는 must(꼭) / normal(보통) / optional(여유 되면), postponedCount는 미룬 횟수입니다.
   byHourOfDay는 0시~23시, byWeekday는 mon~sun 합계입니다.
 - ${__APP_FILE__}-summary.md: 같은 내용을 사람이 읽기 쉽게 줄인 요약입니다. AI에게 그대로 붙여 넣을 수 있습니다.
 

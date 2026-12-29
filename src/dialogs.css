@@ -387,6 +387,8 @@ form > .form-hint:first-child,
   text-align: center;
 }
 .phone .modal .field-rows .length-field input {
+  height: 38px;
+  border-radius: 9px;
   background: var(--main);
 }
 .phone .length-field span {
@@ -660,7 +662,7 @@ form > .setting-row .text-button {
   text-decoration: line-through;
 }
 .step-tick,
-.steps-editor .box.ghost {
+.step-plus {
   flex: none;
   width: 16px;
   height: 16px;
@@ -686,11 +688,10 @@ form > .setting-row .text-button {
   border-color: var(--text);
   background: var(--text);
 }
-.steps-editor .box.ghost {
-  width: 14px;
-  height: 14px;
-  margin: 5px 1px 0;
-  border-color: var(--rule-2);
+.step-plus {
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
 }
 .step-now,
 .step-note {

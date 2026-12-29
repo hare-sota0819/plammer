@@ -20,7 +20,7 @@ import { CAP, dayLine, GAP, overOf, tall, type DayLine, type Row } from './day-l
 import { useCarry } from './day-carry';
 import { Picture, projectPicture } from './pictures';
 import { goalProgress } from './statistics';
-import { ChevronRight } from 'lucide-react';
+import { CalendarClock, ChevronRight, Clock, Plus } from 'lucide-react';
 import {
   completionDay,
   dayKey,
@@ -110,7 +110,7 @@ export default function DayView({
   taskMenu: (event: MouseEvent, task: Task, first: MenuEntry[]) => void;
   /** The same as the timer's own start button. */
   startSelected: () => void;
-  newTask: () => void;
+  newTask: (title?: string) => void;
 }) {
   const { data, now, day, today, current, selectedId, run } = ctx;
   const scroller = useRef<HTMLDivElement>(null),
@@ -293,6 +293,10 @@ export default function DayView({
   useLayoutEffect(() => {
     laid.current = line;
   });
+  // Where a first plan goes: the next half hour today, nine o'clock on a day ahead.
+  const firstAt = isToday
+    ? Math.min(Math.ceil((now + 60000) / 1800000) * 1800000, range.end - 3600000)
+    : hour(9);
   const nowY = line.now ? line.now.y : day < today ? line.height : 0;
   // Now sits a little below the middle, so what was done shows above it and what is next below.
   useLayoutEffect(() => {
@@ -763,26 +767,33 @@ export default function DayView({
         </div>
         <div className="day-meter">
           <p className="num">
-            {planned > 0 && !beside && <>계획 {span(planned)} 중 </>}
-            <strong className="day-focus" aria-label={`선택한 날짜의 집중 시간 ${span(focus)}`}>
-              {span(focus)}
-            </strong>{' '}
-            집중
-            {beside
-              ? ` · 계획 ${span(planned)} 중 ${span(kept)}`
-              : !planned && goal
-                ? ` · 목표 ${goal}`
-                : ''}
+            {/* On a phone the line stands under the date by itself: a zero there says too little. */}
+            {phone && !focus && !planned && !goal ? (
+              isToday ? (
+                '아직 시작 전이에요'
+              ) : day < today ? (
+                '기록이 없는 날이에요'
+              ) : (
+                '아직 비어 있는 날이에요'
+              )
+            ) : (
+              <>
+                {planned > 0 && !beside && <>계획 {span(planned)} 중 </>}
+                <strong className="day-focus" aria-label={`선택한 날짜의 집중 시간 ${span(focus)}`}>
+                  {span(focus)}
+                </strong>{' '}
+                집중
+                {beside
+                  ? ` · 계획 ${span(planned)} 중 ${span(kept)}`
+                  : !planned && goal
+                    ? ` · 목표 ${goal}`
+                    : ''}
+              </>
+            )}
           </p>
-          {planned > 0 ? (
-            <div>
-              <b style={{ width: `${Math.min(100, (kept / planned) * 100)}%` }} />
-            </div>
-          ) : goalMeter ? (
-            <div>
-              <b style={{ width: `${goalMeter.ratio * 100}%` }} />
-            </div>
-          ) : (
+          {/* The day's goal has its own bar in the column beside: two at one height say the same. */}
+          {!planned &&
+            !goalMeter &&
             // Nothing was set beforehand, so there is nothing to fall short of: what the time went to.
             focus > 0 && (
               <div className="made">
@@ -794,8 +805,7 @@ export default function DayView({
                   />
                 ))}
               </div>
-            )
-          )}
+            )}
         </div>
       </header>
       <div className="day-week" role="group" aria-label="이번 주" ref={strip}>
@@ -824,9 +834,19 @@ export default function DayView({
         ))}
       </div>
       <div className="day-tools">
-        {!isMac && <button onClick={() => ctx.open({ type: 'plan' })}>시간 계획</button>}
-        <button onClick={() => ctx.open({ type: 'addSession' })}>기록 추가</button>
-        <button onClick={newTask}>새 업무</button>
+        {!isMac && (
+          <button onClick={() => ctx.open({ type: 'plan' })}>
+            <CalendarClock className="tool-icon" />
+            시간 계획
+          </button>
+        )}
+        <button onClick={() => ctx.open({ type: 'addSession' })}>
+          <Clock className="tool-icon" />
+          기록 추가
+        </button>
+        <button onClick={() => newTask()}>
+          <Plus className="tool-icon" />새 업무
+        </button>
         <input
           ref={searchRef}
           type="search"
@@ -897,14 +917,41 @@ export default function DayView({
                 {timeOf(ghost.time)}에 계획 넣기
               </div>
             )}
-            {items.length === 0 && (
-              <p className="day-empty">
-                {search
-                  ? '이날 시간표에는 찾는 업무가 없어요.'
-                  : isToday
-                    ? '아직 비어 있어요. 오른쪽 목록에서 ＋를 누르면 시간을 정할 수 있어요.'
-                    : '이날은 계획도 기록도 없어요.'}
-              </p>
+            {!items.length && !search && day >= today && !isMac ? (
+              // What the day is waiting for stands on it already: pressed, it is given a name.
+              <button
+                className="day-first num"
+                style={{ top: line.place(firstAt) }}
+                onClick={() => ctx.open({ type: 'plan', startAt: firstAt })}
+              >
+                <i aria-hidden="true">
+                  <Plus />
+                </i>
+                <span>
+                  {timeOf(firstAt)} – {timeOf(firstAt + 3600000)} · 1시간
+                </span>
+                <b>{isToday ? '무엇부터 할까요?' : '이날은 무엇부터 할까요?'}</b>
+                <span>눌러서 할 일과 시간을 정해요</span>
+              </button>
+            ) : (
+              items.length === 0 && (
+                <p className="day-empty">
+                  <b>
+                    {search
+                      ? `‘${search.trim()}’ 업무는 이날 없어요`
+                      : isToday
+                        ? '무엇부터 할까요?'
+                        : day < today
+                          ? '쉬어 간 날이에요'
+                          : '아직 아무것도 안 잡은 날이에요'}
+                  </b>
+                  {search
+                    ? ''
+                    : day < today
+                      ? '계획도 기록도 없어요. 깜빡한 게 있다면 위의 ‘기록 추가’로 넣어도 돼요.'
+                      : '오른쪽에 할 일을 적으면 여기에 시간을 정할 수 있어요.'}
+                </p>
+              )
             )}
             {mark && (
               <div
@@ -975,13 +1022,13 @@ export default function DayView({
                     <strong className="num">{duration(secondsInDay(session, day))}</strong>
                   </button>
                   <button
-                    aria-label={`${title} ${timeOf(session.startedAt)} 집중 세션 수정`}
+                    aria-label={`${title} ${timeOf(session.startedAt)} 집중 기록 수정`}
                     onClick={() => ctx.open({ type: 'editSession', session })}
                   >
                     수정
                   </button>
                   <button
-                    aria-label={`${title} ${timeOf(session.startedAt)} 집중 세션 삭제`}
+                    aria-label={`${title} ${timeOf(session.startedAt)} 집중 기록 삭제`}
                     onClick={() => ctx.open({ type: 'deleteSession', session })}
                   >
                     삭제

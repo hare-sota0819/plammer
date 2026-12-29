@@ -219,7 +219,7 @@ export default function SessionForm({
   const nameField = naming && (
     <label className="field">
       <span>
-        {phone && (
+        {phone && !bare && (
           <i className="field-row-icon" aria-hidden="true">
             <PenLine size={20} />
           </i>
@@ -498,8 +498,8 @@ export default function SessionForm({
         {session
           ? '업무를 잘못 골랐거나, 끄는 걸 잊었거나 늦게 켠 기록을 고쳐 주세요. 시각을 고치면 일시정지 구간 없이 한 구간으로 저장돼요.'
           : way === 'length'
-            ? '언제 했는지 몰라도 돼요. 다른 기록과 겹치지 않는 자리를 찾아 넣고, 시각은 나중에 고칠 수 있어요.'
-            : '타이머를 켜지 못했던 시간을 기록해 주세요. 자정을 넘긴 기록은 날짜별로 나눠 집계돼요.'}
+            ? '언제 했는지 몰라도 돼요. 다른 기록과 겹치지 않는 자리를 찾아 넣어 둘게요.'
+            : '타이머 켜는 걸 깜빡한 시간을 넣어 주세요. 자정을 넘기면 날짜별로 나눠 세요.'}
       </p>
       {!hasTask && !naming && (
         <p className="field-error">이 프로젝트에는 업무가 없어요. 다른 프로젝트를 골라 주세요.</p>

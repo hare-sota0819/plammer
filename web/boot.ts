@@ -18,7 +18,10 @@ storage.then(
 );
 // The app reads window.focusdesk as its files load, so it may load only now.
 void import('../src/main');
-void import('../src/phone').then(({ installLongPress }) => installLongPress());
+void import('../src/phone').then(({ installLongPress, installKeyboard }) => {
+  installLongPress();
+  installKeyboard();
+});
 // Keeps the app's files for opening without a network. Only where it is served for real. The file
 // itself changes with every build, which is how the browser knows there is a new one.
 if (import.meta.env.PROD && 'serviceWorker' in navigator)

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Project, Session, Snapshot, SpaceRecords, Task } from './types';
 import {
   activeDays,
@@ -23,6 +23,7 @@ import {
   span,
   withColours,
 } from './utils';
+import { usePhone, useSwipe } from './phone';
 import ViewHead from './ViewHead';
 import { SpacePicker } from './Spaces';
 import { DayLines, Rise } from './StatsDrawings';
@@ -159,6 +160,16 @@ export default function Stats({
   const { current, now: soFar, before } = view,
     total = current.totalSeconds,
     difference = total - before[before.length - 1];
+  // A finger turns the days to the stretch before them, and back.
+  const phone = usePhone(),
+    lines = useRef<HTMLElement>(null);
+  useSwipe(
+    lines,
+    (step) => {
+      if (step < 0 ? from > first : back > 0) setBack(back - step);
+    },
+    phone,
+  );
   const [lit, setLit] = useState<string>(),
     [by, setBy] = useState<'project' | 'task' | 'tag'>('project'),
     [pointed, setPointed] = useState<string>();
@@ -367,7 +378,8 @@ export default function Stats({
               '그 앞 기간과 거의 같아요'
             ) : (
               <>
-                그 앞 {range === 84 ? '12주' : `${range}일`}
+                {/* Seven days before these are last week, unless it is a week gone by. */}
+                {range === 7 && !back ? '지난주' : `그 앞 ${range === 84 ? '12주' : `${range}일`}`}
                 {back ? '' : ' 이맘때'}보다{' '}
                 <b>
                   {span(Math.abs(difference))} {difference > 0 ? '더' : '덜'}
@@ -390,7 +402,7 @@ export default function Stats({
           </div>
         )}
       </section>
-      <section aria-label="하루하루">
+      <section aria-label="하루하루" ref={lines}>
         <h2>
           하루하루
           <small className="num" aria-live="polite">

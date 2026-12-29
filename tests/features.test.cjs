@@ -786,7 +786,7 @@ test('exports carry importance, steps and how often a task was postponed', async
   assert.deepEqual(lines, [
     '- 꼭 할 일 (수학): 0분, 꼭, 단계 1/2',
     '- 보통 일 (수학): 0분',
-    '- 나중에 (수학): 0분, 여유되면, 3번 미룸',
+    '- 나중에 (수학): 0분, 여유 되면, 3번 미룸',
   ]);
 });
 
@@ -845,6 +845,28 @@ test('time plans are stored per task, validated and removed with their project',
   );
   f.store.deleteProject(f.project.id);
   assert.deepEqual(f.store.plans(), [], 'deleting a project removes its plans');
+  f.store.close();
+});
+
+test('a plan can be made for a task that is written down along with it', async () => {
+  const f = extrasFixture();
+  const startAt = f.now() + 3600000,
+    times = { startAt, endAt: startAt + 1800000 },
+    newTask = { title: ' 밤식빵 반죽 ', projectId: f.project.id };
+  const plan = (await f.extras.command('plan:add', { ...times, newTask })).result;
+  const made = f.store.task(plan.taskId);
+  assert.equal(made.title, '밤식빵 반죽');
+  assert.equal(made.projectId, f.project.id);
+  assert.deepEqual(f.store.plans(), [plan]);
+  // A plan that cannot be kept leaves no task behind.
+  const tasks = f.store.snapshot().tasks.length;
+  for (const bad of [
+    { ...times, endAt: startAt + 1000, newTask },
+    { ...times, newTask: { ...newTask, title: ' ' } },
+  ])
+    await assert.rejects(async () => f.extras.command('plan:add', bad));
+  assert.equal(f.store.snapshot().tasks.length, tasks);
+  assert.equal(f.store.plans().length, 1);
   f.store.close();
 });
 

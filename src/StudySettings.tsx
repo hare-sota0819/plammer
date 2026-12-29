@@ -354,9 +354,10 @@ export default function StudySettings({
         {number('freeCapMinutes', '자율 측정 상한 알림 (0은 끔)', 0, 600, '분')}
         <Choice
           label="시계 표시"
+          hint="기본은 뽀모도로에 남은 시간, 자율 측정에 지난 시간을 보여 줘요."
           value={settings.clockDisplay}
           options={[
-            ['default', '기본 (뽀모도로는 남은 시간)'],
+            ['default', '기본'],
             ['elapsed', '항상 경과 시간'],
             ['hidden', '숫자 숨김'],
           ]}
@@ -499,7 +500,7 @@ export default function StudySettings({
         )}
         <Toggle
           label="못 끝낸 큐 업무를 다음 날로 넘기기"
-          hint="‘여유되면’ 업무는 넘기지 않아요. 끄면 그날 큐는 그날로 끝나요."
+          hint="‘여유 되면’ 업무는 넘기지 않아요. 끄면 그날 큐는 그날로 끝나요."
           checked={settings.queueCarryOver}
           onChange={(value) => update({ queueCarryOver: value })}
         />

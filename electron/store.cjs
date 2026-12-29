@@ -655,19 +655,23 @@ class Store {
     if (parts.some(overlaps))
       throw new Error('현재 타이머의 집중 시간과 겹쳐요. 다른 시간대로 기록해 주세요.');
   }
+  /** The name of a task that is to be made along with its first record or plan. */
+  checkNewTask({ title, projectId }) {
+    const name = typeof title === 'string' ? title.trim() : '';
+    if (!name || name.length > 500) throw new Error('업무 이름을 적어 주세요.');
+    if (
+      projectId !== 'inbox' &&
+      !this.projects().some((project) => project.id === projectId && !project.archived)
+    )
+      throw new Error('프로젝트를 선택해 주세요.');
+    return name;
+  }
   /** Adds a record by hand, for a task there is or for `newTask`, which is made along with it. */
   addManualSession(input, { now = Date.now() } = {}) {
     const { startedAt, endedAt, newTask } = input || {};
     let taskId = input?.taskId;
-    const title = typeof newTask?.title === 'string' ? newTask.title.trim() : '';
-    if (newTask) {
-      if (!title || title.length > 500) throw new Error('업무 이름을 적어 주세요.');
-      if (
-        newTask.projectId !== 'inbox' &&
-        !this.projects().some((project) => project.id === newTask.projectId && !project.archived)
-      )
-        throw new Error('프로젝트를 선택해 주세요.');
-    } else if (typeof taskId !== 'string' || !this.task(taskId))
+    const title = newTask ? this.checkNewTask(newTask) : '';
+    if (!newTask && (typeof taskId !== 'string' || !this.task(taskId)))
       throw new Error('기록을 연결할 업무를 선택해 주세요.');
     this.checkRecordTimes(startedAt, endedAt, now);
     // Only once the record itself can be kept, so a refused one leaves no task behind.
@@ -722,10 +726,15 @@ class Store {
     if (endAt - startAt < 5 * 60000) throw new Error('계획은 5분 이상이어야 해요.');
     if (endAt - startAt > 24 * 3600000) throw new Error('계획은 하루를 넘길 수 없어요.');
   }
-  addPlan({ taskId, startAt, endAt }) {
-    const task = this.task(taskId);
-    if (!task || task.archived) throw new Error('업무를 찾을 수 없어요.');
+  /** Sets time aside for a task there is, or for `newTask`, which is made along with it. */
+  addPlan({ taskId, startAt, endAt, newTask }) {
+    const title = newTask ? this.checkNewTask(newTask) : '',
+      task = newTask ? null : this.task(taskId);
+    if (!newTask && (!task || task.archived)) throw new Error('업무를 찾을 수 없어요.');
     this.checkPlanTimes(startAt, endAt);
+    // Only once the plan itself can be kept, so a refused one leaves no task behind.
+    if (newTask)
+      taskId = this.addLocalTask({ title, projectId: this.projectId(newTask.projectId) }).id;
     const plan = {
       id: randomUUID(),
       taskId,

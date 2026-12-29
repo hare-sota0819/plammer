@@ -276,6 +276,14 @@ h3 {
   color: var(--main);
   font-weight: 600;
 }
+/* Nothing to save yet: there, but not a grey slab asking to be pressed. */
+.primary:disabled {
+  /* Not yet: only its outline, so that it is not taken for another field. */
+  opacity: 1;
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--rule-2);
+  color: var(--text-3);
+}
 .primary:hover:not(:disabled) {
   background: color-mix(in srgb, var(--text) 84%, var(--main));
 }

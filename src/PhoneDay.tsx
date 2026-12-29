@@ -5,6 +5,7 @@ import type { Item } from './DayView';
 import { useHold } from './phone-drag';
 import Capsule, { Appointment, turnOf } from './Capsule';
 import { extra, overlap, overOf, tall } from './day-layout';
+import Empty from './Empty';
 import { Picture, projectPicture } from './pictures';
 import type { Task } from './types';
 import { dayRange, duration, span, timeOf } from './utils';
@@ -20,7 +21,9 @@ const room = (ms: number) => Math.round(Math.min(84, 44 + (ms / MINUTE / 60) * 1
 const NEAR = 20;
 /** A capsule's width here. */
 const CAP = 48;
-const until = (ms: number) => (ms < MINUTE ? '곧' : `${span(ms / 1000)} 뒤에`);
+const until = (ms: number) =>
+  // The clock leaves the seconds out, so what is left of the minute counts as one.
+  ms < MINUTE ? '곧' : `${span(Math.ceil(ms / MINUTE) * 60)} 뒤에`;
 // A plan carried by a finger moves five minutes for every few pixels: about a row for an hour.
 const STEP = 5 * MINUTE,
   PX_PER_STEP = 7;
@@ -144,35 +147,76 @@ export default function PhoneLine({
       </time>
     );
   };
-  if (!list.length)
+  if (!list.length) {
+    // A day gone by with nothing on it, or nothing on it that was looked for, is only said so.
+    if (search || past)
+      return (
+        <div className={`pd-line empty${turn.from}`} key={day} ref={top}>
+          {search ? (
+            <Empty title={`‘${search.trim()}’ 업무는 이날 없어요`} />
+          ) : (
+            <Empty
+              title="쉬어 간 날이에요"
+              action="기록 넣기"
+              onAction={() => ctx.open({ type: 'addSession' })}
+            >
+              계획도 기록도 없어요. 깜빡한 게 있다면 지금 넣어도 돼요.
+            </Empty>
+          )}
+        </div>
+      );
+    // The next half hour today, nine o'clock on a day ahead: what the plan's form offers too.
+    const range = dayRange(day),
+      next = Math.ceil((now + MINUTE) / (30 * MINUTE)) * 30 * MINUTE,
+      start = isToday ? Math.min(next, range.end - 60 * MINUTE) : range.start + 9 * 60 * MINUTE;
     return (
-      <div className={`pd-line empty${turn.from}`} key={day} ref={top}>
-        <p className="day-empty">
-          {!search && <i className="pt-cap" aria-hidden="true" />}
-          <b>
-            {search ? (
-              '찾는 업무가 없어요'
-            ) : isToday ? (
-              <>
-                아직 <mark className="pt">비어 있는</mark> 하루예요
-              </>
-            ) : (
-              '계획도 기록도 없는 날이에요'
-            )}
-          </b>
-          {search
-            ? '이날 시간표에는 찾는 업무가 없어요.'
-            : isToday
-              ? '할 일에 시간을 정해 두면 여기에 차례로 놓여요.'
-              : '이날 할 일에 시간을 정해 둘 수 있어요.'}
-        </p>
-        {!search && !past && (
-          <button className="pd-plan" onClick={() => ctx.open({ type: 'plan' })}>
-            시간 계획 넣기
-          </button>
+      <div className={`pd-line blank${turn.from}`} key={day} ref={top}>
+        {isToday && (
+          <div className="pd-gap lead">
+            <i className="now" />
+            <time className="pd-here num" ref={setHere}>
+              {timeOf(now)}
+            </time>
+          </div>
         )}
+        <button
+          className="pd-row pd-first"
+          onClick={() => ctx.open({ type: 'plan', startAt: start })}
+        >
+          <time className="pd-at num">{timeOf(start)}</time>
+          <i className="pd-cap" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </i>
+          <span className="pd-text num">
+            <span className="w">
+              {timeOf(start)} – {timeOf(start + 60 * MINUTE)} · 1시간
+            </span>
+            <b>{isToday ? '무엇부터 할까요?' : '이날은 무엇부터 할까요?'}</b>
+            <span className="s">눌러서 할 일과 시간을 정해요</span>
+          </span>
+        </button>
+        {/* What the day will look like: the same rows, only their shapes, fading as they go. */}
+        {[48, 72, 48].map((height, index) => (
+          <Fragment key={index}>
+            <div className="pd-join" aria-hidden="true" />
+            <div
+              className="pd-row pd-pale"
+              style={{ '--h': `${height}px`, '--i': index } as React.CSSProperties}
+              aria-hidden="true"
+            >
+              <i className="pd-cap" />
+              <span className="pd-text">
+                <s />
+                <s />
+              </span>
+            </div>
+          </Fragment>
+        ))}
       </div>
     );
+  }
   const first = list[0];
   // How far the day has been spoken for by each point: one long plan can outlast those after it.
   let far = 0;

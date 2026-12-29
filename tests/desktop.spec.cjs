@@ -288,7 +288,7 @@ test('delete a saved focus session updates history without stopping the active t
   await page.getByRole('button', { name: '자율 측정', exact: true }).click();
   await page.getByRole('button', { name: '시작', exact: true }).click();
   await page
-    .getByRole('button', { name: /집중 세션 삭제$/ })
+    .getByRole('button', { name: /집중 기록 삭제$/ })
     .first()
     .click();
   await page.getByRole('button', { name: '취소', exact: true }).click();
@@ -296,7 +296,7 @@ test('delete a saved focus session updates history without stopping the active t
     before.sessions.length,
   );
   await page
-    .getByRole('button', { name: /집중 세션 삭제$/ })
+    .getByRole('button', { name: /집중 기록 삭제$/ })
     .first()
     .click();
   await page.getByRole('button', { name: '삭제 확인', exact: true }).click();
@@ -629,7 +629,7 @@ test('manual focus records update daily totals, validate overlaps, cross midnigh
     const next = key(past);
     await win.getByLabel('기록 날짜', { exact: true }).fill(date);
     await win.getByRole('button', { name: '기록 추가', exact: true }).click();
-    let form = win.getByRole('dialog', { name: '집중 세션 추가' });
+    let form = win.getByRole('dialog', { name: '집중 기록 추가' });
     await expect(form.getByLabel('업무', { exact: true })).toHaveValue(task.id);
     await expect(form.getByLabel('시작 일시')).toHaveValue(`${date}T09:00`);
     await form.getByLabel('종료 일시').fill(`${date}T08:00`);
@@ -653,7 +653,7 @@ test('manual focus records update daily totals, validate overlaps, cross midnigh
     expect(saved.timer.id).toBe(before.timer.id);
     expect(saved.timer.status).toBe('paused');
     await win.getByRole('button', { name: '기록 추가', exact: true }).click();
-    form = win.getByRole('dialog', { name: '집중 세션 추가' });
+    form = win.getByRole('dialog', { name: '집중 기록 추가' });
     await form.getByLabel('시작 일시').fill(`${date}T10:00`);
     await form.getByLabel('종료 일시').fill(`${date}T10:15`);
     await form.getByRole('button', { name: '기록 저장' }).click();
@@ -669,7 +669,7 @@ test('manual focus records update daily totals, validate overlaps, cross midnigh
     await expect(win.locator('.day-focus')).toHaveText('20분');
     await expect(win.locator('.day-record')).toHaveCount(1);
     await win.getByRole('button', { name: '기록 추가', exact: true }).click();
-    form = win.getByRole('dialog', { name: '집중 세션 추가' });
+    form = win.getByRole('dialog', { name: '집중 기록 추가' });
     await form.getByLabel('종료 일시').fill('2099-01-01T12:00');
     await expect(form.getByRole('button', { name: '기록 저장' })).toBeDisabled();
     await form.getByRole('button', { name: '취소', exact: true }).click();
@@ -682,7 +682,7 @@ test('manual focus records update daily totals, validate overlaps, cross midnigh
     expect((await win.evaluate(() => window.focusdesk.command('snapshot'))).sessions).toHaveLength(
       2,
     );
-    await win.getByRole('button', { name: /집중 세션 삭제$/ }).click();
+    await win.getByRole('button', { name: /집중 기록 삭제$/ }).click();
     await win.getByRole('button', { name: '삭제 확인', exact: true }).click();
     await expect(win.locator('.day-focus')).toHaveText('0분');
     await win.getByLabel('기록 날짜', { exact: true }).fill(date);
@@ -708,50 +708,55 @@ test('new users set their own name and goal, read the guide, and start with an e
     await welcome.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0].setSize(1100, 720),
     );
-    await expect(win.getByRole('heading', { name: '사용자 명을 입력해주세요' })).toBeVisible();
+    await expect(win.getByRole('heading', { name: '당신은 누구인가요?' })).toBeVisible();
     const initial = await win.evaluate(() => window.focusdesk.command('snapshot'));
     expect(initial.projects).toEqual([]);
     expect(initial.tasks).toEqual([]);
     expect(initial.sessions).toEqual([]);
     expect(initial.onboarded).toBe(false);
     await expect(win.getByRole('button', { name: '다음', exact: true })).toBeDisabled();
-    await win.getByLabel('사용자 명', { exact: true }).fill(' @새 사용자 ');
-    // The field already shows an @ of its own.
-    await expect(win.getByLabel('사용자 명', { exact: true })).toHaveValue('새 사용자 ');
+    await win.getByLabel('이름', { exact: true }).fill(' @새 사용자 ');
+    // An @ typed before the name is not part of it.
+    await expect(win.getByLabel('이름', { exact: true })).toHaveValue('새 사용자 ');
+    // The question has become a greeting with the name in it.
+    await expect(win.getByRole('heading', { name: /^새 사용자님, / })).toBeVisible();
     await win.screenshot({ path: 'test-results/archive-onboarding-name.png' });
     await win.getByRole('button', { name: '다음', exact: true }).click();
-    await expect(win.getByRole('heading', { name: '어떤 용도로 쓰시나요?' })).toBeVisible();
+    await expect(win.getByRole('heading', { name: /에 쓰실 건가요\?$/ })).toBeVisible();
     await expect(win.getByRole('button', { name: '다음', exact: true })).toBeDisabled();
     await win
       .getByRole('group', { name: '사용 방식' })
-      .getByRole('button', { name: /^업무/ })
+      .getByRole('button', { name: /^일/ })
       .click();
     await win.getByRole('button', { name: '다음', exact: true }).click();
-    await expect(win.getByRole('heading', { name: '원하시는 목표가 있나요?' })).toBeVisible();
+    await expect(win.getByRole('heading', { name: '손꼽아 기다리는 날이 있나요?' })).toBeVisible();
     await win.getByLabel('목표명').fill('책 한 권 읽기');
     await expect(win.getByRole('button', { name: '다음', exact: true })).toBeDisabled();
     await setDate(win, '목표 날짜', '2030-06-01');
     await win.screenshot({ path: 'test-results/archive-onboarding-goal.png' });
     await win.getByRole('button', { name: '다음', exact: true }).click();
+    // Then what the app does, one thing to a page.
+    const lastPage = '창을 닫아도 시간은 가요';
     for (const title of [
-      '프로젝트를 만들고, 할 일을 담아요',
-      '할 일을 선택하고, 집중을 시작해요',
-      lastGuide.title,
+      '하루가 캡슐로 놓여요',
+      '집중한 만큼 물이 차요',
+      '쌓인 시간은 달력에 남아요',
+      lastPage,
     ]) {
       await expect(win.getByRole('heading', { name: title })).toBeVisible();
       const button = win.getByRole('button', {
-        name: title === lastGuide.title ? '내 워크스페이스 열기' : '다음',
+        name: title === lastPage ? '새 사용자님의 하루 열기' : '다음',
         exact: true,
       });
       const bounds = await button.boundingBox();
       expect(bounds.y + bounds.height).toBeLessThanOrEqual(await win.evaluate(() => innerHeight));
-      if (title === lastGuide.title)
+      if (title === lastPage)
         await win.screenshot({ path: 'test-results/archive-onboarding-guide.png' });
       await button.click();
     }
     // The user's name is the app's: it is shown, and changed, in the menu under the space's name.
     await win.locator('.space-button').click();
-    await expect(win.getByRole('menu', { name: '워크스페이스' })).toContainText('@새 사용자');
+    await expect(win.getByRole('menu', { name: '워크스페이스' })).toContainText('새 사용자님');
     await win.keyboard.press('Escape');
     await expect(win.locator('.goal-button')).toContainText('책 한 권 읽기');
     await expect(win.getByRole('button', { name: /첫 프로젝트 만들기/ })).toBeVisible();
@@ -773,8 +778,8 @@ test('new users set their own name and goal, read the guide, and start with an e
     await expect(guide).toContainText('집중 기록 옮기기');
     await guide.getByRole('button', { name: '닫기' }).click();
     await win.locator('.space-button').click();
-    await win.getByRole('menuitem', { name: '사용자 명 수정' }).click();
-    await win.getByLabel('사용자 명', { exact: true }).fill('새 이름');
+    await win.getByRole('menuitem', { name: '내 이름 바꾸기' }).click();
+    await win.getByLabel('이름', { exact: true }).fill('새 이름');
     await win.getByRole('button', { name: '저장', exact: true }).click();
     await expect
       .poll(async () => (await win.evaluate(() => window.focusdesk.command('snapshot'))).settings)
@@ -784,7 +789,7 @@ test('new users set their own name and goal, read the guide, and start with an e
     win = await welcome.firstWindow();
     await win.waitForLoadState('domcontentloaded');
     await win.locator('.space-button').click();
-    await expect(win.getByRole('menu', { name: '워크스페이스' })).toContainText('@새 이름');
+    await expect(win.getByRole('menu', { name: '워크스페이스' })).toContainText('새 이름님');
     await win.keyboard.press('Escape');
     await expect(win.locator('.goal-button')).toContainText('책 한 권 읽기');
     await expect(win.locator('.onboarding-shell')).toHaveCount(0);
@@ -808,13 +813,13 @@ test('goal setup can be skipped and unfinished onboarding can be resumed without
   let welcome = await launch();
   try {
     let win = await welcome.firstWindow();
-    await win.getByLabel('사용자 명', { exact: true }).fill('Reader');
+    await win.getByLabel('이름', { exact: true }).fill('Reader');
     await win.getByRole('button', { name: '다음', exact: true }).click();
     await welcome.close();
     welcome = await launch();
     win = await welcome.firstWindow();
-    await expect(win.getByRole('heading', { name: '사용자 명을 입력해주세요' })).toBeVisible();
-    await win.getByLabel('사용자 명', { exact: true }).fill('Reader');
+    await expect(win.getByRole('heading', { name: '당신은 누구인가요?' })).toBeVisible();
+    await win.getByLabel('이름', { exact: true }).fill('Reader');
     await win.getByRole('button', { name: '다음', exact: true }).click();
     await win
       .getByRole('group', { name: '사용 방식' })
@@ -822,13 +827,13 @@ test('goal setup can be skipped and unfinished onboarding can be resumed without
       .click();
     await win.getByRole('button', { name: '다음', exact: true }).click();
     await win.getByLabel('목표명').fill('Discard this draft');
-    await win.getByRole('button', { name: '나중에 설정', exact: true }).click();
+    await win.getByRole('button', { name: '나중에', exact: true }).click();
     await win.getByRole('button', { name: '이전', exact: true }).click();
     await expect(win.getByLabel('목표명')).toHaveValue('');
-    await win.getByRole('button', { name: '나중에 설정', exact: true }).click();
-    await win.getByRole('button', { name: '다음', exact: true }).click();
-    await win.getByRole('button', { name: '다음', exact: true }).click();
-    await win.getByRole('button', { name: '내 워크스페이스 열기', exact: true }).click();
+    await win.getByRole('button', { name: '나중에', exact: true }).click();
+    // The pages about the app can be passed over in one press.
+    await win.getByRole('button', { name: '건너뛰기', exact: true }).click();
+    await win.getByRole('button', { name: 'Reader님의 하루 열기', exact: true }).click();
     await expect(win.locator('.goal-button')).toHaveText('목표 설정');
     const state = await win.evaluate(() => window.focusdesk.command('snapshot'));
     expect(state.settings.username).toBe('Reader');
@@ -907,7 +912,7 @@ test('packaged macOS ZIP preserves signatures and Calendar entitlements and laun
     );
     const win = await packed.firstWindow();
     await win.waitForLoadState('domcontentloaded');
-    await expect(win.getByRole('heading', { name: '사용자 명을 입력해주세요' })).toBeVisible();
+    await expect(win.getByRole('heading', { name: '당신은 누구인가요?' })).toBeVisible();
     const state = await win.evaluate(() => window.focusdesk.command('snapshot'));
     expect(state.apple.available).toBe(true);
     expect(state.sessions).toEqual([]);
@@ -1043,9 +1048,9 @@ test('study options, timer extras, the day queue, session edits, statistics and 
       await win.getByRole('button', { name: '이전 날' }).click();
     await win
       .locator('.day-record', { hasText: '직접 추가' })
-      .getByRole('button', { name: /집중 세션 수정$/ })
+      .getByRole('button', { name: /집중 기록 수정$/ })
       .click();
-    const edit = win.getByRole('dialog', { name: '집중 세션 수정' });
+    const edit = win.getByRole('dialog', { name: '집중 기록 수정' });
     await expect(edit.getByLabel('업무', { exact: true }).locator('option:checked')).toHaveText(
       'Sample task',
     );
@@ -1131,7 +1136,7 @@ test('study options, timer extras, the day queue, session edits, statistics and 
       .getByRole('group', { name: '중요도' })
       .getByRole('button', { name: '꼭', exact: true })
       .click();
-    await expect(plan.locator('.queue-heading')).toContainText('꼭 0/1 · 전체 0/1');
+    await expect(plan.locator('.queue-heading')).toContainText('꼭 할 일 0/1 · 전체 0/1');
     await expect(plan.locator('.queue-row .priority')).toHaveText('꼭');
     await panel.getByRole('button', { name: '단계 나누기' }).click();
     const step = panel.getByLabel('단계 추가');
@@ -1177,7 +1182,7 @@ test('study options, timer extras, the day queue, session edits, statistics and 
     await expect(panel.getByLabel('전체 분량')).toHaveCount(0);
     await expect(panel.getByRole('group', { name: '중요도' })).toBeVisible();
     await win.getByRole('button', { name: '새 업무', exact: true }).click();
-    const writing = win.getByRole('dialog', { name: '새로운 업무' });
+    const writing = win.getByRole('dialog', { name: '새 업무' });
     await writing.getByLabel('업무 이름').fill('Urgent report');
     await writing
       .getByRole('group', { name: '중요도' })
@@ -1510,7 +1515,7 @@ test('lists and forms: periods, steps written like a document, drafts, menus, sh
 
     // Shortcuts: new task, search, the views.
     await win.keyboard.press(`${mod}+n`);
-    const creating = win.getByRole('dialog', { name: '새로운 업무' });
+    const creating = win.getByRole('dialog', { name: '새 업무' });
     await creating.getByLabel('업무 이름').fill('Second task');
     await creating.getByRole('button', { name: '저장', exact: true }).click();
     await expect(creating).toBeHidden();
@@ -1949,12 +1954,12 @@ test('the timer heading moves on to another task: same project, another project,
     await win.keyboard.press(`${mod}+p`);
     await expect(picker).toBeHidden();
 
-    // "업무 추가" at the end of a project's tasks opens the task window for that project.
+    // "새 업무" at the end of a project's tasks opens the task window for that project.
     await byProject.click();
     await rows.filter({ hasText: 'Project Gamma' }).click();
     expect(await titles()).toEqual([]);
-    await rows.filter({ hasText: '업무 추가' }).click();
-    const creating = win.getByRole('dialog', { name: '새로운 업무' });
+    await rows.filter({ hasText: '새 업무' }).click();
+    const creating = win.getByRole('dialog', { name: '새 업무' });
     await creating.getByLabel('업무 이름').fill('Gamma first');
     await creating.getByRole('button', { name: '저장', exact: true }).click();
     await expect(creating).toBeHidden();
@@ -2649,7 +2654,7 @@ test('the first day begins with a record of a length; plans are changed and a ne
     };
     // No project, no task: a name and a length are enough. Yesterday, so that there is room.
     await win.getByRole('button', { name: '기록 추가', exact: true }).click();
-    let form = win.getByRole('dialog', { name: '집중 세션 추가' });
+    let form = win.getByRole('dialog', { name: '집중 기록 추가' });
     await expect(form.getByLabel('프로젝트')).toHaveCount(0);
     await expect(form.getByRole('button', { name: '시각으로 적기' })).toHaveAttribute(
       'aria-pressed',
@@ -2672,7 +2677,7 @@ test('the first day begins with a record of a length; plans are changed and a ne
     await expect(done).toContainText('1시간 30분');
     await done.getByRole('button', { name: /반죽 연습/ }).click();
     await win.getByRole('button', { name: '이 업무에 기록 추가' }).click();
-    form = win.getByRole('dialog', { name: '집중 세션 추가' });
+    form = win.getByRole('dialog', { name: '집중 기록 추가' });
     await expect(form.getByRole('button', { name: '길이로 적기' })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -2687,17 +2692,17 @@ test('the first day begins with a record of a length; plans are changed and a ne
     // The record was of something else: only its task changes.
     await win.locator('.day-head').getByRole('button', { name: '오늘', exact: true }).click();
     await win.getByRole('button', { name: '새 업무', exact: true }).click();
-    const task = win.getByRole('dialog', { name: '새로운 업무' });
+    const task = win.getByRole('dialog', { name: '새 업무' });
     await expect(task.getByLabel('프로젝트').locator('option:checked')).toHaveText('미분류');
     await task.getByLabel('업무 이름').fill('Second task');
     await task.getByRole('button', { name: '저장', exact: true }).click();
     await expect(win.locator('.task-name')).toContainText('Second task');
     await win.getByLabel('기록 날짜', { exact: true }).fill(day(-1));
     await win
-      .getByRole('button', { name: /집중 세션 수정$/ })
+      .getByRole('button', { name: /집중 기록 수정$/ })
       .first()
       .click();
-    form = win.getByRole('dialog', { name: '집중 세션 수정' });
+    form = win.getByRole('dialog', { name: '집중 기록 수정' });
     await form.getByLabel('업무', { exact: true }).selectOption({ label: 'Second task' });
     await form.getByRole('button', { name: '기록 저장' }).click();
     await expect(done.locator('li')).toHaveCount(2);
@@ -2744,7 +2749,7 @@ test('the first day begins with a record of a length; plans are changed and a ne
         await window.focusdesk.command('task:complete', { id: tasks[0].id, completed });
       }, completed);
     await finish(true);
-    await expect(win.locator('.toast')).toHaveText('오늘 목표 업무 1개를 채웠어요.');
+    await expect(win.locator('.toast')).toContainText('오늘 목표 업무 1개를 채웠어요.');
     await expect(win.locator('.toast')).toHaveCount(0, { timeout: 8000 });
     await finish(false);
     await finish(true);
@@ -3225,7 +3230,7 @@ test('spaces: a new one starts empty while the old one stays, statistics count t
       'aria-checked',
       'true',
     );
-    await expect(menu).toContainText('@Test User');
+    await expect(menu).toContainText('Test User님');
     await item('새 워크스페이스…').click();
     const fresh = win.getByRole('dialog', { name: '새 워크스페이스' });
     await expect(fresh).toContainText('측정 중인 세션은 지금 워크스페이스에 저장하고 넘어가요.');
@@ -3454,16 +3459,15 @@ test('Google Calendar: first run offers it, events join the timeline, plans are 
     const next = () => win.getByRole('button', { name: '다음', exact: true }).click();
 
     // The first run asks about Google Calendar after the goal, and signs in from there.
-    await win.getByLabel('사용자 명', { exact: true }).fill('구글');
+    await win.getByLabel('이름', { exact: true }).fill('구글');
     await next();
     await win
       .getByRole('group', { name: '사용 방식' })
       .getByRole('button', { name: /^공부/ })
       .click();
     await next();
-    await win.getByRole('button', { name: '나중에 설정', exact: true }).click();
-    await expect(win.getByRole('heading', { name: 'Google 캘린더를 연결할까요?' })).toBeVisible();
-    await expect(win.getByRole('list', { name: '첫 실행 설정 단계' })).toContainText('캘린더 연결');
+    await win.getByRole('button', { name: '나중에', exact: true }).click();
+    await expect(win.getByRole('heading', { name: 'Google 캘린더도 같이 볼까요?' })).toBeVisible();
     await expect(win.getByRole('button', { name: '나중에 연결', exact: true })).toBeVisible();
     await win.getByRole('button', { name: 'Google 계정으로 연결', exact: true }).click();
     await expect(win.locator('.welcome-connected')).toContainText('연결했어요.');
@@ -3474,10 +3478,10 @@ test('Google Calendar: first run offers it, events join the timeline, plans are 
     let state = await snapshot();
     expect(state.settings.googleEnabled).toBe(true);
     expect(state.google).toMatchObject({ connected: true, account: me, waiting: false });
-    // On to the three guide pages, then into the workspace.
-    for (let page = 0; page < 4; page++)
+    // On to the four pages about the app, then into the workspace.
+    for (let page = 0; page < 5; page++)
       await win
-        .getByRole('button', { name: page === 3 ? '내 워크스페이스 열기' : '다음', exact: true })
+        .getByRole('button', { name: page === 4 ? '구글님의 하루 열기' : '다음', exact: true })
         .click();
 
     // The events of the calendars ticked in Google Calendar join the plan lane; cancelled events,
@@ -3879,7 +3883,7 @@ test('packaged Windows app contains only runtime files and starts with an empty 
     expect(await packed.evaluate(({ app }) => app.getName())).toBe(brand.name);
     const win = await packed.firstWindow();
     await win.waitForLoadState('domcontentloaded');
-    await expect(win.getByRole('heading', { name: '사용자 명을 입력해주세요' })).toBeVisible();
+    await expect(win.getByRole('heading', { name: '당신은 누구인가요?' })).toBeVisible();
     const state = await win.evaluate(() => window.focusdesk.command('snapshot'));
     expect(state.apple.available).toBe(false);
     expect(state.sessions).toEqual([]);

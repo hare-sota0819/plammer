@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Check, X } from 'lucide-react';
+import { Check, Plus, X } from 'lucide-react';
 
 export type StepDraft = { id?: string; title: string; done: boolean };
 type Row = StepDraft & { key: string };
@@ -200,7 +200,9 @@ export default function StepsEditor({
           >
             {onToggle &&
               (tail || !row.title.trim() ? (
-                <i className="box ghost" />
+                <i className="step-plus" aria-hidden="true">
+                  <Plus size={14} />
+                </i>
               ) : (
                 <button
                   type="button"
@@ -220,7 +222,7 @@ export default function StepsEditor({
               value={row.title}
               maxLength={LENGTH}
               aria-label={tail ? '단계 추가' : `단계 ${index + 1}`}
-              placeholder={tail ? '+ 단계 추가' : ''}
+              placeholder={tail ? (onToggle ? '단계 추가' : '+ 단계 추가') : ''}
               onChange={(event) => {
                 const next = rows.map((item, at) =>
                   at === index ? { ...item, title: event.target.value } : item,
