@@ -68,6 +68,9 @@ async function check(page, url) {
   const project = await command(page, 'project:add', { name: '밤식빵', color: '#d1911a' });
   for (const title of ['반죽', '굽기'])
     await command(page, 'task:add', { projectId: project.id, title, notes: '', tags: [] });
+  // Where there is no OPFS the database is written out a moment after a change, not with it, and no
+  // hand is as quick to reload as this is. smoke.cjs gives it the same time.
+  await page.waitForTimeout(2500);
   await page.reload();
   await page.getByRole('navigation', { name: '화면 전환' }).waitFor();
   const sheets = [
@@ -91,6 +94,7 @@ async function check(page, url) {
   // After its last plan the day goes on to midnight, and takes another one there.
   const midnight = new Date().setHours(0, 0, 0, 0),
     [task] = (await command(page, 'snapshot')).tasks;
+  assert.ok(task, 'what was added is gone after a reload');
   await command(page, 'plan:add', {
     taskId: task.id,
     startAt: midnight,
