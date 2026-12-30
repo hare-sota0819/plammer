@@ -13,7 +13,9 @@ const MARKS = ['square', 'circle', 'triangle', 'diamond', 'squareOutline', 'circ
 const isMark = (mark) => MARKS.includes(mark) || /^pic:[a-z]{0,16}$/.test(mark);
 // The make-up of the database file, as its user_version says. A file from a later make-up is not
 // one this version can be trusted to read.
-const SCHEMA_VERSION = 8;
+const SCHEMA_VERSION = 9;
+// A plan changed this soon after it was made is still being set up: that is no move.
+const SETTING_UP = 10 * 60000;
 
 class Store {
   constructor(path) {
@@ -43,6 +45,16 @@ class Store {
     for (const name of ['googleEventId', 'googleCalendarId', 'seriesId'])
       if (!planColumns.includes(name))
         this.db.exec(`ALTER TABLE plans ADD COLUMN ${name} TEXT NOT NULL DEFAULT ''`);
+    // When a plan was made, the time it was first given and how often it was moved since: what is
+    // later to tell which projects take longer than planned. Nobody wrote that down for the plans
+    // from before, so theirs stays NULL, which is "not known", and is never guessed.
+    for (const [name, type] of [
+      ['createdAt', 'INTEGER'],
+      ['firstStartAt', 'INTEGER'],
+      ['firstEndAt', 'INTEGER'],
+      ['moves', 'INTEGER NOT NULL DEFAULT 0'],
+    ])
+      if (!planColumns.includes(name)) this.db.exec(`ALTER TABLE plans ADD COLUMN ${name} ${type}`);
     // A project's picture, or one of the shapes that earlier versions drew before its name: those now
     // mean that the picture follows the name. Empty is "not chosen yet" and is filled in on read.
     if (
@@ -761,7 +773,7 @@ class Store {
     if (endAt - startAt > 24 * 3600000) throw new Error('계획은 하루를 넘길 수 없어요.');
   }
   /** Sets time aside for a task there is, or for `newTask`, which is made along with it. */
-  addPlan({ taskId, startAt, endAt, newTask }) {
+  addPlan({ taskId, startAt, endAt, newTask }, { now = Date.now() } = {}) {
     const title = newTask ? this.checkNewTask(newTask) : '',
       task = newTask ? null : this.task(taskId);
     if (!newTask && (!task || task.archived)) throw new Error('업무를 찾을 수 없어요.');
@@ -774,14 +786,17 @@ class Store {
       taskId,
       startAt,
       endAt,
-      googleEventId: '',
-      googleCalendarId: '',
-      seriesId: '',
     };
+    this.insertPlan(plan, now);
+    return this.plan(plan.id);
+  }
+  /** Writes a new plan down, with the time it is given here as its first. */
+  insertPlan({ id, taskId, startAt, endAt, seriesId = '' }, now) {
     this.db
-      .prepare('INSERT INTO plans (id, taskId, startAt, endAt) VALUES(?,?,?,?)')
-      .run(plan.id, plan.taskId, plan.startAt, plan.endAt);
-    return plan;
+      .prepare(
+        'INSERT INTO plans(id,taskId,startAt,endAt,seriesId,createdAt,firstStartAt,firstEndAt) VALUES(?,?,?,?,?,?,?,?)',
+      )
+      .run(id, taskId, startAt, endAt, seriesId, now, startAt, endAt);
   }
   plan(id) {
     const row = this.db.prepare('SELECT * FROM plans WHERE id=?').get(id);
@@ -794,11 +809,22 @@ class Store {
       .run(googleEventId, googleCalendarId, id);
     return this.plan(id);
   }
-  /** Puts a plan at other times; what it is a plan of, and its copy in Google, stay as they are. */
-  movePlan(id, { startAt, endAt }) {
-    if (!this.plan(id)) throw new Error('계획을 찾을 수 없어요.');
+  /**
+   * Puts a plan at other times, as the person wants it; what it is a plan of, and its copy in
+   * Google, stay as they are. Just made, it was only put right: its first time goes along. After
+   * that the first time stays, and another start (not another length) counts as a move.
+   */
+  movePlan(id, { startAt, endAt }, { now = Date.now() } = {}) {
+    const plan = this.plan(id);
+    if (!plan) throw new Error('계획을 찾을 수 없어요.');
     this.checkPlanTimes(startAt, endAt);
     this.db.prepare('UPDATE plans SET startAt=?, endAt=? WHERE id=?').run(startAt, endAt, id);
+    if (plan.createdAt !== null && now - plan.createdAt <= SETTING_UP)
+      this.db
+        .prepare('UPDATE plans SET firstStartAt=?, firstEndAt=? WHERE id=?')
+        .run(startAt, endAt, id);
+    else if (startAt !== plan.startAt)
+      this.db.prepare('UPDATE plans SET moves=moves+1 WHERE id=?').run(id);
     return this.plan(id);
   }
   deletePlan(id) {

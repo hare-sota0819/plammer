@@ -891,7 +891,12 @@ test('a plan is moved to other times, keeping what it is a plan of', async () =>
   assert.equal(announced().length, 1);
   const startAt = f.now() + 600000;
   const moved = await f.run('plan:move', { id: plan.id, startAt, endAt: startAt + 3600000 });
-  assert.deepEqual(moved, { ...plan, startAt, endAt: startAt + 3600000 });
+  const { firstStartAt, firstEndAt, ...rest } = plan;
+  assert.deepEqual(
+    [firstStartAt, firstEndAt, moved.firstStartAt, moved.firstEndAt],
+    [plan.startAt, plan.endAt, startAt, startAt + 3600000],
+  );
+  assert.deepEqual(moved, { ...moved, ...rest, startAt, endAt: startAt + 3600000 });
   assert.deepEqual(f.store.plans(), [moved]);
   f.advance(600000);
   f.extras.tick();

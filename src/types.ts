@@ -86,6 +86,16 @@ export type Plan = {
   /** The Google Calendar event the plan was copied to, if any. */
   googleEventId?: string;
   googleCalendarId?: string;
+  // Shown nowhere yet: kept to tell later which projects usually take longer than planned
+  // ("이 프로젝트는 보통 계획보다 오래 걸려요"). null is "not known": the plan is from before this
+  // was written down.
+  /** When the plan was made. */
+  createdAt: number | null;
+  /** The time it was first given. */
+  firstStartAt: number | null;
+  firstEndAt: number | null;
+  /** How often it was given another start since, not counting the first ten minutes. */
+  moves: number;
 };
 /** Time set aside again and again: how, and from when. */
 export type PlanSeries = { id: string; taskId: string; repeat: Repeat; startDay: string };

@@ -117,7 +117,7 @@ function createExtras({
   }
   /** Puts a plan at other times. At its new time it is announced again. */
   function movePlan(id, times) {
-    const plan = store.movePlan(id, times);
+    const plan = store.movePlan(id, times, { now: now() });
     announcedPlans.delete(plan.id);
     return plan;
   }

@@ -233,12 +233,15 @@ function createData({ store, timer, extras, now = Date.now }) {
     'tasks:change': changeTasks,
     'done:remove': (p) => void store.removeDone(text(p.id)),
     'plan:add': (p) => {
-      const plan = store.addPlan({
-        taskId: String(p.taskId || ''),
-        startAt: p.startAt,
-        endAt: p.endAt,
-        newTask: p.newTask,
-      });
+      const plan = store.addPlan(
+        {
+          taskId: String(p.taskId || ''),
+          startAt: p.startAt,
+          endAt: p.endAt,
+          newTask: p.newTask,
+        },
+        { now: now() },
+      );
       return p.repeat
         ? store.repeatPlan(plan.id, p.repeat, { google: !!p.google, now: now() })
         : plan;
@@ -247,10 +250,13 @@ function createData({ store, timer, extras, now = Date.now }) {
       const times = { startAt: p.startAt, endAt: p.endAt },
         id = String(p.id || '');
       if (p.scope !== 'after') return extras.movePlan(id, times);
-      store.movePlans(id, times, 'after').forEach((plan) => extras.forgetPlan(plan.id));
+      store
+        .movePlans(id, times, 'after', { now: now() })
+        .forEach((plan) => extras.forgetPlan(plan.id));
       return store.plan(id);
     },
-    'plan:copy': (p) => store.copyPlan(String(p.id || ''), { startAt: p.startAt, endAt: p.endAt }),
+    'plan:copy': (p) =>
+      store.copyPlan(String(p.id || ''), { startAt: p.startAt, endAt: p.endAt }, { now: now() }),
     'plan:done': (p) => store.completePlan(String(p.id || ''), !!p.done, { now: now() }),
     'plan:repeat': (p) =>
       store.repeatPlan(String(p.id || ''), p.repeat, {
