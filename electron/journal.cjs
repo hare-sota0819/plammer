@@ -8,6 +8,7 @@ const TABLES = {
   tasks: 'id',
   sessions: 'id',
   session_steps: 'sessionId',
+  event_tasks: 'taskId',
   plans: 'id',
   plan_series: 'id',
   events: 'id',

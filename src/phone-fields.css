@@ -76,7 +76,7 @@
   color: var(--text-3);
 }
 /* A row that holds its own control: a label on the left, the control on the right. */
-.phone .modal .field-rows > .field {
+.phone :is(.modal, .day-sheet) .field-rows > .field {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -85,7 +85,7 @@
   min-height: 54px;
   margin: 0;
 }
-.phone .modal .field-rows > .field > span:first-child {
+.phone :is(.modal, .day-sheet) .field-rows > .field > span:first-child {
   flex: none;
   display: flex;
   align-items: center;

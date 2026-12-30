@@ -1,7 +1,8 @@
 import type { CalendarEvent, Done, Goal, Plan, Snapshot, Task } from './types';
 import { daysOf } from '../electron/repeat.mjs';
-import { ownBetween, ownById } from './own-events';
+import { calendarWords, ownBetween, ownById } from './own-events';
 import { isMac } from './platform';
+import { coloured, projectIn, taskIn } from './subjects';
 import {
   dayKey,
   dayRange,
@@ -53,7 +54,7 @@ export { nextDay };
  */
 export function calendarEvents(data: Snapshot, from: number, to: number): CalendarEvent[] {
   return [
-    ...ownBetween(data.events, from, to),
+    ...ownBetween(data.events, from, to).map((event) => coloured(data, event)),
     ...connectedEvents(data).filter((event) => event.start < to && event.end > from),
   ];
 }
@@ -62,7 +63,14 @@ export function planDone(data: Pick<Snapshot, 'dones'>, plan: Plan, task: Task) 
   return data.dones.some((done) => done.planId === plan.id) || (!plan.seriesId && task.completed);
 }
 function connectedEvents(data: Snapshot): CalendarEvent[] {
-  const { settings, apple, google, plans } = data;
+  const { settings, apple, google, plans } = data,
+    // With several accounts each one's own calendar says whose it is.
+    named = new Map(
+      google.calendars.map(({ id, title, own }) => [
+        id,
+        own ? calendarWords(title, google) : title,
+      ]),
+    );
   return [
     ...(isMac && settings.appleEnabled ? apple.events : []),
     ...(settings.googleEnabled && google.connected
@@ -70,7 +78,9 @@ function connectedEvents(data: Snapshot): CalendarEvent[] {
           (event) => !event.planId || !plans.some((plan) => plan.id === event.planId),
         )
       : []),
-  ];
+  ].map((event) =>
+    coloured(data, { ...event, calendar: named.get(event.calendarId || '') || event.calendar }),
+  );
 }
 
 /**
@@ -121,7 +131,11 @@ export function dayBook(
     // An all-day event goes by the calendar's date; one with hours by the day as it is counted here.
     const from = fromDay(key).getTime(),
       to = fromDay(nextDay(key)).getTime();
-    const own = ownBetween(data.events, Math.min(from, counted.start), Math.max(to, counted.end));
+    const own = ownBetween(
+      data.events,
+      Math.min(from, counted.start),
+      Math.max(to, counted.end),
+    ).map((event) => coloured(data, event));
     for (const event of [...own.filter(said), ...connected])
       if (
         event.allDay
@@ -206,7 +220,7 @@ export function dayBook(
       if (kind === 'goal') return goals.find((goal) => goal.id === id);
       if (kind === 'own') {
         const event = ownById(data.events, id);
-        return event && ofEvent(event);
+        return event && ofEvent(coloured(data, event));
       }
       if (kind === 'plan') {
         const plan = data.plans.find((one) => one.id === rest);
@@ -239,12 +253,12 @@ export function dayFocus(data: Snapshot, key: string, now: number) {
   return [...sums]
     .sort((a, b) => b[1] - a[1])
     .map(([id, seconds]) => {
-      const task = data.tasks.find((one) => one.id === id);
+      const task = taskIn(data, id);
       return {
         id,
         seconds,
         title: task?.title || '보관한 업무',
-        color: data.projects.find((one) => one.id === task?.projectId)?.color || '',
+        color: projectIn(data, task)?.color || '',
       };
     });
 }
@@ -282,8 +296,12 @@ export function whenOf(item: DayItem, key: string) {
   return `${at < start ? '전날 ' : ''}${timeOf(at)} – ${to > end ? '다음 날 ' : ''}${timeOf(to)}`;
 }
 /** Whose it is: the project's name, or the calendar's. */
-export function whereOf(item: DayItem, data: Snapshot) {
-  if (item.event) return item.event.calendar;
+export function whereOf(item: Pick<DayItem, 'event' | 'task'> & { kind: string }, data: Snapshot) {
+  // With no other calendar connected there is none to tell the app's own from.
+  if (item.event)
+    return item.event.id.startsWith('own:') && !data.google.connected && !isMac
+      ? ''
+      : item.event.calendar;
   if (item.kind === 'goal') return '목표';
   return projectTitle(data.projects.find((one) => one.id === item.task?.projectId));
 }

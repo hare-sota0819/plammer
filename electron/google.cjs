@@ -15,6 +15,9 @@ const SCOPES = [
   // Their events: read for the timeline, and written for the plans the user chooses to copy.
   'https://www.googleapis.com/auth/calendar.events',
 ];
+// Asked for only once the user wants a colour of their own to be the same in Google Calendar: the
+// calendars themselves, whose list of colours the new one has to join.
+const COLOUR_SCOPE = 'https://www.googleapis.com/auth/calendar.calendars';
 const LOGIN_TIMEOUT = 5 * 60000;
 // The timeline shows a month back and two months ahead, as it does for Apple's calendar.
 const PAST_DAYS = 30,
@@ -93,6 +96,8 @@ class GoogleCalendar {
     this.touched = new Map();
     // How each series that was opened repeats, by its name in Google.
     this.rules = new Map();
+    // The colours each of the user's calendars has besides Google's eleven, by their names there.
+    this.labels = new Map();
     // When Google says the copy of a plan was last written from here.
     this.pushed = new Map();
     this.again = false;
@@ -105,6 +110,8 @@ class GoogleCalendar {
       ownClient: !this.bundledClient() && !!this.userClient(),
       connected: !!saved,
       account: saved?.account || '',
+      // Whether colours may be added to its calendars.
+      colours: !!saved?.colours,
       calendars: [],
       events: [],
       // From when to when the events were read.
@@ -201,10 +208,12 @@ class GoogleCalendar {
     this.access = null;
     this.raw.clear();
     this.rules.clear();
+    this.labels.clear();
     this.state = {
       ...this.state,
       connected: false,
       account: '',
+      colours: false,
       calendars: [],
       events: [],
       range: null,
@@ -235,8 +244,14 @@ class GoogleCalendar {
     return !!this.store.getSetting('preferences', {}).googleEnabled && this.state.connected;
   }
 
-  /** Opens Google's sign-in in the browser and waits, up to five minutes, for the answer. */
-  async connect() {
+  /**
+   * Opens Google's sign-in in the browser and waits, up to five minutes, for the answer. With
+   * `colours` the account that is connected is asked for that permission too; until it has been
+   * given, everything goes on with the sign-in there was.
+   */
+  async connect({ colours = false } = {}) {
+    const scopes = colours || this.state.colours ? [...SCOPES, COLOUR_SCOPE] : SCOPES,
+      before = this.access;
     const client = this.client();
     if (!client) throw new Error('이 빌드에는 Google 연결 정보가 없어요. 설정에서 넣어 주세요.');
     this.cancel();
@@ -287,13 +302,15 @@ class GoogleCalendar {
         client_id: client.clientId,
         redirect_uri: redirect,
         response_type: 'code',
-        scope: SCOPES.join(' '),
+        scope: scopes.join(' '),
         code_challenge: challenge,
         code_challenge_method: 'S256',
         state,
         access_type: 'offline',
         // Always ask, so Google hands over a refresh token even to an account that agreed before.
         prompt: 'consent',
+        // The same account, not another one the browser happens to be signed in to.
+        ...(colours && this.state.account ? { login_hint: this.state.account } : {}),
       });
       await this.open(`${this.urls.auth}?${query}`);
       const code = await answer;
@@ -306,7 +323,11 @@ class GoogleCalendar {
         redirect_uri: redirect,
       });
       // Google lets the user untick a permission on its consent page.
-      const granted = String(token.scope || SCOPES.join(' ')).split(' ');
+      const granted = String(token.scope || scopes.join(' ')).split(' ');
+      if (colours && !granted.includes(COLOUR_SCOPE))
+        throw new Error(
+          '캘린더 권한에 체크하지 않아서 색은 가까운 색으로 남아요. 연결은 그대로예요.',
+        );
       if (!SCOPES.every((scope) => granted.includes(scope)))
         throw new Error(
           '캘린더 목록 보기와 일정 보기·수정을 모두 허용해야 연결돼요. 다시 연결하면서 두 항목에 체크해 주세요.',
@@ -317,14 +338,32 @@ class GoogleCalendar {
         token: token.access_token,
         expires: Date.now() + (Number(token.expires_in) || 3600) * 1000,
       };
-      this.writeToken({ refreshToken: token.refresh_token, account: '' });
-      this.state = { ...this.state, connected: true, error: null };
-      await this.loadCalendars();
-      const primary = this.state.calendars.find((calendar) => calendar.primary);
-      this.state.account = primary?.id || '';
-      this.writeToken({ refreshToken: token.refresh_token, account: this.state.account });
+      const may = granted.includes(COLOUR_SCOPE);
+      if (colours) {
+        // The new sign-in takes the place of the old one only if it is the same person's.
+        const primary = (await this.calendarList()).find((calendar) => calendar.primary);
+        if (primary?.id !== this.state.account)
+          throw new Error(`${this.state.account} 계정으로 허락해 주세요. 연결은 그대로예요.`);
+      } else {
+        this.writeToken({ refreshToken: token.refresh_token, account: '', colours: may });
+        this.state = { ...this.state, connected: true, error: null };
+        await this.loadCalendars();
+        const primary = this.state.calendars.find((calendar) => calendar.primary);
+        this.state.account = primary?.id || '';
+      }
+      this.state.colours = may;
+      this.writeToken({
+        refreshToken: token.refresh_token,
+        account: this.state.account,
+        colours: may,
+      });
       return this.publicState();
     } catch (error) {
+      if (colours) {
+        // Nothing has changed: what there was is what there is.
+        this.access = before;
+        throw login.cancelled ? new Error('허락을 취소했어요. 연결은 그대로예요.') : error;
+      }
       if (login.cancelled) throw new Error('연결을 취소했어요.');
       this.state.error = error.message;
       throw error;
@@ -335,6 +374,20 @@ class GoogleCalendar {
       this.state.waiting = false;
       this.onChange();
     }
+  }
+  /** Asks for the permission to add colours, then gives every event waiting for one its own. */
+  async allowColours() {
+    if (!this.state.connected) throw new Error('Google 캘린더가 연결되어 있지 않아요.');
+    if (!this.state.colours) await this.connect({ colours: true });
+    await this.dressAll();
+    return this.publicState();
+  }
+  /** The permission was taken away in the Google account: the nearest colours it is again. */
+  losesColours() {
+    const saved = this.readToken();
+    this.state.colours = false;
+    if (saved) this.writeToken({ ...saved, colours: false });
+    this.onChange();
   }
   cancel() {
     const login = this.login;
@@ -445,7 +498,7 @@ class GoogleCalendar {
     return result;
   }
 
-  async loadCalendars() {
+  async calendarList() {
     const items = [];
     let page = '';
     for (let round = 0; round < 5; round++) {
@@ -456,8 +509,39 @@ class GoogleCalendar {
       page = result.nextPageToken || '';
       if (!page) break;
     }
-    this.state.calendars = items.filter((item) => !item.deleted).map(calendarOf);
+    return items.filter((item) => !item.deleted).map(calendarOf);
+  }
+  async loadCalendars() {
+    this.state.calendars = await this.calendarList();
     return this.state.calendars;
+  }
+  /** Reads the colours that were added to the user's own calendars, here or in Google. */
+  async loadLabels(calendars) {
+    if (!this.state.colours) return calendars;
+    for (const calendar of calendars) {
+      if (!calendar.mine) continue;
+      try {
+        const { labelProperties } = await this.api(`/calendars/${encodeURIComponent(calendar.id)}`);
+        this.labels.set(
+          calendar.id,
+          Object.fromEntries(
+            (labelProperties?.eventLabels || [])
+              .filter((label) => /^#[0-9a-f]{6}$/i.test(label.backgroundColor || ''))
+              .map((label) => [label.id, label.backgroundColor.toLowerCase()]),
+          ),
+        );
+      } catch (error) {
+        if (error.offline) throw error;
+        if (error.status === 403) {
+          this.losesColours();
+          break;
+        }
+      }
+    }
+    return calendars.map((calendar) => ({
+      ...calendar,
+      labels: this.labels.get(calendar.id) || {},
+    }));
   }
 
   /**
@@ -479,7 +563,7 @@ class GoogleCalendar {
     this.onChange();
     try {
       await this.catchUp();
-      const chosen = this.shown(await this.loadCalendars());
+      const chosen = await this.loadLabels(this.shown(await this.loadCalendars()));
       const { start, end } = this.range();
       const events = [],
         raw = new Map(),

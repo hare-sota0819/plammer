@@ -21,6 +21,7 @@ test('Google events become timeline blocks; cancelled and declined ones are left
   );
   assert.deepEqual(timed, {
     id: 'google:me@example.com:a',
+    key: 'google:me@example.com:a',
     title: '실험',
     start: Date.parse('2026-12-02T01:00:00Z'),
     end: Date.parse('2026-12-02T02:30:00Z'),
@@ -32,6 +33,8 @@ test('Google events become timeline blocks; cancelled and declined ones are left
     notes: '',
     notesHeld: false,
     color: '',
+    ownColor: '',
+    calendarColor: '',
     alert: null,
     guests: [],
     repeats: false,
@@ -90,6 +93,7 @@ test('calendars: the name the user gave wins, and only owners and writers take p
       id: 'x',
       title: '내가 붙인 이름',
       writable: false,
+      mine: false,
       primary: false,
       selected: false,
       color: '',
@@ -197,7 +201,13 @@ async function connected(t, events) {
     JSON.stringify({ refreshToken: 'r-test', account: ME }),
   );
   store.setSetting('preferences', { googleEnabled: true });
-  const google = new GoogleCalendar(store, { userData, appPath: userData, testing: true });
+  const google = new GoogleCalendar(store, {
+    userData,
+    appPath: userData,
+    testing: true,
+    // No browser here: Google's answer is followed back to the app.
+    open: (url) => fetch(url).then(() => undefined),
+  });
   t.after(async () => {
     for (const name of Object.keys(fake.env)) delete process.env[name];
     store.close();
@@ -751,4 +761,109 @@ test('turning to a month further off reads it too', async (t) => {
   // Not for ever: a year and a little is as far as it goes.
   await google.look({ start: end, end: end + 9999 * 24 * HOUR });
   assert.ok(google.state.range.end < Date.now() + 401 * 24 * HOUR);
+});
+
+test('an event takes one of Google’s eleven colours, or the nearest with the exact one noted', async (t) => {
+  const { fake, google, find } = await connected(t, {
+    [ME]: [{ id: 'a', summary: '실험', organizer: self, start: iso(NOON), end: iso(NOON + HOUR) }],
+  });
+  const change = (more) => google.editEvent({ id: find('a').id, was: find('a'), ...more });
+  assert.equal(find('a').ownColor, '');
+  await change({ color: '#d50000' });
+  assert.deepEqual(fake.state.changed.at(-1).body, { colorId: '11' });
+  assert.equal(find('a').color, '#d50000');
+  // One Google does not have: the nearest there, the very one here, also when it is read again.
+  await change({ color: '#e2007a' });
+  assert.deepEqual(fake.state.changed.at(-1).body, {
+    colorId: '4',
+    extendedProperties: { private: { plammerColor: '#e2007a', plammerColorId: '4' } },
+  });
+  await google.sync({ force: true });
+  assert.equal(find('a').ownColor, '#e2007a');
+  // A change of something else leaves it alone.
+  await change({ title: '실험 2' });
+  assert.deepEqual(fake.state.changed.at(-1).body, { summary: '실험 2' });
+  // Coloured in Google since: that is the newer choice.
+  fake.change(ME, 'a', { colorId: '2' });
+  await google.sync({ force: true });
+  assert.equal(find('a').color, '#33b679');
+  await change({ color: '' });
+  assert.equal(find('a').ownColor, '');
+  assert.equal('colorId' in fake.state.events[ME][0], false);
+  const { event } = await google.createEvent({
+    title: '수업',
+    start: NOON + 3 * HOUR,
+    end: NOON + 4 * HOUR,
+    color: '#123456',
+  });
+  assert.equal(event.color, '#123456');
+});
+
+test('with one permission more a colour of one’s own is the same in Google', async (t) => {
+  const { fake, google, find } = await connected(t, {
+    [ME]: [{ id: 'a', summary: '실험', organizer: self, start: iso(NOON), end: iso(NOON + HOUR) }],
+  });
+  fake.state.labels[ME] = [{ id: 'mine', name: '학교', backgroundColor: '#0a0a0a' }];
+  await google.editEvent({ id: find('a').id, was: find('a'), color: '#e2007a' });
+  assert.equal(fake.state.events[ME][0].eventLabelId, undefined);
+  // Not given: nothing about the connection changes.
+  fake.state.granted = SCOPES.join(' ');
+  await assert.rejects(google.allowColours(), /가까운 색으로 남아요/);
+  assert.equal(google.state.connected, true);
+  await google.sync({ force: true });
+  assert.equal(google.state.error, null);
+  // Given: the event that was waiting takes its own colour, and what was there stays.
+  fake.state.granted = null;
+  await google.allowColours();
+  assert.equal(google.state.colours, true);
+  const [, label] = fake.state.labels[ME];
+  assert.deepEqual(
+    fake.state.labels[ME].map((one) => [one.name, one.backgroundColor]),
+    [
+      ['학교', '#0a0a0a'],
+      [undefined, '#e2007a'],
+    ],
+  );
+  assert.equal(fake.state.events[ME][0].eventLabelId, label.id);
+  await google.sync({ force: true });
+  assert.equal(find('a').color, '#e2007a');
+  // The same colour again takes the same label; Google's own need none.
+  await google.createEvent({ title: '또', start: NOON, end: NOON + HOUR, color: '#e2007a' });
+  assert.equal(fake.state.labels[ME].length, 2);
+  assert.equal(fake.state.events[ME].at(-1).eventLabelId, label.id);
+  // A colour the user added in Google itself is read as it is.
+  fake.change(ME, 'a', { eventLabelId: 'mine', colorId: null });
+  await google.sync({ force: true });
+  assert.equal(find('a').color, '#0a0a0a');
+  // Taken away again in the Google account: the event is written all the same.
+  for (const token of fake.state.may.keys()) fake.state.may.set(token, SCOPES.join(' '));
+  await google.editEvent({ id: find('a').id, was: find('a'), color: '#00aa99' });
+  assert.equal(google.state.colours, false);
+  assert.equal(find('a').color, '#00aa99');
+});
+
+test('a series is coloured whole, or from one day on', async (t) => {
+  const { fake, google } = await connected(t, { [ME]: [weekly()] });
+  const on = (offset) =>
+    google
+      .publicState()
+      .events.find((event) => new Date(event.start).toDateString() === tue(offset).toDateString());
+  await google.editEvent({ id: on(14).id, was: on(14), color: '#e2007a', scope: 'all' });
+  await google.sync({ force: true });
+  assert.deepEqual([on(7).color, on(21).color], ['#e2007a', '#e2007a']);
+  const cut = await google.editEvent({
+    id: on(21).id,
+    was: on(21),
+    title: '회로이론 2',
+    scope: 'after',
+  });
+  await google.sync({ force: true });
+  assert.deepEqual([on(14).color, on(21).color], ['#e2007a', '#e2007a']);
+  assert.equal(on(14).key, `google:${ME}:class`);
+  assert.equal(on(21).key, cut.event.key);
+  assert.notEqual(cut.event.key, on(14).key);
+  await google.editEvent({ id: on(28).id, was: on(28), color: '#33b679', scope: 'after' });
+  await google.sync({ force: true });
+  assert.deepEqual([on(21).color, on(28).color], ['#e2007a', '#33b679']);
+  assert.equal(fake.state.events[ME].at(-1).extendedProperties?.private?.plammerColor, undefined);
 });

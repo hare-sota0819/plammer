@@ -23,7 +23,8 @@ import { CAP, dayLine, GAP, overOf, tall, type DayLine, type Row } from './day-l
 import { useCarry } from './day-carry';
 import { Picture, projectPicture } from './pictures';
 import { dayGoal } from './day-goal';
-import { freeHour, planDone } from './day-items';
+import { freeHour, planDone, whereOf } from './day-items';
+import { isOn, isSubject, shares, subjectOf, taskIn } from './subjects';
 import { dropPlan, itemMenu as eventMenu, lengthMenu } from './item-menu';
 import { CalendarClock, CalendarPlus, ChevronRight, Clock, Plus } from 'lucide-react';
 import {
@@ -63,7 +64,7 @@ export type Part = {
   /** The clock times it began and ended at, where it reaches into the day before or after. */
   whole?: { start: number; end: number };
 };
-/** One thing on the timeline: a plan with the focus spent on it, focus nobody planned, or a calendar event. */
+/** One thing on the timeline: a plan or a calendar's event with the focus spent on it, or focus nobody planned. */
 export type Item = {
   key: string;
   kind: 'plan' | 'loose' | 'event';
@@ -91,8 +92,37 @@ function union(parts: { start: number; end: number }[]) {
   }
   return sum;
 }
+/** Where an event is, as far as it is a place: a link to a call says nothing to be read. */
+export const spotOf = ({ place = '' }: CalendarEvent) => (/^https?:/.test(place) ? '' : place);
+/** Of an event that began the day before or ends the day after, all of its time is said. */
+export const spill = (event: CalendarEvent, range: { start: number; end: number }) =>
+  event.start >= range.start - 86400000 && event.end <= range.end + 86400000;
 const spentOn = (item: Pick<Item, 'parts'>) =>
   item.parts.reduce((sum, part) => sum + part.end - part.start, 0);
+/**
+ * What else was worked on while an event was on: each task once, with how long. The focus on the
+ * event itself is `own` and comes first, but is not listed by itself.
+ */
+export function besides(item: Item) {
+  type Share = { id: string; own: boolean; task?: Task; color: string; start: number; ms: number };
+  const found = new Map<string, Share>();
+  if (item.kind === 'event')
+    for (const part of item.parts) {
+      const id = part.task?.id || '',
+        own = !!part.task && id === item.task?.id,
+        one = found.get(id) || {
+          id,
+          own,
+          task: part.task,
+          color: part.color,
+          start: part.start,
+          ms: 0,
+        };
+      found.set(id, { ...one, ms: one.ms + part.end - part.start });
+    }
+  const all = [...found.values()].sort((a, b) => +b.own - +a.own || a.start - b.start);
+  return all.every((one) => one.own) ? [] : all;
+}
 
 export default function DayView({
   ctx,
@@ -128,7 +158,8 @@ export default function DayView({
     jumpAt = useRef<HTMLButtonElement>(null);
   const range = dayRange(day),
     isToday = day === today,
-    taskOf = (id?: string) => data.tasks.find((task) => task.id === id);
+    // What a record is of: a task, or an event.
+    taskOf = (id?: string) => taskIn(data, id);
   const stretches = segments(current, now).filter(
     (s) => s.end > range.start && s.start < range.end,
   );
@@ -187,8 +218,25 @@ export default function DayView({
       task: taskOf(plan.taskId),
       plan,
     }));
-  // Focus belongs to the plan of the same task it shares the most time with. Sitting down a few
-  // minutes early, or once more right after, still counts as working on that plan.
+  const dayEvents = events.filter(
+      (e) =>
+        e.end > range.start &&
+        e.start < range.end &&
+        (!search || e.title.toLowerCase().includes(search.toLowerCase())),
+    ),
+    allDay = dayEvents.filter((e) => e.allDay);
+  for (const event of dayEvents)
+    if (!event.allDay)
+      drafts.push({
+        key: `event:${event.id}`,
+        kind: 'event',
+        ...clip(event),
+        parts: [],
+        task: subjectOf(data, event),
+        event,
+      });
+  // Focus belongs to the plan of the same task it shares the most time with, or to the event it was
+  // for. Sitting down a few minutes early, or once more right after, still counts as working on that.
   let liveHome: (typeof drafts)[number] | undefined;
   for (const part of parts.filter((p) => shown(p.task)).sort((a, b) => a.start - b.start)) {
     const shared = (item: (typeof drafts)[number]) =>
@@ -196,8 +244,9 @@ export default function DayView({
     let home = drafts
       .filter(
         (item) =>
-          item.kind === 'plan' &&
-          item.task?.id === part.task?.id &&
+          item.kind !== 'loose' &&
+          !!item.task &&
+          item.task.id === part.task?.id &&
           // A stretch that was over before the plan began is work of its own.
           (part.running || part.end > item.start) &&
           shared(item) > -EARLY,
@@ -206,6 +255,11 @@ export default function DayView({
     // Taking the running session up again between two plans of one task goes on with the first.
     if (part.running && liveHome && (!home || shared(home) <= 0) && shared(liveHome) > -EARLY)
       home = liveHome;
+    // Whatever else is done while an event is on, homework in a lecture say, is done in that hour:
+    // it stands on the event rather than after it.
+    home ??= drafts
+      .filter((item) => item.kind === 'event' && shared(item) * 2 >= part.end - part.start)
+      .sort((a, b) => shared(b) - shared(a) || b.start - a.start)[0];
     if (part.running) liveHome = home;
     const before = drafts.at(-1);
     if (home) home.parts.push(part);
@@ -226,16 +280,6 @@ export default function DayView({
         task: part.task,
       });
   }
-  const dayEvents = events.filter(
-      (e) =>
-        e.end > range.start &&
-        e.start < range.end &&
-        (!search || e.title.toLowerCase().includes(search.toLowerCase())),
-    ),
-    allDay = dayEvents.filter((e) => e.allDay);
-  for (const event of dayEvents)
-    if (!event.allDay)
-      drafts.push({ key: `event:${event.id}`, kind: 'event', ...clip(event), parts: [], event });
   // A countdown says how long the running session is meant to be, wherever it began.
   const aim = current?.overtimeFrom || (current?.mode === 'pomo' ? current.targetSeconds : 0) || 0;
   const items = drafts
@@ -379,6 +423,7 @@ export default function DayView({
     date.setDate(date.getDate() - ((date.getDay() - getWeekStart() + 7) % 7));
     return dayKey(date);
   })();
+  const part = useMemo(() => shares(data), [data.projects, data.tasks, data.subjects]);
   const week = useMemo(() => {
     const at = fromDay(weekStart);
     return WEEKDAYS.map((_, index) => {
@@ -389,21 +434,25 @@ export default function DayView({
       for (const session of data.sessions) {
         const seconds = secondsInDay(session, key);
         if (!seconds) continue;
-        const project = data.tasks.find((t) => t.id === session.taskId)?.projectId || '';
-        spent.set(project, (spent.get(project) || 0) + seconds);
+        const share = part.of(session.taskId);
+        spent.set(share, (spent.get(share) || 0) + seconds);
       }
       return { key, date, spent };
     });
-  }, [data.sessions, data.tasks, weekStart]);
+  }, [data.sessions, part, weekStart]);
   const days = week.map(({ key, date, spent }) => {
     const all = new Map(spent),
       more = current ? secondsInDay({ segments: segments(current, now) }, key) : 0;
-    if (more && activeTask)
-      all.set(activeTask.projectId, (all.get(activeTask.projectId) || 0) + more);
+    if (more && activeTask) {
+      const share = part.of(activeTask.id);
+      all.set(share, (all.get(share) || 0) + more);
+    }
     return {
       key,
       date,
-      bars: data.projects.flatMap((p) => (all.get(p.id) ? [[p, all.get(p.id)!] as const] : [])),
+      bars: part.colours.flatMap(([id, color]) =>
+        all.get(id) ? [{ id, color, seconds: all.get(id)! }] : [],
+      ),
       total: [...all.values()].reduce((sum, seconds) => sum + seconds, 0),
     };
   });
@@ -461,7 +510,7 @@ export default function DayView({
     `${time < range.start ? '전날 ' : time > range.end ? '다음 날 ' : ''}${timeOf(time)}`;
   const itemMenu = (item: Item) => (event: MouseEvent) => {
     const { task, plan } = item;
-    if (!task) {
+    if (item.event) {
       const held = ctx.book.of(day).find((one) => one.id === item.event?.id);
       if (held)
         eventMenu(ctx, held, day, () => {
@@ -472,6 +521,7 @@ export default function DayView({
         })(event);
       return;
     }
+    if (!task) return;
     // Every saved session it is made of can be put right from here; with several, by its time.
     const sessions = [...new Set(item.parts.map((part) => part.session))].filter((s) => !!s),
       several = sessions.length > 1;
@@ -532,7 +582,9 @@ export default function DayView({
           }
         : plan && !drawn
           ? { start: plan.startAt, end: plan.endAt }
-          : { start: item.start, end: item.end };
+          : item.event && spill(item.event, range)
+            ? { start: item.event.start, end: item.event.end }
+            : { start: item.start, end: item.end };
     const times =
       timed && item.kind === 'loose'
         ? `${clockOf(whole.start)}부터`
@@ -557,8 +609,14 @@ export default function DayView({
       item.kind === 'loose'
         ? items.find((i) => i.kind === 'plan' && i.task?.id === task?.id && !i.parts.length)
         : undefined;
-    const title = task?.title || item.event?.title || '보관한 업무',
-      where = task ? ctx.projectName(task) : item.event?.calendar;
+    const title = item.event?.title || task?.title || '보관한 업무',
+      link = item.event && task ? ctx.project(task) : undefined,
+      where = item.event
+        ? [link && !link.isEvents ? ctx.projectName(task) : whereOf(item, data), spotOf(item.event)]
+            .filter(Boolean)
+            .join(' · ')
+        : ctx.projectName(task),
+      others = besides(item);
     // The capsule fills by how much was done. The clock times it was done at are said beside it
     // where they are not the plan's own.
     const over = overOf(item),
@@ -566,7 +624,7 @@ export default function DayView({
       ended = item.parts.at(-1)?.end ?? 0,
       near = (a: number, b: number) => Math.abs(a - b) < 5 * MINUTE,
       did =
-        item.kind === 'plan' && item.parts.length
+        item.kind !== 'loose' && item.parts.length && !others.length
           ? [
               timed
                 ? !near(began, item.start) && `${timeOf(began)}부터`
@@ -582,31 +640,35 @@ export default function DayView({
     const open = itemMenu(item),
       // A calendar's event has no task to go to: it opens beside itself.
       show = (event: MouseEvent<HTMLElement>) =>
-        task
-          ? ctx.selectTask(task)
-          : item.event &&
-            ctx.cards.hold(
+        item.event
+          ? ctx.cards.hold(
               event.currentTarget.closest<HTMLElement>('.day-item')!,
               day,
               item.event.id,
-            );
+            )
+          : task && ctx.selectTask(task);
     const project = ctx.project(task),
-      startable = item.kind === 'plan' && task && !task.completed && current?.taskId !== task.id,
-      picture = task ? projectPicture(project, task.title) : '';
+      onEvent = !!item.event && !!task && current?.taskId === task.id,
+      // An event that is on waits to be begun, like a plan that was chosen.
+      begins = !!item.event && isToday && !onEvent && isOn(item.event, now),
+      startable =
+        begins ||
+        (item.kind === 'plan' && !!task && !task.completed && current?.taskId !== task.id),
+      ready = selected || (begins && !current),
+      // An event's picture is the calendar's; focus on one that is gone from it still says so.
+      appointment = item.kind === 'event' || isSubject(task),
+      picture = task && !appointment ? projectPicture(project, task.title) : '';
     const share =
-      item.kind === 'event'
-        ? 0
-        : item.kind === 'loose' && !(timed && aim)
-          ? 1
-          : spent / Math.max(MINUTE, item.length);
-    // A plan that reaches into another day is moved in its form, where both days can be seen.
-    const movable = !!plan && plan.startAt >= range.start && plan.endAt <= range.end;
+      item.kind === 'loose' && !(timed && aim) ? 1 : spent / Math.max(MINUTE, item.length);
+    // What reaches into another day is moved in its form, where both days can be seen.
+    const movable =
+      (!!plan || item.event?.held === '') && whole.start >= range.start && whole.end <= range.end;
     return (
       <div
         key={item.key}
         data-key={item.key}
-        className={`day-item ${item.kind} pc${selected ? ' selected' : ''}${done ? ' done' : ''}${passed ? ' passed' : ''}${timed ? ' live' : ''}${aimed?.key === item.key ? ' lifted' : ''}${drawn ? ' drawn' : ''} lines-${place.lines}`}
-        style={{ ...pc(project?.color), top: place.top, height: place.height }}
+        className={`day-item ${item.kind} pc${selected ? ' selected' : ''}${begins && !current ? ' ready' : ''}${done ? ' done' : ''}${passed ? ' passed' : ''}${timed ? ' live' : ''}${aimed?.key === item.key ? ' lifted' : ''}${drawn ? ' drawn' : ''} lines-${place.lines}`}
+        style={{ ...pc(item.event?.color || project?.color), top: place.top, height: place.height }}
         {...(item.event ? { 'data-card-at': '' } : {})}
       >
         <div
@@ -614,7 +676,7 @@ export default function DayView({
           onPointerDown={movable ? (event) => grab(event, item, false) : undefined}
         >
           <button
-            className={`day-cap cap${item.kind === 'event' ? ' event' : ''}${passed ? ' passed' : ''}`}
+            className={`day-cap cap${passed ? ' passed' : ''}`}
             tabIndex={-1}
             title={`${title}\n${times}${seconds >= 1 ? `\n${duration(seconds)} 집중${did && ` · ${did}`}` : ''}`}
             onClick={show}
@@ -629,21 +691,27 @@ export default function DayView({
               end={over ? tall(item.length) : undefined}
               knock={done}
               picture={
-                item.kind === 'event' ? (
-                  <Appointment />
-                ) : (
-                  picture && <Picture name={picture} size={20} />
-                )
+                appointment ? <Appointment /> : picture && <Picture name={picture} size={20} />
               }
             />
           </button>
           {startable && (selected || isToday) && !carry && (
             <button
               className="day-start"
-              tabIndex={selected ? 0 : -1}
+              tabIndex={ready ? 0 : -1}
               aria-label={`${title} 시작`}
-              title="집중 시작"
-              onClick={() => (selected ? startSelected() : ctx.startTask(task))}
+              title={
+                item.event && !item.event.allDay
+                  ? `집중 시작, ${timeOf(item.event.end)}까지`
+                  : '집중 시작'
+              }
+              onClick={() =>
+                item.event
+                  ? ctx.startEvent(item.event)
+                  : selected
+                    ? startSelected()
+                    : ctx.startTask(task!)
+              }
               onContextMenu={open}
             >
               <svg viewBox="0 0 13 16" aria-hidden="true">
@@ -670,16 +738,51 @@ export default function DayView({
               <b className={item.kind === 'plan' ? 'strike' : undefined} data-words={title}>
                 {title}
               </b>
-              {place.lines > 2 && where && <span className="s">{where}</span>}
+              {place.lines > (others.length ? 3 : 2) && where && <span className="s">{where}</span>}
             </>
           );
-          return task || item.event ? (
-            <button className="day-open num" title={title} onClick={show} onContextMenu={open}>
-              {words}
-            </button>
-          ) : (
-            <div className="day-open num" title={title}>
-              {words}
+          const opener =
+            task || item.event ? (
+              <button className="day-open num" title={title} onClick={show} onContextMenu={open}>
+                {words}
+              </button>
+            ) : (
+              <div className="day-open num" title={title}>
+                {words}
+              </div>
+            );
+          if (!others.length || place.lines < 3) return opener;
+          return (
+            <div className="day-words">
+              {opener}
+              <ul className="day-besides num">
+                {(() => {
+                  // As many as stand beside the capsule, and how many more there are.
+                  const room = Math.max(
+                      1,
+                      Math.floor((place.height - (place.lines > 3 ? 62 : 44)) / 20),
+                    ),
+                    some = others.length > room ? others.slice(0, Math.max(1, room - 1)) : others;
+                  return (
+                    <>
+                      {some.map(({ id, own, task: other, color, ms }) => (
+                        <li key={id} className="pc" style={pc(own ? item.event?.color : color)}>
+                          <button
+                            disabled={own || !other}
+                            onClick={() => other && ctx.selectTask(other)}
+                            onContextMenu={(press) => other && ctx.taskMenu(press, other)}
+                          >
+                            <i />
+                            <b>{own ? '이 일정' : other?.title || '보관한 업무'}</b>
+                            <span>{ms < MINUTE ? '1분 미만' : span(ms / 1000)}</span>
+                          </button>
+                        </li>
+                      ))}
+                      {some.length < others.length && <li>외 {others.length - some.length}개</li>}
+                    </>
+                  );
+                })()}
+              </ul>
             </div>
           );
         })()}
@@ -694,6 +797,13 @@ export default function DayView({
               </span>
             )}
             {did && <small>{did}</small>}
+            {/* A low capsule has no room under its name: what else was done in it is said here. */}
+            {others.length > 0 && place.lines < 3 && (
+              <small>
+                {others.find((one) => !one.own)!.task?.title || '보관한 업무'}
+                {others.length > 1 && ` 외 ${others.length - 1}개`}
+              </small>
+            )}
           </p>
         )}
         {item.kind === 'plan' && task && (
@@ -789,12 +899,8 @@ export default function DayView({
         style={{ top, height }}
       >
         {/* It goes from the one's colour over into the other's. */}
-        {[shownItems[index], shownItems[index + 1]].map(({ kind, key, task }) => (
-          <i
-            key={key}
-            className={kind === 'event' ? 'pc event' : 'pc'}
-            style={pc(ctx.project(task)?.color)}
-          />
+        {[shownItems[index], shownItems[index + 1]].map(({ key, task, event }) => (
+          <i key={key} className="pc" style={pc(event?.color || ctx.project(task)?.color)} />
         ))}
         {clash >= MINUTE && other && (
           <span className="num">
@@ -932,12 +1038,8 @@ export default function DayView({
             // Nothing was set beforehand, so there is nothing to fall short of: what the time went to.
             focus > 0 && (
               <div className="made">
-                {todayBars.map(([project, seconds]) => (
-                  <i
-                    key={project.id}
-                    className="pc"
-                    style={{ ...pc(project.color), flexGrow: seconds }}
-                  />
+                {todayBars.map(({ id, color, seconds }) => (
+                  <i key={id} className="pc" style={{ ...pc(color), flexGrow: seconds }} />
                 ))}
               </div>
             )}
@@ -973,11 +1075,11 @@ export default function DayView({
               {WEEKDAYS[d.date.getDay()]} <b>{d.date.getDate()}</b>
             </span>
             <i>
-              {d.bars.map(([p, seconds]) => (
+              {d.bars.map(({ id, color, seconds }) => (
                 <u
-                  key={p.id}
+                  key={id}
                   className="pc"
-                  style={{ ...pc(p.color), width: `${(seconds / busiest) * 100}%` }}
+                  style={{ ...pc(color), width: `${(seconds / busiest) * 100}%` }}
                 />
               ))}
             </i>
@@ -1027,7 +1129,18 @@ export default function DayView({
           {allDay.map((event) => (
             <button
               key={event.id}
+              className="pc"
+              style={pc(event.color)}
+              data-event={event.id}
               data-card-at="under"
+              onContextMenu={(press) => {
+                const held = ctx.book.of(day).find((one) => one.id === event.id),
+                  { currentTarget } = press;
+                if (held)
+                  eventMenu(ctx, held, day, () => ctx.cards.hold(currentTarget, day, event.id))(
+                    press,
+                  );
+              }}
               onClick={(press) => ctx.cards.hold(press.currentTarget, day, event.id)}
             >
               {event.title}

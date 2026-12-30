@@ -1,9 +1,11 @@
 import type { CalendarEvent, Carried, EventEdit, Plan } from './types';
 import type { Ctx } from './ctx';
-import { nextDay, type DayItem } from './day-items';
+import { dayName, nextDay, type DayItem } from './day-items';
 import { keepDraft } from './draft';
 import { fieldsOf, seriesOf, timesOf } from './item-fields';
-import { dayKey, errors, fromDay, recordDay, timeOf } from './utils';
+import { movePlan } from './item-menu';
+import { linkOf } from './subjects';
+import { after, dayKey, errors, fromDay, recordDay, span, timeOf } from './utils';
 
 const command = <T>(name: string, payload: unknown) => window.focusdesk.command<T>(name, payload);
 type Undone = { undo?: number };
@@ -50,7 +52,8 @@ export async function putItem(
         place: event.place || '',
         notes: event.notes || '',
         alert: event.alert ?? null,
-        color: ctx.data.events.find((one) => event.id.startsWith(`own:${one.id}`))?.color || '',
+        color: event.ownColor || '',
+        projectId: linkOf(ctx.data, event),
         calendarId: event.calendarId || '',
         ...timesFor(to),
       });
@@ -122,6 +125,38 @@ export async function putItem(
     ctx.toast(errors(problem));
   }
   return '';
+}
+
+/**
+ * Puts a plan or an event of a day at other hours, or on another day with `to.day`. What has to be
+ * answered first about an event is asked in its card, beside `at`.
+ */
+export async function placeItem(
+  ctx: Ctx,
+  { plan, event }: { plan?: Plan; event?: CalendarEvent },
+  to: { start: number; end: number; day?: string; longer?: boolean },
+  at: HTMLElement | null,
+) {
+  if (plan)
+    return void (await movePlan(
+      ctx,
+      plan,
+      { startAt: to.start, endAt: to.end },
+      to.day
+        ? `계획을 ${dayName(to.day)}로 옮겼어요.`
+        : to.longer
+          ? `계획을 ${after(span((to.end - to.start) / 1000), '으로', '로')} 바꿨어요.`
+          : `계획을 ${after(timeOf(to.start), '으로', '로')} 옮겼어요.`,
+    ));
+  const item = event && ctx.book.find(event.id);
+  if (!item) return;
+  const asks = await putItem(
+    ctx,
+    item,
+    { allDay: false, start: to.start, end: to.end },
+    { timed: !to.day },
+  );
+  if (asks && at?.isConnected) ctx.cards.hold(at, recordDay(to.start), item.id, true);
 }
 
 /** Moves a thing by whole days, as it is when it is dragged onto another one in the month. */

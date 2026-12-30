@@ -6,15 +6,24 @@ import {
   type CSSProperties,
   type KeyboardEvent,
 } from 'react';
-import { Check, ChevronLeft, ChevronRight, Plus } from 'lucide-react';
-import type { Project, Task } from './types';
+import { Check, ChevronLeft, ChevronRight, Play, Plus } from 'lucide-react';
+import type { CalendarEvent, Project, Task } from './types';
 import type { Ctx } from './ctx';
 import { arrangeProjects, arrangeTasks } from './order';
 import { OVERLAY, placeInWindow, swallowTap } from './overlay';
 import { useDimmed, usePhone, usePullDown, useSlideOut } from './phone';
 import { isMac } from './platform';
 import { PriorityBadge } from './StudyPanels';
-import { completionDay, dayKey, inboxId, notStarted, projectTitle, shortDay } from './utils';
+import { canBegin, isOn, subjectOf } from './subjects';
+import {
+  completionDay,
+  dayKey,
+  inboxId,
+  notStarted,
+  projectTitle,
+  shortDay,
+  timeOf,
+} from './utils';
 
 /** What asked for the list, and the project whose tasks it starts on (the projects, if none). */
 export type PickerState = { anchor: HTMLElement | null; projectId?: string };
@@ -27,6 +36,8 @@ type Row =
   | { kind: 'back' }
   | { kind: 'project'; project: Project }
   | { kind: 'task'; task: Task; project: Project }
+  // An event of today: its focus begins at once.
+  | { kind: 'event'; event: CalendarEvent }
   // Without a project the new task goes in 미분류.
   | { kind: 'addTask'; project?: Project }
   | { kind: 'addProject' };
@@ -76,14 +87,29 @@ export default function TaskPicker({
   const selected = data.tasks.find((task) => task.id === selectedId),
     opened = projects.find((project) => project.id === inside),
     words = query.trim().toLowerCase();
+  // What is on now stands over the projects; any event of today is found by its name.
+  const events = ctx.book
+    .of(today)
+    .flatMap(({ event }) =>
+      event && canBegin(event, ctx.now) && subjectOf(data, event)?.id !== (current?.taskId || '')
+        ? [event]
+        : [],
+    )
+    .filter((event) => (words ? event.title.toLowerCase().includes(words) : isOn(event, ctx.now)))
+    .map((event): Row => ({ kind: 'event', event }));
   const rows: Row[] = words
-    ? projects.flatMap((project) =>
-        tasksOf(project)
-          .filter((task) =>
-            `${task.title} ${task.tags.join(' ')} ${nameOf(project)}`.toLowerCase().includes(words),
-          )
-          .map((task): Row => ({ kind: 'task', task, project })),
-      )
+    ? [
+        ...events,
+        ...projects.flatMap((project) =>
+          tasksOf(project)
+            .filter((task) =>
+              `${task.title} ${task.tags.join(' ')} ${nameOf(project)}`
+                .toLowerCase()
+                .includes(words),
+            )
+            .map((task): Row => ({ kind: 'task', task, project })),
+        ),
+      ]
     : opened
       ? [
           { kind: 'back' },
@@ -91,6 +117,7 @@ export default function TaskPicker({
           { kind: 'addTask', project: opened },
         ]
       : [
+          ...events,
           ...projects.map((project): Row => ({ kind: 'project', project })),
           // On the first day a task is all it takes to begin.
           ...(projects.length ? [] : [{ kind: 'addTask' } as Row]),
@@ -127,6 +154,7 @@ export default function TaskPicker({
     if (row.kind === 'project') return enter(row.project.id);
     close();
     if (row.kind === 'task') ctx.selectTask(row.task);
+    else if (row.kind === 'event') ctx.startEvent(row.event);
     else if (row.kind === 'addTask')
       ctx.open({ type: 'task', projectId: row.project?.id || inboxId(data.projects) });
     else ctx.open({ type: 'project' });
@@ -274,7 +302,7 @@ export default function TaskPicker({
           <h2>어떤 업무를 할까요?</h2>
         </header>
       )}
-      {phone && !projects.length ? (
+      {phone && !projects.length && !events.length ? (
         <p className="picker-none">아직 적어 둔 게 없어요. 하나만 적으면 바로 시작해요.</p>
       ) : (
         <input
@@ -292,7 +320,7 @@ export default function TaskPicker({
           }}
         />
       )}
-      {!words && (!phone || projects.length > 0) && (
+      {!words && (!phone || projects.length > 0 || events.length > 0) && (
         <div className="picker-heading">
           {opened ? (
             <>
@@ -303,7 +331,7 @@ export default function TaskPicker({
               </span>
             </>
           ) : (
-            <span>프로젝트</span>
+            <span>{events.length ? '지금 일정과 프로젝트' : '프로젝트'}</span>
           )}
         </div>
       )}
@@ -342,6 +370,32 @@ export default function TaskPicker({
               </span>
               <span className="picker-note">
                 <ChevronRight size={12} />
+              </span>
+            </button>
+          ) : row.kind === 'event' ? (
+            <button
+              type="button"
+              key={row.event.id}
+              className="picker-row event"
+              aria-label={`${row.event.title} 집중 시작`}
+              {...option(index)}
+            >
+              <i>
+                <b
+                  className="pc picker-dot"
+                  style={{ '--pc': row.event.color || '#8a8a88' } as CSSProperties}
+                />
+              </i>
+              <span className="row-title">{row.event.title}</span>
+              <span className="picker-note push num">
+                {row.event.allDay
+                  ? '하루 종일'
+                  : isOn(row.event, ctx.now)
+                    ? `${timeOf(row.event.end)}까지`
+                    : `${timeOf(row.event.start)}부터`}
+              </span>
+              <span className="picker-note">
+                <Play size={11} fill="currentColor" />
               </span>
             </button>
           ) : row.kind === 'task' ? (

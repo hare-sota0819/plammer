@@ -1,9 +1,9 @@
-import type { CalendarEvent, OwnEvent } from './types';
+import type { CalendarEvent, OwnEvent, Snapshot } from './types';
 import { between, daysOf, shift } from '../electron/repeat.mjs';
 import { dayKey, fromDay } from './utils';
 
 /** What the app's own events are filed under, and their colour while they have none of their own. */
-export const OWN_CALENDAR = '내 일정',
+export const OWN_CALENDAR = 'Plammer',
   OWN_COLOUR = '#5b7bb4';
 /** Colours an event can be given, in the order they are offered. */
 export const EVENT_COLOURS = [
@@ -16,6 +16,17 @@ export const EVENT_COLOURS = [
   '#2b8c98',
   '#6f7680',
 ];
+
+/**
+ * A connected calendar as it is called here. An account's own one is named after its address in
+ * Google, which says nothing about being a calendar.
+ */
+export const calendarWords = (name: string, google: Pick<Snapshot['google'], 'accounts'>) =>
+  !/^\S+@\S+$/.test(name)
+    ? name
+    : google.accounts.length > 1
+      ? `Google · ${name.split('@')[0]}`
+      : 'Google 캘린더';
 
 const minuteOf = (time: number) => {
   const date = new Date(time);
@@ -32,6 +43,7 @@ export function ownOn(event: OwnEvent, day = event.startDay): CalendarEvent {
     start = event.allDay ? moment(day) : by ? moment(day, minuteOf(event.startAt)) : event.startAt;
   return {
     id: `own:${event.id}${event.repeat ? `@${day}` : ''}`,
+    key: `own:${event.id}`,
     title: event.title,
     start,
     end: event.allDay ? moment(shift(event.endDay, by + 1)) : start + (event.endAt - event.startAt),
@@ -39,6 +51,7 @@ export function ownOn(event: OwnEvent, day = event.startDay): CalendarEvent {
     calendar: OWN_CALENDAR,
     calendarId: '',
     color: event.color || OWN_COLOUR,
+    ownColor: event.color,
     alert: event.alert,
     place: event.place,
     notes: event.notes,

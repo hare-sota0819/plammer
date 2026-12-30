@@ -3683,7 +3683,7 @@ test('Google Calendar: first run offers it, events join the timeline, plans are 
     await lane.locator('.day-item.plan', { hasText: '19장 문제' }).locator('.day-open').click();
     await win.getByRole('button', { name: /계획 열기$/ }).click();
     const detail = win.getByRole('dialog', { name: '시간 계획', exact: true });
-    await expect(detail).toContainText(`${me}에도 있어요`);
+    await expect(detail).toContainText('Google 캘린더에도 있어요');
     await detail.getByRole('button', { name: '삭제', exact: true }).click();
     await expect(win.locator('.toast')).toContainText('계획을 삭제했어요.');
     expect(google.state.deleted.map((event) => event.id)).toEqual([copy.event.id]);
@@ -3707,20 +3707,20 @@ test('Google Calendar: first run offers it, events join the timeline, plans are 
     await expect(settings.locator('.google-account')).toContainText(me);
     const shows = (name) => settings.locator('.google-calendars label', { hasText: name });
     await expect(settings.locator('.google-calendars label > span')).toHaveText([
-      '내 캘린더',
+      'Google 캘린더',
       '스터디',
       '대한민국의 휴일',
     ]);
     // Those ticked in Google Calendar are ticked here to begin with.
-    await expect(shows('내 캘린더').getByRole('checkbox')).toBeChecked();
+    await expect(shows('Google 캘린더').getByRole('checkbox')).toBeChecked();
     await expect(shows('스터디').getByRole('checkbox')).toBeChecked();
     await expect(shows('대한민국의 휴일').getByRole('checkbox')).not.toBeChecked();
     // Only calendars that can be written to take plans.
     await expect(settings.getByLabel('시간 계획을 넣을 캘린더').locator('option')).toHaveText([
-      `기본 캘린더 (${me})`,
+      'Google 캘린더',
       '스터디',
     ]);
-    await shows('내 캘린더').getByRole('checkbox').uncheck();
+    await shows('Google 캘린더').getByRole('checkbox').uncheck();
     await settings.getByRole('button', { name: '지금 동기화' }).click();
     await expect(settings.locator('.settings-message')).toContainText('동기화했어요');
     await settings.scrollIntoViewIfNeeded();
@@ -3903,6 +3903,53 @@ async function monthWithEvents() {
   };
 }
 
+test('an event of Google’s goes there in the colour chosen for it, and in any other once that is allowed', async () => {
+  const month = await monthWithEvents(),
+    { google, win, cell, item, card, toast, event, snapshot, me } = month;
+  try {
+    // Connected, a new event is Google's to begin with; both places are said by what they do.
+    await cell(20).click({ position: { x: 60, y: 60 } });
+    const place = card.getByRole('combobox', { name: '저장할 곳' });
+    await expect(place.locator('option:checked')).toHaveText(/Google 캘린더에 저장/);
+    await expect(place.locator('option')).toHaveText([
+      /Google 캘린더에 저장/,
+      /‘야구 동아리’에 저장/,
+      /Plammer에만 저장/,
+    ]);
+    await win.keyboard.press('Escape');
+    // One of Google's own eleven is that very one there.
+    await item(12, '치과').click();
+    await card.getByRole('radio').nth(1).click();
+    await card.getByRole('button', { name: '저장', exact: true }).click();
+    await expect.poll(() => event('dentist').colorId).toBe('11');
+    await toast.getByRole('button', { name: '되돌리기' }).click();
+    await expect.poll(() => event('dentist').colorId).toBe(undefined);
+    // Any other is the nearest of them there, and itself here.
+    await item(12, '치과').click();
+    await card.getByRole('button', { name: '직접 고르기' }).click();
+    await card.getByLabel('색 코드').fill('#e2007a');
+    await expect(card).toContainText('가장 비슷한 기본색');
+    await card.getByRole('button', { name: '저장', exact: true }).click();
+    await expect.poll(() => event('dentist').colorId).toBe('4');
+    const colour = async () =>
+      (await snapshot()).google.events.find((one) => one.id.endsWith(':dentist')).ownColor;
+    await expect.poll(colour).toBe('#e2007a');
+    // Allowed to, the app adds the colour to the calendar; it is still signed in as before.
+    await item(12, '치과').click();
+    await card.getByRole('button', { name: 'Google에서도 이 색으로' }).click();
+    await expect
+      .poll(() => google.state.labels[me]?.map((one) => one.backgroundColor))
+      .toEqual(['#e2007a']);
+    await expect.poll(() => event('dentist').eventLabelId).toBe(google.state.labels[me][0].id);
+    await expect.poll(async () => (await snapshot()).google.colours).toBe(true);
+    await expect.poll(colour).toBe('#e2007a');
+    expect((await snapshot()).google.connected).toBe(true);
+    expect(month.errors).toEqual([]);
+  } finally {
+    await month.close();
+  }
+});
+
 test('a day of the month says what it holds when the mouse rests on it, and a press opens it for changing', async () => {
   const month = await monthWithEvents(),
     { win, cell, item, peek, card, toast, on, key, event, snapshot } = month;
@@ -3939,7 +3986,7 @@ test('a day of the month says what it holds when the mouse rests on it, and a pr
     await card.getByLabel('시작 시각').fill('오후 4시 반');
     await win.keyboard.press('Enter');
     await expect(card.getByLabel('끝 시각')).toHaveValue('17:30');
-    await card.getByRole('button', { name: '저장' }).click();
+    await card.getByRole('button', { name: '저장', exact: true }).click();
     await expect(toast).toContainText('이름과 때를 바꿨어요.');
     await expect(card).toHaveCount(0);
     await expect(item(12, '치과 검진')).toBeVisible();
@@ -3958,7 +4005,7 @@ test('a day of the month says what it holds when the mouse rests on it, and a pr
     // The app's own things are changed the same way: a deadline, the hours of a plan.
     await item(12, '보고서').first().click();
     await typeDay(card.getByLabel('마감일', { exact: true }), key(20));
-    await card.getByRole('button', { name: '저장' }).click();
+    await card.getByRole('button', { name: '저장', exact: true }).click();
     await expect(item(20, '보고서')).toBeVisible();
     expect((await snapshot()).tasks.find((task) => task.title === '보고서').dueDate).toBe(key(20));
     await cell(12).click({ position: { x: 60, y: 14 } });

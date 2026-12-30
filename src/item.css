@@ -118,9 +118,10 @@
 }
 .item-colours {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
-  height: 28px;
+  gap: 6px 4px;
+  padding: 5px 0;
 }
 .item-colours button {
   position: relative;
@@ -134,6 +135,117 @@
 .item-colours button:hover:not(:disabled) {
   background: var(--c);
   transform: scale(1.14);
+}
+/* The first goes by its calendar or its project: set a little apart from the ones to choose. */
+.item-colours button:first-child:not(:only-child) {
+  margin-right: 7px;
+}
+.item-colours button:first-child::after {
+  content: '';
+  position: absolute;
+  inset: 2px -7px 2px auto;
+  width: 1px;
+  background: color-mix(in srgb, var(--text) 16%, transparent);
+}
+.item-colours .color-more,
+.item-colours .color-more:hover:not(:disabled) {
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  color: var(--text-2);
+}
+.item-open .item-lines .item-line.colours {
+  align-items: start;
+}
+.item-open .item-lines .item-line.colours > span {
+  padding-top: 4px;
+}
+.item-open .item-lines .item-line.colours > div {
+  display: block;
+}
+/* The focus on an event, and the two ways to more of it. */
+.item-open .item-line.focus > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.item-open .item-line.focus span {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+.item-open .item-line.focus small {
+  display: block;
+  font-weight: 400;
+}
+.item-line.focus em {
+  font-style: normal;
+  color: var(--text-2);
+}
+.item-line.focus button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.item-line.focus button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 13%, transparent);
+}
+.item-line.focus .begin,
+.item-line.focus .begin:hover:not(:disabled) {
+  background: var(--text);
+  color: var(--main);
+}
+.phone .item-line.focus button {
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 20px;
+  font-size: 15px;
+}
+/* Any other colour is chosen across the whole of the card. */
+.item-open .item-line.colours .color-own {
+  margin-left: -60px;
+}
+.item-open .color-own {
+  margin: 6px 0 8px;
+}
+.item-open .color-field {
+  height: 118px;
+}
+.item-open .color-hue {
+  margin: 15px 0;
+}
+.item-open .color-code {
+  gap: 8px;
+}
+.item-open .color-look {
+  gap: 5px;
+}
+.item-open .color-look b,
+.item-open .color-code .color-drop {
+  width: 28px;
+  height: 28px;
+}
+.color-look b svg {
+  width: 15px;
+  height: 15px;
+  fill: currentColor;
+}
+.item-hint {
+  margin: 0 0 4px;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--text-2);
+  word-break: keep-all;
+}
+.item-hint .item-link {
+  color: var(--text);
 }
 .item-colours button[aria-checked='true'] {
   box-shadow:
@@ -254,6 +366,9 @@
 .event-modal .item-open .item-lines {
   gap: 4px;
 }
+.event-modal .item-open .item-line.colours .color-own {
+  margin-left: -70px;
+}
 .event-modal .item-foot {
   margin-top: 20px;
 }
@@ -278,14 +393,25 @@
   outline: none;
 }
 .phone .item-colours {
-  height: auto;
-  min-height: 28px;
-  gap: 9px;
-  margin-left: auto;
+  gap: 12px;
+  padding: 4px 0;
 }
 .phone .item-colours button {
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
+}
+/* Its colours take as many rows as they need, under its name. */
+.phone .item-open .field-rows > .field.colours {
+  display: block;
+  padding: 16px 0 12px;
+}
+.phone .item-open .field-rows > .field.colours > div {
+  padding: 8px 0 0 34px;
+}
+.phone .item-hint {
+  margin-top: 6px;
+  font-size: 14px;
+  line-height: 20px;
 }
 .phone .item-switch.segmented > button {
   height: 38px;

@@ -350,3 +350,127 @@ test('plans repeat and are copied, a session stopped by mistake goes on, and the
     await app.close();
   }
 });
+
+test('an event is focused on from the day, fills, keeps other work beside it and leaves its record', async () => {
+  test.skip(new Date().getHours() === 0, 'So soon after midnight part of it is on the day before');
+  const MINUTE = 60000,
+    now = Date.now();
+  const app = await open((store, project) => {
+      const task = store.addTask({ projectId: project.id, title: '오답 정리' }),
+        event = store.addEvent({
+          title: '회로이론 강의',
+          start: now - 40 * MINUTE,
+          end: now + 50 * MINUTE,
+          color: '#e2007a',
+          place: '제3공학관',
+        });
+      return { task, event };
+    }),
+    { win, toast, snapshot, command, made } = app;
+  try {
+    const row = win.locator('.day-item.event', { hasText: '회로이론 강의' }),
+      card = win.locator('.day-card.held'),
+      bar = win.getByRole('region', { name: '집중 타이머' });
+    // In the colour it was given, and ready to be begun: from its capsule and from the timer.
+    await expect(row).toBeVisible();
+    expect(await row.evaluate((element) => element.style.getPropertyValue('--pc'))).toBe('#e2007a');
+    await expect(bar).toContainText('회로이론 강의');
+    await row.getByRole('button', { name: '회로이론 강의 시작' }).click();
+    await expect.poll(async () => (await snapshot()).timer?.until).toBe(now + 50 * MINUTE);
+    await expect(row).toHaveClass(/\blive\b/);
+    await expect(bar).toContainText('에 끝나요');
+    // A task that is only looked at leaves it running.
+    await win.locator('.unscheduled .un-open', { hasText: '오답 정리' }).click();
+    await expect(bar).toContainText('회로이론 강의');
+    // Lasting longer than was thought, it goes on for as long.
+    await bar.getByRole('button', { name: '5분 연장' }).click();
+    await expect.poll(async () => (await snapshot()).timer.until).toBe(now + 55 * MINUTE);
+    await win.waitForTimeout(700);
+    await bar.getByRole('button', { name: '세션 종료' }).click();
+    await expect.poll(async () => (await snapshot()).sessions.length).toBe(1);
+    const { sessions, subjects, tasks } = await snapshot();
+    expect(subjects).toHaveLength(1);
+    expect(sessions[0].taskId).toBe(subjects[0].id);
+    // It is no task of the lists.
+    expect(tasks.map((task) => task.title)).toEqual(['오답 정리']);
+    await expect(win.locator('.day-record', { hasText: '회로이론 강의' })).toHaveCount(1);
+    // What else was done in that hour stands on the event.
+    await command('session:add', {
+      taskId: made.task.id,
+      startedAt: now - 30 * MINUTE,
+      endedAt: now - 10 * MINUTE,
+    });
+    await expect(row.locator('.day-besides')).toContainText('오답 정리');
+    await expect(row.locator('.day-besides')).toContainText('20분');
+    await expect(win.locator('.day-item.loose')).toHaveCount(0);
+    // A record that was forgotten is written down from its card.
+    await row.locator('.day-open').click();
+    await expect(card).toContainText('집중');
+    await card.getByRole('button', { name: '기록 추가' }).click();
+    const form = win.getByRole('dialog', { name: '집중 기록 추가' });
+    await expect(form.getByLabel('일정', { exact: true })).toContainText('회로이론 강의');
+    await form.getByRole('button', { name: '취소' }).click();
+    await closed(win);
+    // Counted for a project from then on.
+    await row.locator('.day-open').click();
+    await card.getByRole('combobox', { name: '프로젝트' }).selectOption({ label: '밤식빵 가게' });
+    await card.getByRole('button', { name: '저장' }).click();
+    await expect(toast).toContainText('프로젝트를 바꿨어요.');
+    const shop = (await snapshot()).projects.find((project) => project.name === '밤식빵 가게');
+    expect((await snapshot()).subjects[0].projectId).toBe(shop.id);
+    await undo(toast);
+    await expect.poll(async () => (await snapshot()).subjects[0].projectId).not.toBe(shop.id);
+    // It is found by its name with what was spent on it, and so is each record.
+    await win.keyboard.press(`${mod}+k`);
+    await win.getByRole('combobox', { name: '무엇이든 찾기' }).fill('회로이론 강의');
+    await expect(win.locator('.finder')).toContainText('일정');
+    await win.keyboard.press('Escape');
+    expect(app.errors).toEqual([]);
+  } finally {
+    await app.close();
+  }
+});
+
+test('an event takes any colour, and is carried to another hour on the day itself', async () => {
+  const start = next(8, 10).getTime();
+  const app = await open((store) => {
+      store.addEvent({ title: '치과', start, end: start + 3600000, color: '' });
+      store.addEvent({ title: '세미나', start: start + 4 * 3600000, end: start + 5 * 3600000 });
+    }),
+    { win, toast, snapshot, key } = app;
+  try {
+    await key(`${mod}+k`);
+    await win.getByRole('combobox', { name: '무엇이든 찾기' }).fill(keyOf(next(8)));
+    await key('Enter');
+    const row = win.locator('.day-item.event', { hasText: '치과' }),
+      card = win.locator('.day-card.held'),
+      event = async (title) => (await snapshot()).events.find((one) => one.title === title);
+    await row.locator('.day-open').click();
+    await card.getByRole('button', { name: '직접 고르기' }).click();
+    await card.getByLabel('색 코드').fill('#12a4b8');
+    await card.getByRole('button', { name: '저장' }).click();
+    await expect.poll(async () => (await event('치과')).color).toBe('#12a4b8');
+    await expect(toast).toContainText('색을 바꿨어요.');
+    expect(await row.evaluate((element) => element.style.getPropertyValue('--pc'))).toBe('#12a4b8');
+    // Made once, the colour is there for another event, and is taken back like anything else.
+    await win.locator('.day-item.event', { hasText: '세미나' }).locator('.day-open').click();
+    await card.getByRole('radio', { name: '#12a4b8' }).click();
+    await card.getByRole('button', { name: '저장' }).click();
+    await expect.poll(async () => (await event('세미나')).color).toBe('#12a4b8');
+    await undo(toast);
+    await expect.poll(async () => (await event('세미나')).color).toBe('');
+    // Taken by its capsule it goes to another time, by its end it gets longer.
+    await closed(win);
+    const box = await row.locator('.day-cap').boundingBox();
+    await win.mouse.move(box.x + 20, box.y + 20);
+    await win.mouse.down();
+    await win.mouse.move(box.x + 20, box.y - 30, { steps: 6 });
+    await win.mouse.up();
+    await expect.poll(async () => (await event('치과')).startAt).toBeLessThan(start);
+    await undo(toast);
+    await expect.poll(async () => (await event('치과')).startAt).toBe(start);
+    expect(app.errors).toEqual([]);
+  } finally {
+    await app.close();
+  }
+});

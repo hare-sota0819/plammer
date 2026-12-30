@@ -238,9 +238,6 @@
 .pd-join.behind > i {
   background: color-mix(in srgb, var(--c) 82%, var(--main));
 }
-.pd-join > i.event {
-  background: var(--track-past);
-}
 .pd-join > i + i {
   -webkit-mask: linear-gradient(transparent, #000);
   mask: linear-gradient(transparent, #000);
@@ -389,7 +386,7 @@
   width: var(--cap);
   height: var(--h);
 }
-.pd-cap:not(.event, .passed):active {
+.pd-cap:not(.passed):active {
   background: var(--wb) !important;
 }
 
@@ -438,6 +435,28 @@
   font-weight: 600;
   color: var(--ct, var(--text));
 }
+/* What else was worked on while an event was on. */
+.pd-text .s.besides {
+  display: flex;
+  align-items: center;
+}
+.pd-text .besides i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--c);
+}
+.pd-text .besides em {
+  min-width: 0;
+  margin-right: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-style: normal;
+  font-weight: 550;
+  color: var(--text);
+}
 .pd-row.done .pd-text b {
   color: var(--text-3);
   text-decoration: line-through;
@@ -448,6 +467,26 @@
 }
 button.pd-text:active {
   background: var(--sel) !important;
+}
+
+/* ---- An event that is on, begun from here ---- */
+.pd-begin {
+  grid-column: 4;
+  display: grid;
+  place-items: center;
+  align-self: center;
+  width: 40px;
+  height: 40px;
+  margin: 4px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--wb, color-mix(in srgb, var(--c) var(--tint), var(--main)));
+}
+.pd-begin svg {
+  width: 13px;
+  height: 16px;
+  margin-left: 3px;
+  fill: var(--ct);
 }
 
 /* ---- Done ---- */

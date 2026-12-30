@@ -2,7 +2,7 @@
 // the same numbers feed the stats screen (for people) and the export files (for
 // spreadsheets, scripts and AI assistants). No value imports: tests load this
 // file directly with Node.
-import type { Plan, Preferences, Project, Session, Task } from './types';
+import type { Plan, Preferences, Project, Session, Subject, Task } from './types';
 
 const HOUR = 3600000;
 const pad = (value: number) => String(value).padStart(2, '0');
@@ -457,8 +457,18 @@ export function aiSummary(source: Source, settings: Preferences, now: number) {
         start: stamp(plan.startAt).slice(0, 16),
         end: stamp(plan.endAt).slice(0, 16),
       })),
+    // Focus that went into events of a calendar; they are no tasks, with nothing to be done.
+    events: source.tasks
+      .filter((task): task is Subject => 'event' in task && totals.has(task.id))
+      .sort((a, b) => totals.get(b.id)! - totals.get(a.id)!)
+      .slice(0, 100)
+      .map((task) => ({
+        title: task.title,
+        project: projects.get(task.projectId)?.name || '',
+        totalFocusSeconds: Math.round(totals.get(task.id)!),
+      })),
     tasks: source.tasks
-      .filter((task) => !task.archived)
+      .filter((task) => !task.archived && !('event' in task))
       .slice(0, 300)
       .map((task) => ({
         title: task.title,
@@ -522,6 +532,15 @@ export function aiMarkdown(source: Source, settings: Preferences, now: number) {
       '',
       ...data.upcomingPlans.map((plan) => `- ${plan.start} ~ ${plan.end.slice(11)}: ${plan.task}`),
     );
+  if (data.events.length)
+    lines.push(
+      '',
+      '## 일정에서 집중한 시간',
+      '',
+      ...data.events
+        .slice(0, 15)
+        .map((event) => `- ${event.title}: ${formatDuration(event.totalFocusSeconds)}`),
+    );
   // Must-do tasks lead the list, so a reader with little room still sees what matters.
   const rank = { must: 0, normal: 1, optional: 2 };
   const open = data.tasks
@@ -550,7 +569,8 @@ ${__APP_NAME__} 앱이 만든 공부 기록 파일입니다. 사람이 보는 �
   study_day(집계 날짜), start, end, focus_seconds, focus_minutes,
   mode(pomo 뽀모도로 / free 자율 측정 / manual 직접 입력·수정), project, task, tags,
   task_completed, session_id, step(세션에서 고른 단계, 없으면 빈칸)
-- ${__APP_FILE__}-summary.json: 최근 7일·30일 집계와 업무 목록입니다. 시간은 모두 초 단위이고,
+  일정에서 집중한 기록은 task가 일정 이름이고, 프로젝트를 정하지 않았으면 project가 "일정"입니다.
+- ${__APP_FILE__}-summary.json: 최근 7일·30일 집계와 업무 목록, 집중한 일정(events)입니다. 시간은 모두 초 단위이고,
   업무의 startDate는 시작일, dueDate는 마감일이며 정하지 않았으면 null입니다.
   업무의 priority는 must(꼭) / normal(보통) / optional(여유 되면), postponedCount는 미룬 횟수입니다.
   byHourOfDay는 0시~23시, byWeekday는 mon~sun 합계입니다.

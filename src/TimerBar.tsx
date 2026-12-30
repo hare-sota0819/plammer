@@ -1,11 +1,12 @@
 import { useRef } from 'react';
 import type { Ctx } from './ctx';
 import { isWeb, usePhone, usePullDown } from './phone';
-import type { Task } from './types';
+import type { CalendarEvent, Task } from './types';
 import { SWITCH } from './TaskPicker';
 import Digits from './Digits';
 import Fill from './Fill';
 import Slip from './Slip';
+import { isSubject, taskIn } from './subjects';
 import { clock, countdownStep, elapsed, span, timeOf } from './utils';
 
 /**
@@ -15,6 +16,7 @@ import { clock, countdownStep, elapsed, span, timeOf } from './utils';
 export default function TimerBar({
   ctx,
   selected,
+  event,
   mode,
   setMode,
   minutes,
@@ -28,6 +30,8 @@ export default function TimerBar({
 }: {
   ctx: Ctx;
   selected?: Task;
+  /** An event that is on: with no task chosen the timer is ready for that. */
+  event?: CalendarEvent;
   mode: 'pomo' | 'free';
   setMode: (mode: 'pomo' | 'free') => void;
   minutes: string;
@@ -50,11 +54,14 @@ export default function TimerBar({
   const bar = useRef<HTMLElement>(null),
     grip = useRef<HTMLButtonElement>(null);
   usePullDown(grip, bar, () => setSheet(false), open);
-  const task = current ? data.tasks.find((t) => t.id === current.taskId) : selected,
+  const task = current ? taskIn(data, current.taskId) : selected,
+    // An event that is on: its focus goes on until it is over.
+    until = current?.until || 0,
     rest = current ? null : data.rest,
-    pending = current || rest ? null : data.pendingRest;
+    pending = current || rest ? null : data.pendingRest,
+    ready = current || rest || selected ? undefined : event;
   const running = current?.status === 'running',
-    shownMode = current ? current.mode : mode,
+    shownMode = current ? current.mode : ready ? 'free' : mode,
     spent = elapsed(current, now),
     target = current ? current.targetSeconds : Math.max(1, Number(minutes) || 30) * 60;
   const step = rest
@@ -84,9 +91,11 @@ export default function TimerBar({
     ? `${Math.round(rest.seconds / 60)}분 휴식`
     : countdown
       ? `${Math.round(target / 60)}분 집중${breakAfter}`
-      : current?.overtimeFrom
-        ? `목표 ${span(current.overtimeFrom)} ${past}`
-        : '경과 시간';
+      : until || ready
+        ? `${timeOf(until || ready!.end)}까지`
+        : current?.overtimeFrom
+          ? `${current.event ? '일정' : '목표'} ${span(current.overtimeFrom)} ${past}`
+          : '경과 시간';
   /** What is going on, and after it the detail a one-line bar can do without. */
   const status = (): [string, string?] => {
     if (rest)
@@ -94,10 +103,16 @@ export default function TimerBar({
         `${rest.long ? '긴 휴식' : '휴식'} 중`,
         ` · ${timeOf(now + step.remaining * 1000)}에 끝나요`,
       ];
+    if (ready) return [`${ready.calendar} · 지금 일정`, ` · ${timeOf(ready.end)}에 끝나요`];
     if (!task) return [''];
     const name = ctx.projectName(task);
     if (!current) return [name, ` · 이 업무 누적 ${span(ctx.taskSeconds(task.id))}`];
     if (!running) return [`${name} · 잠시 멈춤`];
+    if (until) return [`${name} · 집중 중`, ` · ${timeOf(until)}에 끝나요`];
+    if (current.overtimeFrom && current.event)
+      return phone
+        ? [`일정 ${span(current.overtimeFrom)} ${past}`]
+        : [`${name} · 집중 중`, ' · 일정 시간이 끝났어요'];
     if (current.overtimeFrom)
       return phone
         ? [`목표 ${span(current.overtimeFrom)} ${past}`]
@@ -115,7 +130,9 @@ export default function TimerBar({
     stepTitle = task?.steps.find((item) => item.id === stepId)?.title.split('\n')[0];
   const blocked =
     busy ||
-    (!current && (!task || task.completed || task.archived || (mode === 'pomo' && !validMinutes)));
+    (!current &&
+      !ready &&
+      (!task || task.completed || task.archived || (mode === 'pomo' && !validMinutes)));
   return (
     <>
       {/* The sheet leaves the bar's place in the row; the gap keeps what is above from jumping. */}
@@ -141,7 +158,11 @@ export default function TimerBar({
         {!open && <Slip ctx={ctx} />}
         <div
           className="bar-task pc"
-          style={{ '--pc': ctx.project(task)?.color || 'var(--bar-2)' } as React.CSSProperties}
+          style={
+            {
+              '--pc': ctx.project(task)?.color || ready?.color || 'var(--bar-2)',
+            } as React.CSSProperties
+          }
         >
           {task ? (
             <button
@@ -164,6 +185,24 @@ export default function TimerBar({
               </span>
               {/* Another task is being looked at: the way back to the one being timed. */}
               {!phone && current && task.id !== ctx.selectedId && <u>열기</u>}
+            </button>
+          ) : ready ? (
+            // What it is ready for can still be another thing: pressed, it lists the others.
+            <button
+              className="bar-open"
+              title={ready.title}
+              aria-haspopup="dialog"
+              {...{ [SWITCH]: 'any' }}
+              onClick={(press) => ctx.pick(press.currentTarget)}
+            >
+              <i />
+              <span>
+                <b>{ready.title}</b>
+                <small className="num">
+                  {state}
+                  {detail && <em>{detail}</em>}
+                </small>
+              </span>
             </button>
           ) : (
             <button
@@ -230,11 +269,17 @@ export default function TimerBar({
                 />
               </div>
             ) : (
-              /* Nothing to count towards: it fills once an hour. */
+              /* An event's fills by its end. With nothing to count towards it does once an hour. */
               <div className="bar-water">
                 <Fill
                   glass
-                  level={current ? (spent % 3600) / 3600 : 0}
+                  level={
+                    !current
+                      ? 0
+                      : until
+                        ? Math.min(1, (now - current.startedAt) / (until - current.startedAt))
+                        : (spent % 3600) / 3600
+                  }
                   running={running}
                   counting={!!current}
                   knock={Math.floor(spent / 60)}
@@ -252,7 +297,7 @@ export default function TimerBar({
               </div>
             )}
             <div>
-              <dt>이 업무 누적</dt>
+              <dt>{isSubject(task) ? '이 일정' : '이 업무'} 누적</dt>
               <dd className="num">{span(ctx.taskSeconds(task.id))}</dd>
             </div>
           </dl>
@@ -283,7 +328,7 @@ export default function TimerBar({
               종료
             </button>
           )}
-          {current?.mode === 'pomo' && (
+          {(current?.mode === 'pomo' || !!until) && (
             <button className="bar-extend" onClick={() => void run('timer:extend', { minutes: 5 })}>
               5분 연장
             </button>
@@ -291,7 +336,7 @@ export default function TimerBar({
           <div className="bar-mode" role="group" aria-label="측정 모드">
             <button
               aria-pressed={shownMode === 'pomo'}
-              disabled={!!current}
+              disabled={!!current || !!ready}
               onClick={() => setMode('pomo')}
             >
               뽀모도로
@@ -306,7 +351,7 @@ export default function TimerBar({
                   pattern="[0-9]*"
                   maxLength={3}
                   value={current ? current.targetSeconds / 60 : minutes}
-                  disabled={!!current}
+                  disabled={!!current || !!ready}
                   onChange={(event) => {
                     if (/^\d{0,3}$/.test(event.target.value)) setMinutes(event.target.value);
                   }}
@@ -316,7 +361,7 @@ export default function TimerBar({
             )}
             <button
               aria-pressed={shownMode === 'free'}
-              disabled={!!current}
+              disabled={!!current || !!ready}
               onClick={() => setMode('free')}
             >
               자율 측정

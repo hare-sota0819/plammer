@@ -29,6 +29,7 @@ import { usePhone, useSwipe } from './phone';
 import ViewHead from './ViewHead';
 import { SpacePicker } from './Spaces';
 import { DayLines, Rise } from './StatsDrawings';
+import { isSubject, projectIn, taskIn, withSubjects } from './subjects';
 import Layers from './Layers';
 import './features.css';
 import './stats.css';
@@ -82,7 +83,7 @@ export default function Stats({
   // name says which space it belongs to.
   const scope = useMemo(() => {
     if (chosen.length === 1 && chosen[0] === openId)
-      return { ...data, spaceOf: new Map<string, string>() };
+      return { ...withSubjects(data), spaceOf: new Map<string, string>() };
     const parts: SpaceRecords[] = spaces.flatMap((space) =>
       !chosen.includes(space.id)
         ? []
@@ -92,6 +93,8 @@ export default function Stats({
                 ...space,
                 projects: data.projects,
                 tasks: data.tasks,
+                subjects: data.subjects,
+                eventProject: data.eventProject,
                 sessions: data.sessions,
                 dones: data.dones,
               },
@@ -103,7 +106,7 @@ export default function Stats({
       sessions: Session[] = [],
       dones: Done[] = [],
       spaceOf = new Map<string, string>();
-    for (const part of parts) {
+    for (const part of parts.map(withSubjects)) {
       const key = (id: string) => `${part.id}/${id}`;
       for (const project of part.projects) {
         projects.push({ ...project, id: key(project.id) });
@@ -120,6 +123,7 @@ export default function Stats({
   }, [
     data.sessions,
     data.tasks,
+    data.subjects,
     data.plans,
     data.dones,
     data.projects,
@@ -214,16 +218,26 @@ export default function Stats({
       }));
     const start = studyDayStart(from, startHour),
       end = studyDayStart(shiftDay(to, 1), startHour),
-      sums = new Map<string, number>();
+      sums = new Map<string, number>(),
+      // Events that go by one name are one thing to spend time on: a class on two days a week, say.
+      named = new Map<string, string>(),
+      whole = (id: string) => {
+        const task = taskIn(source, id);
+        if (!isSubject(task)) return id;
+        const name = `${task.projectId}\n${task.title}`;
+        if (!named.has(name)) named.set(name, id);
+        return named.get(name)!;
+      };
     for (const session of source.sessions) {
-      const seconds = secondsBetween([session], start, end);
-      if (seconds > 0) sums.set(session.taskId, (sums.get(session.taskId) || 0) + seconds);
+      const seconds = secondsBetween([session], start, end),
+        id = whole(session.taskId);
+      if (seconds > 0) sums.set(id, (sums.get(id) || 0) + seconds);
     }
     return [...sums]
       .sort((a, b) => b[1] - a[1])
       .map(([id, seconds]) => {
-        const task = source.tasks.find((item) => item.id === id),
-          project = task && projectOf(task.projectId);
+        const task = taskIn(source, id),
+          project = projectIn(source, task);
         return {
           id,
           name: task?.title || '지운 업무',
@@ -272,7 +286,7 @@ export default function Stats({
       cells.push([
         '가장 길게 이어서',
         span((longest.end - longest.start) / 1000),
-        source.tasks.find((task) => task.id === longest.session.taskId)?.title || '지운 업무',
+        taskIn(source, longest.session.taskId)?.title || '지운 업무',
       ]);
     if (goalType !== 'none')
       cells.push([
@@ -448,11 +462,11 @@ export default function Stats({
         <DayLines
           days={current.days.slice(skipped)}
           parts={view.parts.map((part) => {
-            const task = source.tasks.find((item) => item.id === part.session.taskId);
+            const task = taskIn(source, part.session.taskId);
             return {
               ...part,
               project: task?.projectId || '',
-              color: (task && projectOf(task.projectId)?.color) || '#9aaaac',
+              color: projectIn(source, task)?.color || '#9aaaac',
               title: task?.title || '지운 업무',
             };
           })}

@@ -40,11 +40,6 @@
     --on: oklch(from var(--wc) clamp(0.2, (0.64 - l) * 100000, 1) 0 0);
   }
 }
-/* Somebody's calendar: there, but not something to work through. */
-.cap.event {
-  --ct: var(--text-2);
-  background: color-mix(in oklab, var(--text) 9%, var(--main));
-}
 /* An hour that went by without a record: its outline stays, and nothing scolds. */
 .cap.passed {
   background: none;

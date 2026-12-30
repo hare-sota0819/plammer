@@ -33,6 +33,7 @@ const STEPS = {
   'plan:delete': '계획 삭제',
   'event:add': '새 일정',
   'event:edit': '일정 수정',
+  'event:subject': '일정 수정',
   'event:delete': '일정 삭제',
   'goal:save': '목표 저장',
   'goal:update': '목표 저장',
@@ -61,8 +62,55 @@ function ownEvent(value) {
   return { id, day };
 }
 
+// How long before an event its focus can begin and still be the event's: it ends when that does.
+const EARLY = 10 * 60000;
+
 function createData({ store, timer, extras, now = Date.now }) {
   const today = () => dayOf(now());
+
+  /** Whether an event is on, or about to begin: only then does it say when to stop. */
+  const isOn = (event) =>
+    !event.allDay &&
+    Number.isFinite(event.start) &&
+    Number.isFinite(event.end) &&
+    now() >= event.start - EARLY &&
+    now() < event.end;
+  /** Starts timing an event, one of the app's own or a connected calendar's. */
+  function startEvent(p) {
+    const event = p.event || {},
+      id = text(event.id, 2000),
+      { defaultMode, defaultMinutes } = extras.prefs();
+    if (timer.state) throw new Error('현재 세션을 종료한 후 새 세션을 시작해 주세요.');
+    const subject = store.ensureSubject(event);
+    extras.clearBreak();
+    return isOn(event)
+      ? timer.start(subject.id, 'free', undefined, {
+          event: { id, start: event.start, end: event.end },
+        })
+      : timer.start(subject.id, p.mode || defaultMode, p.minutes || defaultMinutes);
+  }
+  /**
+   * The timer goes along with an event that is changed while it is timed: to the subject it has
+   * now, and to when it now ends. `day` is the day of it that was changed.
+   */
+  function followEvent({ event, day, subject }) {
+    const on = timer.state;
+    if (!on?.event || !event) return;
+    const now = store.eventOn(event, day),
+      mine =
+        subject?.from === on.taskId ||
+        store.subjectOf({ key: `own:${event.id}` })?.id === on.taskId;
+    // Another day of it, or one put on another day: what is being timed is still this one.
+    if (!mine || dayOf(on.event.start) !== day || now.allDay) return;
+    timer.aim({
+      taskId: subject?.to,
+      event: {
+        id: event.repeat ? `own:${event.id}@${day}` : `own:${event.id}`,
+        start: now.startAt,
+        end: now.endAt,
+      },
+    });
+  }
 
   function taskInput(p) {
     if (!p || typeof p !== 'object') throw new Error('업무 정보를 확인해 주세요.');
@@ -210,16 +258,37 @@ function createData({ store, timer, extras, now = Date.now }) {
         now: now(),
       }),
     'plan:delete': (p) => void store.deletePlans(String(p.id || ''), p.scope),
-    'event:add': (p) => store.addEvent(p),
+    'event:add': (p) => {
+      const event = store.addEvent(p);
+      if (p.projectId)
+        store.setSubject(store.ensureSubject(store.subjectInput(event)).id, {
+          projectId: p.projectId,
+        });
+      return event;
+    },
     'event:edit': (p) => {
       const { id, day } = ownEvent(p.id);
       const { title, allDay, start, end, place, notes, color, alert, repeat } = p;
-      return store.editEvent(
+      const result = store.editEvent(
         id,
         { title, allDay, start, end, place, notes, color, alert, repeat },
         { day, scope: p.scope },
       );
+      if (result.event) {
+        if (p.projectId !== undefined) {
+          const subject = store.subjectOf({ key: `own:${result.event.id}` });
+          if (subject || p.projectId)
+            store.setSubject(
+              (subject || store.ensureSubject(store.subjectInput(result.event))).id,
+              { projectId: p.projectId },
+            );
+        }
+        followEvent(result);
+      }
+      return result;
     },
+    // What the app keeps about an event for itself, a connected calendar's above all.
+    'event:subject': (p) => store.setSubject(p.subjectId, { projectId: p.projectId, tint: p.tint }),
     'event:delete': (p) => {
       const { id, day } = ownEvent(p.id);
       return store.deleteEvent(id, { day, scope: p.scope });
@@ -262,8 +331,14 @@ function createData({ store, timer, extras, now = Date.now }) {
       mark: typeof p.mark === 'string' ? p.mark : '',
     };
   }
-  /** What has to happen to the timer first. It is no part of the step: the time was spent. */
+  /**
+   * What has to happen to the timer first. It is no part of the step: the time was spent. Nor is it
+   * that an event has a subject (subjects.cjs) from now on: that is nothing to see, or to take back.
+   */
   function before(name, p) {
+    if (name === 'event:subject') p.subjectId = store.ensureSubject(p.event).id;
+    if (p.event && (name === 'session:add' || name === 'session:update'))
+      p.taskId = store.ensureSubject(p.event).id;
     if (name === 'project:archive' || name === 'project:delete')
       letGo((task) => task.projectId === p.id);
     else if (name === 'task:complete' || name === 'task:archive' || name === 'task:delete')
@@ -280,10 +355,17 @@ function createData({ store, timer, extras, now = Date.now }) {
   async function command(name, p = {}) {
     if (name === 'undo' || name === 'redo') {
       const done = name === 'undo' ? store.journal.undo(p.step ?? undefined) : store.journal.redo();
-      // A task being timed that is gone again takes its session along.
-      if (timer.state && !store.task(timer.state.taskId)) timer.drop();
+      // A task being timed that is gone again takes its session along; an event that had become
+      // another one is the one it was.
+      if (timer.state && !store.task(timer.state.taskId)) {
+        const { before: was } = timer.state;
+        if (was && store.task(was)) timer.aim({ taskId: was });
+        else timer.drop();
+      }
       return { result: { name: done } };
     }
+    // No step: an event has a subject from now on, and the timer runs, whatever is taken back.
+    if (name === 'timer:event') return { result: startEvent(p) };
     const own = commands[name];
     if (!own && !FROM_EXTRAS.has(name)) return undefined;
     before(name, p);

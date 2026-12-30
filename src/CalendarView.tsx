@@ -26,6 +26,7 @@ import {
   type DayItem,
 } from './day-items';
 import { itemMenu } from './item-menu';
+import { shares } from './subjects';
 import WeekView from './WeekView';
 import { useMonthDrag } from './month-drag';
 import { shiftItem } from './item-move';
@@ -271,15 +272,16 @@ export default function CalendarView({
     ]);
   };
 
-  // Focus recorded per day and project, the running session included.
+  // Focus recorded per day and project, the running session included. An event that is in no
+  // project counts by itself, in its own colour.
   const running = { taskId: data.timer?.taskId, segments: segments(data.timer, now) },
-    owner = new Map(data.tasks.map((task) => [task.id, task.projectId]));
+    { colours, of: shareOf } = shares(data);
   const spent = new Map(
     days.map((key) => {
       const projects = new Map<string, number>();
       for (const session of [...data.sessions, running]) {
         const seconds = secondsInDay(session, key),
-          id = owner.get(session.taskId || '') || '';
+          id = shareOf(session.taskId);
         if (seconds) projects.set(id, (projects.get(id) || 0) + seconds);
       }
       return [key, projects];
@@ -508,11 +510,9 @@ export default function CalendarView({
                           <Layers
                             height={WELL}
                             share={level}
-                            layers={data.projects.flatMap((project) => {
-                              const part = spent.get(key)!.get(project.id);
-                              return part
-                                ? [{ id: project.id, color: project.color, seconds: part }]
-                                : [];
+                            layers={colours.flatMap(([id, color]) => {
+                              const part = spent.get(key)!.get(id);
+                              return part ? [{ id, color, seconds: part }] : [];
                             })}
                           />
                           <span className={`month-focus${reached ? ' met' : ''}`}>

@@ -7,6 +7,7 @@ const KEEP_DAYS = 30;
 const TABLES = [
   'projects',
   'tasks',
+  'event_tasks',
   'plan_series',
   'plans',
   'sessions',
@@ -15,6 +16,9 @@ const TABLES = [
   'events',
   'goals',
 ];
+
+// What a row is known by, where that is not its own id.
+const KEYS = { session_steps: 'sessionId', event_tasks: 'taskId' };
 
 const trashMethods = {
   /** The rows of a few projects or tasks and of all that hangs on them. */
@@ -29,6 +33,7 @@ const trashMethods = {
     const rows = { projects: list('projects', 'id', projects) };
     rows.tasks = [...list('tasks', 'projectId', projects), ...list('tasks', 'id', tasks)];
     const all = rows.tasks.map((task) => task.id);
+    rows.event_tasks = list('event_tasks', 'taskId', all);
     rows.plan_series = list('plan_series', 'taskId', all);
     rows.plans = list('plans', 'taskId', all);
     rows.sessions = [...list('sessions', 'taskId', all), ...list('sessions', 'id', sessions)];
@@ -50,7 +55,8 @@ const trashMethods = {
       kind,
       title: String(title).slice(0, 500),
       detail: JSON.stringify({
-        tasks: rows.tasks?.length || 0,
+        // The subject of an event (subjects.cjs) is among the tasks, but is none.
+        tasks: (rows.tasks?.length || 0) - (rows.event_tasks?.length || 0),
         sessions: rows.sessions?.length || 0,
         seconds: Math.round((rows.sessions || []).reduce((sum, row) => sum + row.seconds, 0)),
         ...extra,
@@ -74,7 +80,7 @@ const trashMethods = {
   dropRows(rows) {
     this.within(() => {
       for (const table of [...TABLES].reverse()) {
-        const key = table === 'session_steps' ? 'sessionId' : 'id',
+        const key = KEYS[table] || 'id',
           drop = this.db.prepare(`DELETE FROM ${table} WHERE ${key}=?`);
         for (const row of rows[table] || []) drop.run(row[key]);
       }
@@ -136,13 +142,21 @@ const trashMethods = {
           !(rows.projects || []).some((project) => project.id === task.projectId) &&
           !this.db.prepare('SELECT id FROM projects WHERE id=?').get(task.projectId)
         )
-          task.projectId = this.ensureInbox().id;
+          task.projectId = (rows.event_tasks || []).some((row) => row.taskId === task.id)
+            ? this.ensureEventProject()
+            : this.ensureInbox().id;
       if (entry.kind === 'session' && rows.sessions && !this.task(rows.sessions[0].taskId))
-        rows.sessions[0].taskId = this.addLocalTask({
-          title: detail.task || '이름 없는 업무',
-          projectId: this.ensureInbox().id,
-        }).id;
+        rows.sessions[0].taskId = (
+          detail.event
+            ? this.ensureSubject({ ...detail.event, title: detail.task })
+            : this.addLocalTask({
+                title: detail.task || '이름 없는 업무',
+                projectId: this.ensureInbox().id,
+              })
+        ).id;
       this.insertRows(rows);
+      // The event may have been given a new subject meanwhile: they are one again.
+      if (rows.event_tasks) this.settleSubjects();
       if (detail.inbox && rows.projects) this.setSetting('reminderProjectId', rows.projects[0].id);
       for (const session of rows.sessions || [])
         this.db.prepare('DELETE FROM deleted_sessions WHERE id=?').run(session.id);
@@ -210,7 +224,8 @@ const trashMethods = {
     const session = this.db.prepare('SELECT * FROM sessions WHERE id=?').get(id);
     // Deleted already, from another window say: nothing is left to do.
     if (!session) return '';
-    const title = this.task(session.taskId)?.title || '';
+    const title = this.task(session.taskId)?.title || '',
+      event = this.subjectOf({ id: session.taskId })?.event;
     return this.discard(
       'session',
       title,
@@ -219,6 +234,8 @@ const trashMethods = {
         task: title,
         startedAt: session.startedAt,
         endedAt: session.endedAt,
+        // Of an event, so that it finds its way back to it.
+        ...(event ? { event } : {}),
       },
     );
   },

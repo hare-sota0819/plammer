@@ -9,9 +9,12 @@ import {
   LoaderCircle,
   PenLine,
 } from 'lucide-react';
-import type { Session, Snapshot } from './types';
+import type { CalendarEvent, Session, Snapshot } from './types';
+import { calendarEvents } from './day-items';
+import { eventInput, isSubject, keyOf, taskIn } from './subjects';
 import {
   dayKey,
+  dayRange,
   duration,
   errors,
   inboxId,
@@ -32,11 +35,15 @@ import TimeField from './TimeField';
 export type SessionInput = {
   taskId?: string;
   newTask?: { title: string; projectId: string };
+  /** The event it is for, instead of a task. */
+  event?: ReturnType<typeof eventInput>;
   startedAt: number;
   endedAt: number;
 };
 /** Stands for a task that is still to be named, among the tasks to choose from. */
 const NEW = 'new';
+/** And this for the events of the day, among the projects. */
+const EVENTS = 'events';
 // By its start and end, or only by how long it was: the way used last comes back.
 type Way = 'times' | 'length';
 const WAY_KEY = 'archive:record-way';
@@ -49,6 +56,21 @@ const lastWay = (): Way => {
 };
 function localDateTime(date: Date) {
   return `${dayKey(date)}T${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+/** The longest stretch of an event that has gone by without a record. */
+function openPart(event: CalendarEvent, data: Snapshot, now: number) {
+  const to = Math.min(event.end, now);
+  if (event.allDay || event.start >= to) return null;
+  const taken = [...data.sessions.flatMap((one) => one.segments), ...segments(data.timer, now)]
+    .filter((part) => part.end > event.start && part.start < to)
+    .sort((a, b) => a.start - b.start);
+  let at = event.start,
+    best = { start: at, end: at };
+  for (const part of [...taken, { start: to, end: to }]) {
+    if (part.start - at > best.end - best.start) best = { start: at, end: part.start };
+    at = Math.max(at, part.end);
+  }
+  return best.end - best.start >= 60000 ? best : { start: event.start, end: to };
 }
 /** A moment as its day and its time, each typed or picked like everywhere else. */
 function DayAndTime({
@@ -95,6 +117,7 @@ export default function SessionForm({
   data,
   day,
   taskId,
+  event,
   session,
   close,
   onSave,
@@ -102,10 +125,15 @@ export default function SessionForm({
   data: Snapshot;
   day: string;
   taskId?: string;
+  /** The event it is about: what there is of it without a record is filled in. */
+  event?: CalendarEvent;
   session?: Session;
   close: () => void;
   onSave: (input: SessionInput) => Promise<void>;
 }) {
+  const recorded = session && taskIn(data, session.taskId),
+    // The event a record is of, which may be gone from the calendar by now.
+    subject = isSubject(recorded) ? recorded : undefined;
   const initialTask =
     data.tasks.find((task) => task.id === (session?.taskId || taskId)) ||
     data.tasks.find(
@@ -129,25 +157,42 @@ export default function SessionForm({
         : []),
     ];
   const tasksOf = (id: string) => data.tasks.filter((task) => task.projectId === id);
-  const [projectId, setProjectId] = useState(initialTask?.projectId || inbox);
-  const [selectedTaskId, setSelectedTaskId] = useState(initialTask?.id || NEW);
   const [title, setTitle] = useState('');
-  const [way, setWay] = useState<Way>(() => (session ? 'times' : lastWay()));
+  const [way, setWay] = useState<Way>(() => (session || event ? 'times' : lastWay()));
+  const [open] = useState(() => event && openPart(event, data, Date.now()));
   const [initialEnd] = useState(() =>
-    session
-      ? new Date(session.endedAt)
+    session || open
+      ? new Date(session ? session.endedAt : open!.end)
       : day === recordDay(Date.now())
         ? new Date(Math.floor(Date.now() / 60000) * 60000)
         : new Date(`${day}T09:30`),
   );
   const [initialStart] = useState(() =>
-    localDateTime(new Date(session ? session.startedAt : initialEnd.getTime() - 30 * 60000)),
+    localDateTime(new Date(session?.startedAt ?? open?.start ?? initialEnd.getTime() - 30 * 60000)),
   );
   const [start, setStart] = useState(initialStart);
   const [end, setEnd] = useState(() => localDateTime(initialEnd));
   const today = recordDay(Date.now());
   const [date, setDate] = useState(day > today ? today : day),
     [length, setLength] = useState({ hours: '1', minutes: '' });
+  // The events of the day it is on can be what it was for, too.
+  const on = way === 'length' ? date : start.slice(0, 10),
+    { start: dawn, end: night } = dayRange(on || today),
+    events = calendarEvents(data, dawn, night)
+      .filter((one) => !one.planId)
+      .sort((a, b) => +a.allDay - +b.allDay || a.start - b.start);
+  const its = subject && events.find((one) => keyOf(one) === subject.event.key);
+  const [projectId, setProjectId] = useState(
+    event || subject ? EVENTS : initialTask?.projectId || inbox,
+  );
+  const [selectedTaskId, setSelectedTaskId] = useState(
+    event?.id || its?.id || subject?.id || initialTask?.id || NEW,
+  );
+  const forEvent = projectId === EVENTS,
+    chosen = forEvent
+      ? events.find((one) => one.id === selectedTaskId) ||
+        (event?.id === selectedTaskId ? event : undefined)
+      : undefined;
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('');
   const saving = useRef(false);
@@ -205,13 +250,26 @@ export default function SessionForm({
             : '';
   // A task can be named here when there is none to choose, or none that fits.
   const canName =
-      !session && !projects.find((project) => project.id === projectId && project.archived),
+      !session &&
+      !forEvent &&
+      !projects.find((project) => project.id === projectId && project.archived),
     naming = canName && selectedTaskId === NEW;
-  const hasTask = naming
-    ? !!title.trim()
-    : data.tasks.some((task) => task.id === selectedTaskId && task.projectId === projectId);
+  const hasTask = forEvent
+    ? !!chosen || selectedTaskId === subject?.id
+    : naming
+      ? !!title.trim()
+      : data.tasks.some((task) => task.id === selectedTaskId && task.projectId === projectId);
   function changeProject(id: string) {
     setProjectId(id);
+    if (id === EVENTS) {
+      // The one its times are in, if they are in one.
+      const at = way === 'times' ? new Date(start).getTime() : NaN;
+      setSelectedTaskId(
+        (events.find((one) => !one.allDay && one.start <= at && one.end > at) || events[0])?.id ||
+          '',
+      );
+      return setError('');
+    }
     const tasks = tasksOf(id);
     setSelectedTaskId(
       (tasks.find((task) => !task.completed && !task.archived) || tasks[0])?.id || NEW,
@@ -235,7 +293,11 @@ export default function SessionForm({
     setError('');
     try {
       await onSave({
-        ...(naming ? { newTask: { title: title.trim(), projectId } } : { taskId: selectedTaskId }),
+        ...(chosen
+          ? { event: eventInput(chosen) }
+          : naming
+            ? { newTask: { title: title.trim(), projectId } }
+            : { taskId: selectedTaskId }),
         startedAt,
         endedAt,
       });
@@ -249,15 +311,36 @@ export default function SessionForm({
   const phone = usePhone(),
     sameDay = start.slice(0, 10) === end.slice(0, 10);
   // With nothing made yet there is nothing to choose between: only the name is asked for.
-  const bare = !data.projects.length;
-  const taskOptions = [
-    ...tasksOf(projectId).map((task) => ({
-      value: task.id,
-      label: task.title,
-      note: task.archived ? '보관됨' : task.completed ? '완료' : '',
-    })),
-    ...(canName ? [{ value: NEW, label: '새 업무 이름 적기', note: '' }] : []),
+  const bare = !data.projects.length && !events.length && !subject;
+  const projectOptions = [
+    ...projects,
+    ...(events.length || forEvent
+      ? [{ id: EVENTS, name: '일정', color: '', archived: false }]
+      : []),
   ];
+  const eventOptions = [
+    ...events.map((one) => ({
+      value: one.id,
+      label: `${one.allDay ? '종일' : timeOf(one.start)} ${one.title}`,
+      note: '',
+    })),
+    // One that is on another day, or gone.
+    ...(event && !events.some((one) => one.id === event.id)
+      ? [{ value: event.id, label: event.title, note: '' }]
+      : []),
+    ...(subject && !its ? [{ value: subject.id, label: subject.title, note: '' }] : []),
+  ];
+  const what = forEvent ? '일정' : '업무';
+  const taskOptions = forEvent
+    ? eventOptions
+    : [
+        ...tasksOf(projectId).map((task) => ({
+          value: task.id,
+          label: task.title,
+          note: task.archived ? '보관됨' : task.completed ? '완료' : '',
+        })),
+        ...(canName ? [{ value: NEW, label: '새 업무 이름 적기', note: '' }] : []),
+      ];
   const nameField = naming && (
     <label className="field">
       <span>
@@ -323,7 +406,7 @@ export default function SessionForm({
             empty="프로젝트 없음"
             value={projectId}
             onChange={changeProject}
-            options={projects.map((project) => ({
+            options={projectOptions.map((project) => ({
               value: project.id,
               label: project.name,
               color: project.color,
@@ -333,12 +416,12 @@ export default function SessionForm({
         )}
         {!bare && (
           <ChoiceRow
-            label="업무"
-            title="업무"
+            label={what}
+            title={what}
             icon={<ListChecks size={20} />}
             required
             disabled={busy || !taskOptions.length}
-            empty="업무 없음"
+            empty={`${what} 없음`}
             value={selectedTaskId}
             onChange={(value) => {
               setSelectedTaskId(value);
@@ -434,7 +517,7 @@ export default function SessionForm({
                   disabled={busy}
                   onChange={(event) => changeProject(event.target.value)}
                 >
-                  {projects.map((project) => (
+                  {projectOptions.map((project) => (
                     <option key={project.id} value={project.id}>
                       {project.name}
                       {project.archived ? ' · 보관됨' : ''}
@@ -443,9 +526,9 @@ export default function SessionForm({
                 </select>
               </label>
               <label className="field">
-                <span>업무</span>
+                <span>{what}</span>
                 <select
-                  aria-label="업무"
+                  aria-label={what}
                   required
                   value={selectedTaskId}
                   disabled={busy || !taskOptions.length}
@@ -454,7 +537,7 @@ export default function SessionForm({
                     setError('');
                   }}
                 >
-                  {!taskOptions.length && <option value={NEW}>업무 없음</option>}
+                  {!taskOptions.length && <option value={selectedTaskId}>{what} 없음</option>}
                   {taskOptions.map((option) => (
                     <option key={option.value} value={option.value}>
                       {option.label}
@@ -535,7 +618,13 @@ export default function SessionForm({
             : '타이머 켜는 걸 깜빡한 시간을 넣어 주세요. 자정을 넘기면 날짜별로 나눠 세요.'}
       </p>
       {!hasTask && !naming && (
-        <p className="field-error">이 프로젝트에는 업무가 없어요. 다른 프로젝트를 골라 주세요.</p>
+        <p className="field-error">
+          {forEvent
+            ? taskOptions.length
+              ? '어느 일정이었는지 골라 주세요.'
+              : '이날은 일정이 없어요. 날짜를 바꾸거나 프로젝트를 골라 주세요.'
+            : '이 프로젝트에는 업무가 없어요. 다른 프로젝트를 골라 주세요.'}
+        </p>
       )}
       {(error || validation) && (
         <p className="field-error" role="alert">

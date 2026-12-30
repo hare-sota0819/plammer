@@ -10,6 +10,7 @@ import {
 import type { Ctx } from './ctx';
 import { colourOf, whenOf, type DayBook, type DayItem } from './day-items';
 import { itemMenu } from './item-menu';
+import { projectIn, taskIn } from './subjects';
 import { putItem, shiftItem } from './item-move';
 import Mark from './Mark';
 import { useMonthDrag } from './month-drag';
@@ -363,9 +364,7 @@ export default function WeekView({
     cards.hold(event.currentTarget, day, item.id);
   };
   const running = { taskId: data.timer?.taskId || '', segments: segments(data.timer, now) },
-    owner = new Map(data.tasks.map((task) => [task.id, task]));
-  const colourFor = (taskId: string) =>
-    data.projects.find((project) => project.id === owner.get(taskId)?.projectId)?.color || '';
+    colourFor = (taskId: string) => projectIn(data, taskIn(data, taskId))?.color || '';
   return (
     <div
       className="week"
@@ -559,7 +558,7 @@ export default function WeekView({
                             ((Math.min(end, part.end) - Math.max(start, part.start)) / HOUR) * TALL,
                           ),
                         }}
-                        title={`${owner.get(session.taskId)?.title || '보관한 업무'}\n${timeOf(part.start)} – ${timeOf(part.end)} 집중`}
+                        title={`${taskIn(data, session.taskId)?.title || '보관한 업무'}\n${timeOf(part.start)} – ${timeOf(part.end)} 집중`}
                       />
                     )),
                 )}

@@ -8,6 +8,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const { Store, SCHEMA_VERSION } = require('./store.cjs');
+const { EVENT_PROJECT } = require('./subjects.cjs');
 const { pickPreferences } = require('./prefs.cjs');
 const { writeZip } = require('./zip.cjs');
 const { unzip, entries } = require('./unzip.cjs');
@@ -81,10 +82,13 @@ function summarize(store) {
     preferences = store.getSetting('preferences', {});
   return {
     projects: row(
-      'SELECT COUNT(*) AS count FROM projects WHERE archived=0 AND id<>?',
+      'SELECT COUNT(*) AS count FROM projects WHERE archived=0 AND id NOT IN (?,?)',
       store.getSetting('reminderProjectId') || '',
+      EVENT_PROJECT,
     ).count,
-    tasks: row('SELECT COUNT(*) AS count FROM tasks WHERE archived=0').count,
+    tasks: row(
+      'SELECT COUNT(*) AS count FROM tasks WHERE archived=0 AND id NOT IN (SELECT taskId FROM event_tasks)',
+    ).count,
     sessions: records.count,
     seconds: records.seconds,
     firstAt: records.firstAt ?? null,
@@ -637,6 +641,8 @@ class Spaces {
           name: entry.name,
           projects: store.projects(),
           tasks: store.tasks(),
+          subjects: store.subjects(),
+          eventProject: store.eventProject(),
           sessions: store.sessions(),
           dones: store.dones(),
         }));

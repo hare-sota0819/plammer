@@ -43,12 +43,76 @@ const EVENT_COLOURS = {
   11: '#d50000',
 };
 
+/** How far apart two colours look: their distance in CIE Lab. */
+const lab = (hex) => {
+  const [r, g, b] = [1, 3, 5].map((at) => {
+    const value = parseInt(hex.slice(at, at + 2), 16) / 255;
+    return value > 0.04045 ? ((value + 0.055) / 1.055) ** 2.4 : value / 12.92;
+  });
+  const [x, y, z] = [
+    (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.9505,
+    0.2126 * r + 0.7152 * g + 0.0722 * b,
+    (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.089,
+  ].map((value) => (value > 0.008856 ? Math.cbrt(value) : 7.787 * value + 16 / 116));
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+};
+/** The one of Google's eleven event colours that is nearest to another: [its number, the colour]. */
+function nearestColour(hex) {
+  const wanted = lab(hex),
+    far = (other) => Math.hypot(...lab(other).map((value, index) => value - wanted[index]));
+  return Object.entries(EVENT_COLOURS).sort((a, b) => far(a[1]) - far(b[1]))[0];
+}
+/**
+ * A colour as Google takes it. An event of its own has one of eleven there, so another goes over as
+ * the nearest of them, with the exact one noted on the event where this app finds it again.
+ * `noted` is what the event has noted already.
+ */
+function colourBody(hex, noted = {}) {
+  const [colorId, near] = hex ? nearestColour(hex) : [null],
+    exact = !hex || near === hex;
+  if (exact && !noted.plammerColor) return { colorId };
+  return {
+    colorId,
+    extendedProperties: {
+      private: exact
+        ? { plammerColor: null, plammerColorId: null, plammerLabel: null }
+        : {
+            plammerColor: hex,
+            plammerColorId: colorId,
+            ...(noted.plammerLabel ? { plammerLabel: null } : {}),
+          },
+    },
+  };
+}
+/**
+ * The colour an event was given itself, '' where it goes by its calendar's. The exact one that was
+ * noted counts for as long as Google still has what was sent along with it: changed there since,
+ * Google's is the newer choice.
+ */
+function ownColourOf(item, calendar) {
+  const {
+      plammerColor = '',
+      plammerColorId = '',
+      plammerLabel = '',
+    } = item.extendedProperties?.private || {},
+    label = item.eventLabelId || '';
+  if (calendar.labels?.[label]) return calendar.labels[label];
+  if (
+    /^#[0-9a-f]{6}$/.test(plammerColor) &&
+    (label && plammerLabel ? label === plammerLabel : (item.colorId || '') === plammerColorId)
+  )
+    return plammerColor;
+  return EVENT_COLOURS[item.colorId] || '';
+}
+
 /** A calendar entry as the renderer shows it. */
 function calendarOf(item) {
   return {
     id: item.id,
     title: item.summaryOverride || item.summary || item.id,
     writable: item.accessRole === 'owner' || item.accessRole === 'writer',
+    // Only in one of the user's own can colours be added to those Google has.
+    mine: item.accessRole === 'owner',
     primary: !!item.primary,
     // Ticked in Google Calendar's own list: what "all calendars" means here too.
     selected: !!item.selected || !!item.primary,
@@ -108,10 +172,13 @@ function eventOf(item, calendar) {
         ? new Date(`${point.date}T00:00:00`).getTime()
         : NaN;
   const start = at(item.start),
-    end = at(item.end);
+    end = at(item.end),
+    ownColor = ownColourOf(item, calendar);
   if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
   return {
     id: `google:${calendar.id}:${item.id}`,
+    // The same for every day of one that repeats, also after Google cut it in two ("…_R2026…").
+    key: `google:${calendar.id}:${(item.recurringEventId || item.id).replace(/_R\d{8}(T\d{6}Z?)?$/, '')}`,
     title: item.summary || '(제목 없음)',
     start,
     end: Math.max(end, start),
@@ -125,7 +192,9 @@ function eventOf(item, calendar) {
     notes: plain(item.description).slice(0, NOTES),
     // What was dressed up in Google, with links or lists, is not written over with plain words.
     notesHeld: dressed(item.description),
-    color: EVENT_COLOURS[item.colorId] || calendar.color || '',
+    color: ownColor || calendar.color || '',
+    ownColor,
+    calendarColor: calendar.color || '',
     alert: alertOf(item.reminders),
     guests: guestsOf(item)
       .slice(0, 30)
@@ -143,4 +212,4 @@ function eventOf(item, calendar) {
   };
 }
 
-module.exports = { calendarOf, eventOf, heldBy };
+module.exports = { calendarOf, eventOf, heldBy, colourBody, nearestColour, EVENT_COLOURS };

@@ -9,8 +9,8 @@ import { createPortal } from 'react-dom';
 import type { Ctx } from './ctx';
 import { long, type DayLine } from './day-layout';
 import type { Item } from './DayView';
-import { movePlan } from './item-menu';
-import { after, span, timeOf } from './utils';
+import { placeItem } from './item-move';
+import { span, timeOf } from './utils';
 
 const MINUTE = 60000,
   STEP = 5 * MINUTE,
@@ -33,7 +33,7 @@ export type Carry = {
 };
 
 /**
- * Taking a plan by its capsule with the mouse and putting it at another time, or drawing its lower
+ * Taking a plan or an event by its capsule with the mouse and putting it at another time, or drawing its lower
  * end to make it longer or shorter. A carried capsule rides with the pointer while the day under
  * it stands still, and lands at the time its top is beside. `carry` is where it would be. Escape
  * puts it back.
@@ -64,11 +64,16 @@ export function useCarry({
     if (ghost.current) ghost.current.style.transform = `translate(${x - dx}px, ${y - dy}px)`;
   };
   const grab = (event: ReactPointerEvent<HTMLElement>, item: Item, end: boolean) => {
-    const plan = item.plan,
+    const { plan, event: appointment } = item,
       row = event.currentTarget.closest<HTMLElement>('.day-item'),
       cap = row?.querySelector<HTMLElement>('.day-cap'),
       page = row?.parentElement;
-    if (event.button !== 0 || event.pointerType === 'touch' || !plan || (carry && !carry.dropped))
+    if (
+      event.button !== 0 ||
+      event.pointerType === 'touch' ||
+      (!plan && !appointment) ||
+      (carry && !carry.dropped)
+    )
       return;
     if (!row || !cap || !page) return;
     event.stopPropagation();
@@ -166,14 +171,9 @@ export function useCarry({
       const dropped = { ...to, dropped: true };
       setCarry(dropped);
       // By then something may have been taken again, and that is not to be let go of.
-      void movePlan(
-        ctx,
-        plan,
-        { startAt: to.from, endAt: to.to },
-        end
-          ? `계획을 ${after(span((to.to - to.from) / 1000), '으로', '로')} 바꿨어요.`
-          : `계획을 ${after(timeOf(to.from), '으로', '로')} 옮겼어요.`,
-      ).finally(() => setCarry((old) => (old === dropped ? null : old)));
+      void placeItem(ctx, item, { start: to.from, end: to.to, longer: end }, row).finally(() =>
+        setCarry((old) => (old === dropped ? null : old)),
+      );
     };
     const up = () => finish(true),
       cancel = () => finish(false),

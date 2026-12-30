@@ -87,6 +87,8 @@ function createExtras({
   function onSessionEnd(session, { completed = false } = {}) {
     const p = prefs();
     if (!session || p.breakMode === 'off' || session.seconds < 60) return;
+    // What comes after an event is not for the app to say, and a class is no pomodoro.
+    if (session.event) return;
     // A pomodoro that ran into overtime still counts as a finished pomodoro.
     const overtime = session.overtimeFrom || 0;
     const finished = completed || overtime > 0;
@@ -176,6 +178,7 @@ function createExtras({
     if (!active || active.status !== 'running') return;
     if (
       active.mode === 'free' &&
+      !active.until &&
       p.freeCapMinutes > 0 &&
       active.elapsedSeconds >= p.freeCapMinutes * 60 &&
       cappedSession !== active.id
@@ -185,11 +188,12 @@ function createExtras({
       play('cap');
       notice(`자율 측정이 ${p.freeCapMinutes}분을 넘었어요.`);
     }
-    if (p.idleMinutes > 0 && !testing) {
+    // Nobody types all through a class or a meeting: on an event it goes on until that is over.
+    if (p.idleMinutes > 0 && !active.until && !testing) {
       const idle = powerMonitor.getSystemIdleTime();
       if (idle >= p.idleMinutes * 60) {
         // Stop the record where the input stopped, not where it was noticed.
-        timer.pauseAt(now() - idle * 1000);
+        timer.pauseAt(Math.max(active.event?.end || 0, now() - idle * 1000));
         notify('자동 일시정지', `${p.idleMinutes}분 동안 입력이 없어 측정을 멈췄어요.`);
         notice(
           `${p.idleMinutes}분 동안 입력이 없어 일시정지했어요. 자리 비운 시간은 기록에서 뺐어요.`,
@@ -215,6 +219,7 @@ function createExtras({
     const reach = 41 * 86400000;
     const events = [
       ...store.eventsBetween(from, to + reach).map((event) => ({
+        key: `own:${event.id}`,
         title: event.title,
         allDay: event.allDay,
         start: event.startAt,
@@ -224,7 +229,10 @@ function createExtras({
       })),
       ...calendarEvents(),
     ];
+    // The event that is being focused on already needs no telling.
+    const timed = timer.state && store.subjectOf({ id: timer.state.taskId })?.event.key;
     for (const event of events) {
+      if (timed && event.key === timed && !event.allDay) continue;
       // A whole day is announced at nine, on the day or as many days before as its own setting says.
       const lead = event.alert ?? (p.eventAlert < 0 ? -1 : event.allDay ? 0 : p.eventAlert);
       if (lead < 0) continue;

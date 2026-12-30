@@ -585,21 +585,28 @@
 .all-day {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 14px;
+  align-items: center;
+  gap: 4px 6px;
   margin-top: 8px;
   padding-left: 12px;
   font-size: 13px;
 }
 .all-day button {
-  margin: 0 -6px;
-  padding: 1px 6px;
-  border-radius: 5px;
+  max-width: 100%;
+  padding: 1px 8px;
+  border-radius: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 600;
+  color: var(--ct);
+  background: color-mix(in srgb, var(--c) var(--tint), var(--main));
 }
-.all-day button:hover {
-  background: var(--sel);
+.day-main .all-day button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--c) calc(var(--tint) + 9%), var(--main));
 }
 .all-day span {
+  margin-right: 4px;
   color: var(--text-3);
 }
 
@@ -648,9 +655,6 @@
 }
 .day-join.past > i {
   background: color-mix(in srgb, var(--c) 82%, var(--main));
-}
-.day-join > i.event {
-  background: var(--line-past);
 }
 .day-join > i + i {
   -webkit-mask: linear-gradient(transparent, #000);
@@ -718,14 +722,8 @@
   width: 100%;
   height: 100%;
 }
-.day-main .day-cap:not(.event, .passed):hover:not(:disabled) {
+.day-main .day-cap:not(.passed):hover:not(:disabled) {
   background: var(--wb);
-}
-.day-main .day-cap.event:hover:not(:disabled) {
-  background: color-mix(in oklab, var(--text) 9%, var(--main));
-}
-.event > .day-hold > .day-cap {
-  cursor: default;
 }
 
 /* Starting it from the line: the picture makes way for the button. */
@@ -762,12 +760,13 @@
   border-radius: 50%;
   background: var(--main);
 }
-.selected > .day-hold > .day-start,
+/* The one that was chosen, and an event that is on while nothing is being timed. */
+:is(.selected, .ready) > .day-hold > .day-start,
 .day-start:focus-visible {
   opacity: 1;
   pointer-events: auto;
 }
-.selected > .day-hold:has(> .day-start) .cap-picture {
+:is(.selected, .ready) > .day-hold:has(> .day-start) .cap-picture {
   opacity: 0;
 }
 @media (hover: hover) {
@@ -955,8 +954,68 @@
   font-weight: 500;
   color: var(--text-2);
 }
-.event .day-open b {
+.event:not(.live) .day-open b {
   font-weight: 550;
+}
+/* What else was worked on while an event was on, under its name. */
+.day-words {
+  min-width: 0;
+}
+.day-words .day-open {
+  display: block;
+  width: 100%;
+}
+.day-words .day-open b {
+  display: block;
+  white-space: nowrap;
+}
+.day-besides {
+  margin: 0;
+  padding: 0 0 0 16px;
+  list-style: none;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--text-2);
+}
+.day-besides > li {
+  padding-left: 6px;
+}
+.day-besides > .pc {
+  padding: 0;
+}
+.day-besides button {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  color: inherit;
+}
+.day-besides button:disabled {
+  opacity: 1;
+  color: inherit;
+  cursor: default;
+}
+.day-besides i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--c);
+}
+.day-besides b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 550;
+  color: var(--text);
+}
+.day-besides button > span {
+  flex: none;
+  margin-left: 7px;
 }
 
 /* ---- What was done of it ---- */

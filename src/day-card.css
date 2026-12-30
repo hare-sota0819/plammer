@@ -671,6 +671,7 @@ textarea.item-name:focus-visible {
   margin: 0 -8px -6px;
 }
 .item-ways button {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 3px;
