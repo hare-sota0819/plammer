@@ -54,6 +54,20 @@ export function projectIn(data: Kept, task?: Task | null): Project | undefined {
     ? { ...project, color: task.event.tint || task.event.color || OWN_COLOUR }
     : project;
 }
+/**
+ * What a record counts for where the day's time is drawn by project, and in which colour: the
+ * project it is in, or for an event that is in none the event itself. In the order of the projects.
+ */
+export function shares(data: Kept) {
+  const colours = new Map(data.projects.map((one) => [one.id, one.color])),
+    of = new Map<string, string>();
+  for (const task of [...(data.subjects || []), ...data.tasks]) {
+    const project = projectIn(data, task);
+    of.set(task.id, project?.isEvents ? task.id : task.projectId);
+    if (project?.isEvents) colours.set(task.id, project.color);
+  }
+  return { colours: [...colours], of: (id?: string) => of.get(id || '') || '' };
+}
 /** Which calendar an event's focus is from, said where a task says its project. */
 export const calendarName = (subject: Subject) => subject.event.calendar || OWN_CALENDAR;
 

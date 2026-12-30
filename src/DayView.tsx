@@ -24,7 +24,7 @@ import { useCarry } from './day-carry';
 import { Picture, projectPicture } from './pictures';
 import { dayGoal } from './day-goal';
 import { freeHour, planDone } from './day-items';
-import { isOn, isSubject, subjectOf, taskIn } from './subjects';
+import { isOn, isSubject, shares, subjectOf, taskIn } from './subjects';
 import { dropPlan, itemMenu as eventMenu, lengthMenu } from './item-menu';
 import { CalendarClock, CalendarPlus, ChevronRight, Clock, Plus } from 'lucide-react';
 import {
@@ -92,19 +92,34 @@ function union(parts: { start: number; end: number }[]) {
   }
   return sum;
 }
+/** Of an event that began the day before or ends the day after, all of its time is said. */
+export const spill = (event: CalendarEvent, range: { start: number; end: number }) =>
+  event.start >= range.start - 86400000 && event.end <= range.end + 86400000;
 const spentOn = (item: Pick<Item, 'parts'>) =>
   item.parts.reduce((sum, part) => sum + part.end - part.start, 0);
-/** What else was worked on while an event was on: each task once, with how long, the first one first. */
+/**
+ * What else was worked on while an event was on: each task once, with how long. The focus on the
+ * event itself is `own` and comes first, but is not listed by itself.
+ */
 export function besides(item: Item) {
-  const found = new Map<string, { task?: Task; color: string; start: number; ms: number }>();
+  type Share = { id: string; own: boolean; task?: Task; color: string; start: number; ms: number };
+  const found = new Map<string, Share>();
   if (item.kind === 'event')
     for (const part of item.parts) {
-      if (part.task && part.task.id === item.task?.id) continue;
       const id = part.task?.id || '',
-        one = found.get(id) || { task: part.task, color: part.color, start: part.start, ms: 0 };
+        own = !!part.task && id === item.task?.id,
+        one = found.get(id) || {
+          id,
+          own,
+          task: part.task,
+          color: part.color,
+          start: part.start,
+          ms: 0,
+        };
       found.set(id, { ...one, ms: one.ms + part.end - part.start });
     }
-  return [...found.values()].sort((a, b) => a.start - b.start);
+  const all = [...found.values()].sort((a, b) => +b.own - +a.own || a.start - b.start);
+  return all.every((one) => one.own) ? [] : all;
 }
 
 export default function DayView({
@@ -406,6 +421,7 @@ export default function DayView({
     date.setDate(date.getDate() - ((date.getDay() - getWeekStart() + 7) % 7));
     return dayKey(date);
   })();
+  const part = useMemo(() => shares(data), [data.projects, data.tasks, data.subjects]);
   const week = useMemo(() => {
     const at = fromDay(weekStart);
     return WEEKDAYS.map((_, index) => {
@@ -416,23 +432,25 @@ export default function DayView({
       for (const session of data.sessions) {
         const seconds = secondsInDay(session, key);
         if (!seconds) continue;
-        const project = taskIn(data, session.taskId)?.projectId || '';
-        spent.set(project, (spent.get(project) || 0) + seconds);
+        const share = part.of(session.taskId);
+        spent.set(share, (spent.get(share) || 0) + seconds);
       }
       return { key, date, spent };
     });
-  }, [data.sessions, data.tasks, data.subjects, weekStart]);
-  // The focus on events that are in no project comes after the projects.
-  const kinds = data.eventProject ? [...data.projects, data.eventProject] : data.projects;
+  }, [data.sessions, part, weekStart]);
   const days = week.map(({ key, date, spent }) => {
     const all = new Map(spent),
       more = current ? secondsInDay({ segments: segments(current, now) }, key) : 0;
-    if (more && activeTask)
-      all.set(activeTask.projectId, (all.get(activeTask.projectId) || 0) + more);
+    if (more && activeTask) {
+      const share = part.of(activeTask.id);
+      all.set(share, (all.get(share) || 0) + more);
+    }
     return {
       key,
       date,
-      bars: kinds.flatMap((p) => (all.get(p.id) ? [[p, all.get(p.id)!] as const] : [])),
+      bars: part.colours.flatMap(([id, color]) =>
+        all.get(id) ? [{ id, color, seconds: all.get(id)! }] : [],
+      ),
       total: [...all.values()].reduce((sum, seconds) => sum + seconds, 0),
     };
   });
@@ -562,7 +580,9 @@ export default function DayView({
           }
         : plan && !drawn
           ? { start: plan.startAt, end: plan.endAt }
-          : { start: item.start, end: item.end };
+          : item.event && spill(item.event, range)
+            ? { start: item.event.start, end: item.event.end }
+            : { start: item.start, end: item.end };
     const times =
       timed && item.kind === 'loose'
         ? `${clockOf(whole.start)}부터`
@@ -590,9 +610,9 @@ export default function DayView({
     const title = item.event?.title || task?.title || '보관한 업무',
       link = item.event && task ? ctx.project(task) : undefined,
       where = item.event
-        ? link && !link.isEvents
-          ? ctx.projectName(task)
-          : item.event.calendar
+        ? [link && !link.isEvents ? ctx.projectName(task) : item.event.calendar, item.event.place]
+            .filter(Boolean)
+            .join(' · ')
         : ctx.projectName(task),
       others = besides(item);
     // The capsule fills by how much was done. The clock times it was done at are said beside it
@@ -638,8 +658,9 @@ export default function DayView({
       picture = task && !appointment ? projectPicture(project, task.title) : '';
     const share =
       item.kind === 'loose' && !(timed && aim) ? 1 : spent / Math.max(MINUTE, item.length);
-    // A plan that reaches into another day is moved in its form, where both days can be seen.
-    const movable = !!plan && plan.startAt >= range.start && plan.endAt <= range.end;
+    // What reaches into another day is moved in its form, where both days can be seen.
+    const movable =
+      (!!plan || item.event?.held === '') && whole.start >= range.start && whole.end <= range.end;
     return (
       <div
         key={item.key}
@@ -742,12 +763,16 @@ export default function DayView({
                     some = others.length > room ? others.slice(0, Math.max(1, room - 1)) : others;
                   return (
                     <>
-                      {some.map(({ task: other, color, ms }) => (
-                        <li key={other?.id || ''} className="pc" style={pc(color)}>
-                          <button disabled={!other} onClick={() => other && ctx.selectTask(other)}>
+                      {some.map(({ id, own, task: other, color, ms }) => (
+                        <li key={id} className="pc" style={pc(own ? item.event?.color : color)}>
+                          <button
+                            disabled={own || !other}
+                            onClick={() => other && ctx.selectTask(other)}
+                            onContextMenu={(press) => other && ctx.taskMenu(press, other)}
+                          >
                             <i />
-                            <b>{other?.title || '보관한 업무'}</b>
-                            <span>{span(ms / 1000)}</span>
+                            <b>{own ? '이 일정' : other?.title || '보관한 업무'}</b>
+                            <span>{ms < MINUTE ? '1분 미만' : span(ms / 1000)}</span>
                           </button>
                         </li>
                       ))}
@@ -773,7 +798,7 @@ export default function DayView({
             {/* A low capsule has no room under its name: what else was done in it is said here. */}
             {others.length > 0 && place.lines < 3 && (
               <small>
-                {others[0].task?.title || '보관한 업무'}
+                {others.find((one) => !one.own)!.task?.title || '보관한 업무'}
                 {others.length > 1 && ` 외 ${others.length - 1}개`}
               </small>
             )}
@@ -1011,12 +1036,8 @@ export default function DayView({
             // Nothing was set beforehand, so there is nothing to fall short of: what the time went to.
             focus > 0 && (
               <div className="made">
-                {todayBars.map(([project, seconds]) => (
-                  <i
-                    key={project.id}
-                    className="pc"
-                    style={{ ...pc(project.color), flexGrow: seconds }}
-                  />
+                {todayBars.map(({ id, color, seconds }) => (
+                  <i key={id} className="pc" style={{ ...pc(color), flexGrow: seconds }} />
                 ))}
               </div>
             )}
@@ -1052,11 +1073,11 @@ export default function DayView({
               {WEEKDAYS[d.date.getDay()]} <b>{d.date.getDate()}</b>
             </span>
             <i>
-              {d.bars.map(([p, seconds]) => (
+              {d.bars.map(({ id, color, seconds }) => (
                 <u
-                  key={p.id}
+                  key={id}
                   className="pc"
-                  style={{ ...pc(p.color), width: `${(seconds / busiest) * 100}%` }}
+                  style={{ ...pc(color), width: `${(seconds / busiest) * 100}%` }}
                 />
               ))}
             </i>

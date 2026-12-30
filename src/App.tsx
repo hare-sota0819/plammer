@@ -27,6 +27,7 @@ import { calendarEvents, dayBook, freeHour, type DayBook } from './day-items';
 import {
   calendarName,
   eventInput,
+  isOn,
   isSubject,
   keyOf,
   projectIn,
@@ -929,6 +930,11 @@ export default function App() {
       book: dayBook(data, looked ? { search: looked, matches: matching } : {}),
     };
   const { book } = read.current;
+  // The event that is on, the one that began last where there are two.
+  const onNow = book
+    .of(today)
+    .flatMap(({ event }) => (event && isOn(event, now) ? [event] : []))
+    .sort((a, b) => b.start - a.start)[0];
   const ctx: Ctx = {
     data,
     now,
@@ -1862,6 +1868,7 @@ export default function App() {
       <TimerBar
         ctx={ctx}
         selected={selected}
+        event={onNow}
         mode={mode}
         setMode={setMode}
         minutes={offered}
@@ -1877,7 +1884,9 @@ export default function App() {
             ? void act(async () => {
                 await api.command(current.status === 'running' ? 'timer:pause' : 'timer:resume');
               })
-            : void toggleTimer()
+            : !selected && onNow
+              ? void startEvent(onNow)
+              : void toggleTimer()
         }
         onOpen={selectTask}
         sheet={timerSheet}

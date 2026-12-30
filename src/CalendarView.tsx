@@ -26,7 +26,7 @@ import {
   type DayItem,
 } from './day-items';
 import { itemMenu } from './item-menu';
-import { projectIn } from './subjects';
+import { shares } from './subjects';
 import WeekView from './WeekView';
 import { useMonthDrag } from './month-drag';
 import { shiftItem } from './item-move';
@@ -275,19 +275,13 @@ export default function CalendarView({
   // Focus recorded per day and project, the running session included. An event that is in no
   // project counts by itself, in its own colour.
   const running = { taskId: data.timer?.taskId, segments: segments(data.timer, now) },
-    layers = new Map(data.projects.map((one) => [one.id, one.color])),
-    owner = new Map<string, string>();
-  for (const task of [...data.tasks, ...data.subjects]) {
-    const project = projectIn(data, task);
-    owner.set(task.id, project?.isEvents ? task.id : task.projectId);
-    if (project?.isEvents) layers.set(task.id, project.color);
-  }
+    { colours, of: shareOf } = shares(data);
   const spent = new Map(
     days.map((key) => {
       const projects = new Map<string, number>();
       for (const session of [...data.sessions, running]) {
         const seconds = secondsInDay(session, key),
-          id = owner.get(session.taskId || '') || '';
+          id = shareOf(session.taskId);
         if (seconds) projects.set(id, (projects.get(id) || 0) + seconds);
       }
       return [key, projects];
@@ -516,7 +510,7 @@ export default function CalendarView({
                           <Layers
                             height={WELL}
                             share={level}
-                            layers={[...layers].flatMap(([id, color]) => {
+                            layers={colours.flatMap(([id, color]) => {
                               const part = spent.get(key)!.get(id);
                               return part ? [{ id, color, seconds: part }] : [];
                             })}

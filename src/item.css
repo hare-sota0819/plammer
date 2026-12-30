@@ -120,7 +120,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   padding: 5px 0;
 }
 .item-colours button {
@@ -154,8 +154,12 @@
   background: color-mix(in srgb, var(--text) 9%, transparent);
   color: var(--text-2);
 }
-.item-open .item-line.colours > span {
-  padding-top: 4px;
+.item-open .item-line.colours > div {
+  display: block;
+}
+/* Any other colour is chosen across the whole of the card. */
+.item-open .item-line.colours .color-own {
+  margin-left: -60px;
 }
 .item-open .color-own {
   margin: 6px 0 8px;

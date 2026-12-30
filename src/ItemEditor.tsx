@@ -1325,7 +1325,7 @@ export default function ItemEditor({
         <div className="item-lines more">
           <Line label="집중">
             <span className="num">
-              {thatDay > 0 ? span(Math.max(60, thatDay)) : '이날은 없음'}
+              {thatDay >= 60 ? span(thatDay) : thatDay > 0 ? '1분 미만' : '이날은 없음'}
               {focused - thatDay >= 60 && <small> 모두 더해 {span(focused)}</small>}
             </span>
           </Line>
