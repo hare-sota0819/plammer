@@ -43,6 +43,7 @@ const STEPS = {
   'session:delete': '기록 삭제',
   'template:save': '구성 저장',
   'template:apply': '구성 불러오기',
+  'template:take': '구성 받기',
   'template:rename': '구성 이름 바꾸기',
   'template:delete': '구성 삭제',
   'trash:restore': '되살리기',
@@ -308,6 +309,7 @@ function createData({ store, timer, extras, now = Date.now }) {
     },
     'session:add': (p) => store.addManualSession(p, { now: now() }),
     'session:delete': (p) => void store.deleteSession(text(p.id)),
+    'template:take': (p) => store.takeTemplate({ pack: p.pack, keep: p.keep === true }),
     'template:rename': (p) => void store.renameTemplate(String(p.id || ''), p.name),
     'trash:restore': (p) => store.restoreTrash(text(p.id)),
     'trash:empty': (p) => void store.emptyTrash(p.id),
@@ -364,6 +366,15 @@ function createData({ store, timer, extras, now = Date.now }) {
       }
       return { result: { name: done } };
     }
+    // Only read, to be put in a link.
+    if (name === 'template:pack')
+      return {
+        result: store.packTemplate({
+          id: String(p.id || ''),
+          projectId: String(p.projectId || ''),
+        }),
+        quiet: true,
+      };
     // No step: an event has a subject from now on, and the timer runs, whatever is taken back.
     if (name === 'timer:event') return { result: startEvent(p) };
     const own = commands[name];

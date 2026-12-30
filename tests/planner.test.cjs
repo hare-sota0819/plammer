@@ -4,7 +4,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { GoogleAccounts } = require('../electron/google-accounts.cjs');
 const brand = require('../electron/brand.cjs');
-Object.assign(globalThis, { __APP_NAME__: brand.name, __APP_FILE__: brand.file });
+Object.assign(globalThis, {
+  __APP_NAME__: brand.name,
+  __APP_FILE__: brand.file,
+  __APP_WEB__: brand.web,
+});
 
 test('a day is read the way it is written down', async () => {
   const { readDay } = await import('../src/read-day.ts');

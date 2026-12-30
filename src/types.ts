@@ -489,6 +489,10 @@ export type DialogState =
   | { type: 'sendProject'; project: Project; space: Space }
   | { type: 'schedule'; task: Task }
   | { type: 'template'; mode: 'save' | 'load'; project: Project }
+  // A make-up to be sent as a link: a saved one, or a project's as it is now.
+  | { type: 'sendMakeUp'; from: { id?: string; projectId?: string } }
+  // One to be taken in from a link that is pasted.
+  | { type: 'receive' }
   | { type: 'dates'; taskIds: string[] }
   // `back`: opened from the settings, which come back when it closes.
   | { type: 'space'; back?: boolean }

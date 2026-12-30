@@ -97,8 +97,11 @@ export function createBridge({ seed = '' } = {}): { api: API; storage: Promise<S
   }
   worker.addEventListener('message', ({ data }: MessageEvent<Reply>) => {
     if (data.type === 'ready') settle.resolve(data.storage);
-    else if (data.type === 'failed') fail(data.message);
-    else if (data.type === 'event') {
+    else if (data.type === 'failed') {
+      // Another tab has the records: what came with this one's address goes on to it (received.ts).
+      if (data.reason === 'locked') document.documentElement.dataset.locked = '';
+      fail(data.message);
+    } else if (data.type === 'event') {
       if (data.kind === 'state') state.say(data.value as Snapshot);
       else if (data.kind === 'sound') sound.say(data.value as string);
       else if (data.kind === 'notice') notice.say(data.value as string, true);

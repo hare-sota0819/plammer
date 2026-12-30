@@ -8,7 +8,7 @@ import type { Plugin } from 'postcss';
 import type { Plugin as VitePlugin } from 'vite';
 
 // The app's names are kept in one place, electron/brand.cjs; the interface gets them from here.
-const brand: { name: string; file: string } = createRequire(import.meta.url)(
+const brand: { name: string; file: string; web: string } = createRequire(import.meta.url)(
   './electron/brand.cjs',
 );
 const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
@@ -74,6 +74,7 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(version),
     __APP_NAME__: JSON.stringify(brand.name),
     __APP_FILE__: JSON.stringify(brand.file),
+    __APP_WEB__: JSON.stringify(brand.web),
   },
   plugins: [react(), finish],
   css: { postcss: { plugins: [hoverNeedsPointer] } },

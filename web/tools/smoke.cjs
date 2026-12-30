@@ -1,5 +1,5 @@
 // Opens the built web app (dist-web) in a real Chromium, the one inside Electron, and checks that
-// it draws, keeps its data, opens without a network and shuts out a second tab.
+// it draws, keeps its data, opens without a network, shuts out a second tab and takes in a link.
 // usage: npm run build:web && ELECTRON_DISABLE_SANDBOX=1 xvfb-run -a node web/tools/smoke.cjs <outDir>
 const path = require('node:path');
 const fs = require('node:fs');
@@ -30,6 +30,7 @@ for (const [file, how] of [
 const { _electron: electron } = require('@playwright/test');
 const { serve, FOLDER } = require('./serve.cjs');
 const { check } = require('./phone-check.cjs');
+const link = require('./link-check.cjs');
 
 /** A new browser profile on its own server. */
 async function browser(name, { withoutOpfs = false } = {}, work) {
@@ -133,6 +134,8 @@ async function main() {
       await picture('second-tab', second);
     },
   );
+  await browser('a link carries a make-up through the first run', {}, link.newcomer);
+  await browser('a link opened in a second tab goes on to the first', {}, link.secondTab);
   await browser(
     'a new build takes over, keeps the records and opens without a network',
     {},

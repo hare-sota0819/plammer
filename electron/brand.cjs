@@ -25,6 +25,11 @@ const brand = {
   /** The GitHub repository whose releases are this app's updates. */
   repo: 'hare-sota0819/plammer',
   /**
+   * Where the web app is served, with the slash at its end. Links that carry a project's make-up
+   * lead there; one made under an earlier address is no longer read by this version.
+   */
+  web: 'https://hare-sota0819.github.io/plammer/',
+  /**
    * How Windows knows the app: taskbar buttons, pins and the start-at-login entry go by it. It is
    * what Electron made of the first name, and stays as it is through a rename so that a pinned
    * icon keeps being this app's icon.
@@ -59,6 +64,8 @@ function check(value = brand) {
   // Exported files are named after it, and the app only writes names made of these.
   if (!/^[\w.-]{1,40}$/.test(value.file)) fail('file has letters, digits, dots and dashes only');
   if (!/^[\w.-]+\/[\w.-]+$/.test(value.repo)) fail('repo is written owner/name');
+  if (!/^https:\/\/[a-z0-9.-]+\/([\w.-]+\/)*$/.test(value.web))
+    fail('web is an https address that ends in a slash');
   if (!/^[\w.-]{1,128}$/.test(value.id)) fail('id has letters, digits, dots and dashes only');
   if (!/^[A-Za-z0-9.-]+$/.test(value.bundleId)) fail('bundleId is written like dev.name.app');
   if (!Array.isArray(value.before?.data) || !value.before.data.every(plain))

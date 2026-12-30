@@ -10,7 +10,11 @@ const { createData } = require('../electron/data.cjs');
 const brand = require('../electron/brand.cjs');
 
 // Vite fills the app's names in when it builds the interface; here they come from the same place.
-Object.assign(globalThis, { __APP_NAME__: brand.name, __APP_FILE__: brand.file });
+Object.assign(globalThis, {
+  __APP_NAME__: brand.name,
+  __APP_FILE__: brand.file,
+  __APP_WEB__: brand.web,
+});
 
 function fixture(options = {}) {
   const store = new Store(':memory:', { seed: false });

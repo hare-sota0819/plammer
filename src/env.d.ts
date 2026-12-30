@@ -4,3 +4,5 @@ declare const __APP_VERSION__: string;
 declare const __APP_NAME__: string;
 /** The start of the names of files the app saves, from electron/brand.cjs, filled in likewise. */
 declare const __APP_FILE__: string;
+/** Where the web app is served, from electron/brand.cjs, filled in likewise. */
+declare const __APP_WEB__: string;

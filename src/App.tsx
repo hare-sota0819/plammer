@@ -18,6 +18,7 @@ import StudySettings, { modeDefaults, Section } from './StudySettings';
 import SettingsNav from './SettingsNav';
 import { DayPlan } from './StudyPanels';
 import TemplateDialog, { DatesDialog } from './TemplateDialog';
+import { MakeUps, ReceivedPage, useReceivedPage } from './MakeUp';
 import TaskPicker, { SWITCH, type PickerState } from './TaskPicker';
 import GoogleSettings from './GoogleSettings';
 import UpdateSettings, { updateLine } from './UpdateSettings';
@@ -476,6 +477,7 @@ export default function App() {
     return () => document.removeEventListener('keydown', key);
   }, []);
   useAutoExport(isWidget ? null : data);
+  const receivedPage = useReceivedPage(data, error);
   // The timer set going, however it was: a small sound for those who asked for one.
   const measuring = data?.timer?.id,
     measured = useRef<string | undefined>(undefined);
@@ -507,6 +509,7 @@ export default function App() {
       setBusy(false);
     }
   }
+  if (receivedPage) return <ReceivedPage error={data ? '' : error} />;
   if (!data)
     return (
       <div className="loading">
@@ -1093,8 +1096,12 @@ export default function App() {
       },
       {
         label: '구성 불러오기',
-        disabled: data.templates.length === 0,
         onSelect: () => ctx.open({ type: 'template', mode: 'load', project: p }),
+      },
+      {
+        label: '구성 링크 보내기',
+        disabled: !data.tasks.some((t) => t.projectId === p.id && !t.archived),
+        onSelect: () => ctx.open({ type: 'sendMakeUp', from: { projectId: p.id } }),
       },
       ...(undated.length
         ? [
@@ -1832,6 +1839,7 @@ export default function App() {
               { label: '집중 기록 추가', onSelect: () => setDialog({ type: 'addSession' }) },
               null,
               { label: '새 프로젝트', onSelect: () => setDialog({ type: 'project' }) },
+              { label: '구성 링크로 받기', onSelect: () => setDialog({ type: 'receive' }) },
               { label: '새 목표', onSelect: () => setDialog({ type: 'goal', fresh: true }) },
             ])
           }
@@ -2114,6 +2122,7 @@ export default function App() {
           openTemplate={(mode) =>
             dialog.project && setDialog({ type: 'template', mode, project: dialog.project })
           }
+          onReceive={() => setDialog({ type: 'receive' })}
           onSave={({ template, ...fields }) =>
             act(async () => {
               const result = await api.command<Project>(
@@ -2258,6 +2267,8 @@ export default function App() {
               setToast(`업무 ${loaded.added}개를 불러왔어요.`);
             })
           }
+          onSend={(id) => setDialog({ type: 'sendMakeUp', from: { id } })}
+          onReceive={() => setDialog({ type: 'receive' })}
           onRename={(id, name) => run('template:rename', { id, name })}
           onDelete={(template) =>
             void run<{ undo?: number }>('template:delete', { id: template.id }).then(
@@ -2266,6 +2277,24 @@ export default function App() {
           }
         />
       )}
+      <MakeUps
+        data={data}
+        dialog={dialog}
+        setDialog={setDialog}
+        toast={setToast}
+        undoable={undoable}
+        onError={setError}
+        show={(id) => {
+          setOpenFolders((old) => new Set([...old, id]));
+          setView('tasks');
+          setShowTimer(false);
+          setShowList(false);
+          setSidebar(false);
+          requestAnimationFrame(() =>
+            document.querySelector(`[data-project="${id}"]`)?.scrollIntoView({ block: 'start' }),
+          );
+        }}
+      />
       {dialog?.type === 'dates' && (
         <DatesDialog
           tasks={dialog.taskIds
