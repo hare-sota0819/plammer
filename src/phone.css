@@ -169,29 +169,16 @@ html[data-platform='web']
   font-size: 15px;
   line-height: 20px;
 }
-/* With nothing chosen there is nothing to start: the whole bar is the way to choose, and it is
-   light, so that the dark bar always means a task is in it. */
+/* With nothing chosen the bar is the way to choose, or to start all the same. It is light, so that
+   the dark bar always means that something is in it. */
 .phone .timer-bar:not(.open):has(.bar-none) {
   border-color: transparent;
   background: var(--sel);
 }
-.phone .timer-bar:not(.open):has(.bar-none) .bar-play {
-  display: none;
-}
 .phone .timer-bar:not(.open) .bar-none {
-  justify-content: space-between;
-  padding-right: 12px;
   font-size: 15px;
   font-weight: 600;
   color: var(--text);
-}
-.phone .timer-bar:not(.open) .bar-none::after {
-  content: '';
-  width: 8px;
-  height: 8px;
-  border: solid var(--text-3);
-  border-width: 1.8px 1.8px 0 0;
-  transform: rotate(45deg);
 }
 .phone .timer-bar:not(.open) .bar-options {
   display: none;

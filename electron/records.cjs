@@ -2,7 +2,7 @@
 // are deliberately excluded: they belong to the Mac where they were created.
 const { renewed } = require('./colours.cjs');
 const brand = require('./brand.cjs');
-const { EVENT_PROJECT } = require('./subjects.cjs');
+const { EVENT_PROJECT, LOOSE_KEY } = require('./subjects.cjs');
 const FORMAT = 'archive-focus-records';
 const ACCEPTED_FORMATS = new Set([FORMAT, 'hjxarchive-focus-records']);
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -204,13 +204,16 @@ function previewRecords(store, input) {
         );
         if (matches.length === 1) target = matches[0];
       }
-      const sessions = pending.filter((s) => s.taskId === t.id);
+      const sessions = pending.filter((s) => s.taskId === t.id),
+        loose = t.event?.key === LOOSE_KEY;
       return {
         id: t.id,
         title: t.title,
-        projectName: source.name,
+        projectName: loose ? '' : source.name,
         // Of an event: there is no task to choose for it.
-        event: !!t.event,
+        event: !!t.event && !loose,
+        // Never given a name: it can stay without one, or be a task's here.
+        loose,
         targetTaskId: target?.id || '',
         count: sessions.length,
         seconds: sessions.reduce((sum, s) => sum + s.seconds, 0),

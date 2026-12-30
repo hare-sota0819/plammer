@@ -186,6 +186,30 @@ async function check(page, url) {
   await page.locator('.trash li', { hasText: other.title }).waitFor({ state: 'detached' });
   assert.ok((await state()).tasks.some((one) => one.id === other.id));
 
+  // Time is measured with nothing chosen, and told what it was when it is over. The event made
+  // above begins on the next hour, and in the ten minutes before that the bar would start it
+  // instead: it is put away first, so that this goes the same way at any minute.
+  for (const { id } of (await state()).events)
+    await command(page, 'event:delete', { id: /^own:/.test(id) ? id : `own:${id}` });
+  await tab('오늘');
+  await page.locator('.timer-bar').getByRole('button', { name: '시작', exact: true }).click();
+  await page.getByText('무엇을 하나요?').click();
+  await settled(page, '.timer-bar.open');
+  await page.getByRole('button', { name: '무엇을 하고 있나요?' }).waitFor();
+  await wide('a timer without a name');
+  await page.waitForTimeout(600);
+  await page.getByRole('button', { name: '세션 종료' }).click();
+  await page.getByRole('button', { name: '무엇을 했나요?' }).click();
+  await settled(page, '.name-picker');
+  await wide('what it was');
+  await page.getByRole('combobox', { name: '무엇을 했나요?' }).fill('전화 회의');
+  await page.getByRole('option', { name: /전화 회의.*새 업무로/ }).click();
+  await page.locator('.slip header', { hasText: '전화 회의' }).waitFor();
+  await page.locator('.pd-row', { hasText: '전화 회의' }).waitFor();
+  const told = await state();
+  assert.equal(told.tasks.find((one) => one.id === told.sessions[0].taskId)?.title, '전화 회의');
+  await page.locator('.slip').getByRole('button', { name: '닫기' }).click();
+
   // A list to choose from is looked at and closed again, and everything is still there.
   await go('추가');
   await page.getByRole('menuitem', { name: '새 업무' }).click();

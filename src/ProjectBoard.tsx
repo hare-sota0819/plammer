@@ -156,7 +156,12 @@ export default function ProjectBoard({
   return (
     <div className={`task-board${choosing ? ' choosing' : ''}`}>
       {groups.map(({ project: p, tasks }) => (
-        <section key={p.id} className="pc" style={{ '--pc': p.color } as CSSProperties}>
+        <section
+          key={p.id}
+          className="pc"
+          data-project={p.id}
+          style={{ '--pc': p.color } as CSSProperties}
+        >
           <header
             className={`board-head${p.isInbox ? ' inbox' : ''}`}
             onContextMenu={p.isInbox ? undefined : (event) => onProjectMenu(event, p)}

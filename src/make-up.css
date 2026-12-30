@@ -1,0 +1,229 @@
+/* A make-up in full, before it is sent or taken in: a project's own list (views.css), to be read. */
+.makeup-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 12px;
+}
+.makeup-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 46px;
+  border-radius: 16px;
+  background: var(--c);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--on);
+}
+.makeup-tile svg {
+  fill: currentColor;
+}
+.makeup-top span {
+  min-width: 0;
+}
+.makeup-top strong {
+  display: block;
+  font-size: 18px;
+  line-height: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+.makeup-top small,
+.makeup-heading span {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.makeup-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding-bottom: 6px;
+  font-size: 13px;
+  line-height: 20px;
+}
+.makeup-heading b {
+  font-weight: 500;
+  color: var(--text-2);
+}
+.makeup ul,
+.makeup ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.modal .makeup > ul {
+  max-height: 36vh;
+  overflow-y: auto;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+.makeup ul > li {
+  display: flex;
+  gap: 12px;
+}
+/* The ring a task has in the list of all of them; there is nothing to tick off yet. */
+.makeup ul > li > i {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 11px;
+  border: 2px solid color-mix(in srgb, var(--c) 60%, var(--main));
+  border-radius: 50%;
+}
+.makeup ul > li > div {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 0;
+}
+.makeup ul > li + li > div {
+  border-top: 1px solid var(--rule);
+}
+.makeup li strong {
+  display: block;
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.makeup li span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
+.makeup li small {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.makeup ol {
+  margin-top: 4px;
+}
+.makeup ol li {
+  position: relative;
+  padding-left: 13px;
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.makeup ol li::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  left: 2px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--rule-2);
+}
+.makeup li p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--text-2);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.modal-body .makeup-length,
+.modal-body .makeup-after {
+  margin: 0;
+  padding: 10px 0;
+}
+.modal-body .makeup-length {
+  padding: 0 0 16px;
+}
+.makeup-length .field-error {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+}
+.makeup-length,
+.makeup-after {
+  word-break: keep-all;
+}
+/* On a phone a list is read at the size of the app's others, and the sheet scrolls as one. */
+@media (max-width: 719px) {
+  html[data-platform='web'] .makeup > ul {
+    max-height: none;
+  }
+  html[data-platform='web'] .makeup ul > li {
+    gap: 14px;
+  }
+  html[data-platform='web'] .makeup ul > li > i {
+    width: 24px;
+    height: 24px;
+  }
+  html[data-platform='web'] .makeup li strong {
+    font-size: 16px;
+    letter-spacing: -0.01em;
+  }
+  html[data-platform='web'] .makeup ol li,
+  html[data-platform='web'] .makeup li p {
+    font-size: 14px;
+    line-height: 21px;
+  }
+  /* Three things to do with each saved one: under its name, where a thumb can tell them apart. */
+  html[data-platform='web'] .template-row {
+    flex-wrap: wrap;
+    padding-bottom: 6px;
+  }
+  html[data-platform='web'] .template-row label {
+    flex-basis: 100%;
+    padding-bottom: 2px;
+  }
+  html[data-platform='web'] .template-row label + .text-button {
+    margin-left: 20px;
+  }
+}
+
+/* ---- The page a link opens for someone who has no app yet ---- */
+.step-received .makeup-name {
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  overflow-wrap: anywhere;
+}
+.step-received .welcome-fields > p {
+  margin-bottom: 20px;
+}
+.step-received .makeup > ul {
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+.step-received .welcome-fields > .makeup-after {
+  margin: 0;
+  padding: 12px 0;
+}
+.step-received .setting-row {
+  padding: 12px 0;
+  border-top: 1px solid var(--rule);
+}
+.step-received .setting-row .text-button {
+  margin-right: -8px;
+  font-weight: 500;
+  color: var(--text);
+}
+/* The way out is no smaller than the way in, only quieter. */
+@media (max-width: 719px) {
+  html[data-platform='web'] .step-received .welcome-footer .secondary {
+    height: 56px;
+    padding: 0 22px;
+    border: 0;
+    border-radius: 28px;
+    background: var(--sel);
+    font-size: 16px;
+  }
+  html[data-platform='web'] .step-received .setting-row .text-button {
+    height: 38px;
+    margin: 0;
+    padding: 0 14px;
+    border-radius: 19px;
+    background: var(--sel);
+    font-size: 14px;
+    font-weight: 600;
+  }
+}

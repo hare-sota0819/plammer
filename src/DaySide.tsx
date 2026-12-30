@@ -3,8 +3,8 @@ import { CalendarClock, Clock, Pencil, Tag, X } from 'lucide-react';
 import type { Ctx } from './ctx';
 import type { Task } from './types';
 import { TimerExtras } from './StudyPanels';
-import { taskIn } from './subjects';
-import { SWITCH } from './TaskPicker';
+import { isLoose, taskIn } from './subjects';
+import { SWITCH } from './picker-box';
 import Empty from './Empty';
 import { usePhone } from './phone';
 import { isMac, keyLabel } from './platform';
@@ -272,7 +272,7 @@ export function Unscheduled({
             {worked.map((task) => (
               <li
                 key={task.id}
-                className={`pc${ctx.selectedId === task.id ? ' selected' : ''}`}
+                className={`pc${ctx.selectedId === task.id ? ' selected' : ''}${isLoose(task) ? ' unnamed' : ''}`}
                 style={pc(ctx.project(task)?.color)}
                 onContextMenu={(event) => ctx.taskMenu(event, task)}
               >

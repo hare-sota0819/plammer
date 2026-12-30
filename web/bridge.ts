@@ -97,8 +97,11 @@ export function createBridge({ seed = '' } = {}): { api: API; storage: Promise<S
   }
   worker.addEventListener('message', ({ data }: MessageEvent<Reply>) => {
     if (data.type === 'ready') settle.resolve(data.storage);
-    else if (data.type === 'failed') fail(data.message);
-    else if (data.type === 'event') {
+    else if (data.type === 'failed') {
+      // Another tab has the records: what came with this one's address goes on to it (received.ts).
+      if (data.reason === 'locked') document.documentElement.dataset.locked = '';
+      fail(data.message);
+    } else if (data.type === 'event') {
       if (data.kind === 'state') state.say(data.value as Snapshot);
       else if (data.kind === 'sound') sound.say(data.value as string);
       else if (data.kind === 'notice') notice.say(data.value as string, true);
@@ -166,6 +169,21 @@ export function createBridge({ seed = '' } = {}): { api: API; storage: Promise<S
     },
     async 'export:copy'({ text }: { text: string }) {
       await navigator.clipboard.writeText(text);
+      return null;
+    },
+    async 'sticker:save'({ day, bytes }: { day: string; bytes: Uint8Array<ArrayBuffer> }) {
+      const path = `${__APP_FILE__}-${day}.png`;
+      download(path, bytes, 'image/png');
+      return { path };
+    },
+    async 'sticker:copy'({ bytes }: { bytes: Uint8Array<ArrayBuffer> }) {
+      try {
+        const image = new Blob([bytes], { type: 'image/png' });
+        await navigator.clipboard.write([new ClipboardItem({ [image.type]: image })]);
+      } catch {
+        // Some browsers copy only words, and some ask first and are told no.
+        throw new Error('이 브라우저에서는 이미지를 복사할 수 없어요. 저장해서 써 주세요.');
+      }
       return null;
     },
   };

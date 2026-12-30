@@ -231,6 +231,10 @@
   border-radius: 0 2px 2px 0;
   background: var(--c);
 }
+/* Time without a name yet: only its edge, broken. */
+.week-did.unnamed {
+  background: repeating-linear-gradient(var(--c) 0 5px, transparent 5px 8px);
+}
 .week-day:hover .week-did:hover {
   width: 8px;
 }

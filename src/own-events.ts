@@ -1,6 +1,6 @@
 import type { CalendarEvent, OwnEvent, Snapshot } from './types';
 import { between, daysOf, shift } from '../electron/repeat.mjs';
-import { dayKey, fromDay } from './utils';
+import { dayKey, fromDay } from './utils.ts';
 
 /** What the app's own events are filed under, and their colour while they have none of their own. */
 export const OWN_CALENDAR = 'Plammer',

@@ -118,9 +118,6 @@ const againMethods = {
   growSeries(now = Date.now(), only = '') {
     const to = shift(dayOf(now), AHEAD_DAYS),
       made = [];
-    const put = this.db.prepare(
-      'INSERT INTO plans(id,taskId,startAt,endAt,seriesId) VALUES(?,?,?,?,?)',
-    );
     for (const series of this.allSeries()) {
       if (only && series.id !== only) continue;
       if (series.madeTo >= to || (series.repeat.until && series.madeTo >= series.repeat.until))
@@ -130,7 +127,16 @@ const againMethods = {
       for (const day of daysOf(series.repeat, series.startDay, shift(series.madeTo, 1), to)) {
         const startAt = moment(day, series.minute),
           id = randomUUID();
-        put.run(id, series.taskId, startAt, startAt + series.minutes * 60000, series.id);
+        this.insertPlan(
+          {
+            id,
+            taskId: series.taskId,
+            startAt,
+            endAt: startAt + series.minutes * 60000,
+            seriesId: series.id,
+          },
+          now,
+        );
         made.push(id);
       }
       this.db.prepare('UPDATE plan_series SET madeTo=? WHERE id=?').run(to, series.id);
@@ -190,18 +196,18 @@ const againMethods = {
     });
   },
   /** Puts a plan, or it and those after it, at other times: moved by days, at one time of day. */
-  movePlans(id, { startAt, endAt }, scope = 'one') {
+  movePlans(id, { startAt, endAt }, scope = 'one', { now = Date.now() } = {}) {
     const plan = this.plan(id);
     if (!plan) throw new Error('계획을 찾을 수 없어요.');
     this.checkPlanTimes(startAt, endAt);
     const series = this.series(plan.seriesId);
-    if (scope !== 'after' || !series) return [this.movePlan(id, { startAt, endAt })];
+    if (scope !== 'after' || !series) return [this.movePlan(id, { startAt, endAt }, { now })];
     const by = between(dayOf(plan.startAt), dayOf(startAt)),
       minute = minuteOf(startAt),
       moved = [];
     for (const one of this.seriesPlans(plan)) {
       const at = moment(shift(dayOf(one.startAt), by), minute);
-      moved.push(this.movePlan(one.id, { startAt: at, endAt: at + (endAt - startAt) }));
+      moved.push(this.movePlan(one.id, { startAt: at, endAt: at + (endAt - startAt) }, { now }));
     }
     this.writeSeries({
       ...series,
@@ -226,10 +232,10 @@ const againMethods = {
       this.db.prepare('DELETE FROM plan_series WHERE id=?').run(plan.seriesId);
   },
   /** The same time set aside once more, at another time. */
-  copyPlan(id, { startAt, endAt }) {
+  copyPlan(id, { startAt, endAt }, { now = Date.now() } = {}) {
     const plan = this.plan(id);
     if (!plan) throw new Error('계획을 찾을 수 없어요.');
-    return this.addPlan({ taskId: plan.taskId, startAt, endAt });
+    return this.addPlan({ taskId: plan.taskId, startAt, endAt }, { now });
   },
 };
 

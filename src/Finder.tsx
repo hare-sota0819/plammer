@@ -12,10 +12,12 @@ import {
   CalendarClock,
   CalendarDays,
   CalendarPlus,
+  FileText,
   Folder,
   ListPlus,
   Search,
   Settings,
+  Sticker,
   Timer,
 } from 'lucide-react';
 import type { Ctx } from './ctx';
@@ -25,7 +27,7 @@ import { OVERLAY, swallowTap } from './overlay';
 import { useDimmed, usePhone } from './phone';
 import { isMac, settingsLabel } from './platform';
 import { readDay } from './read-day';
-import { projectIn, subjectOf } from './subjects';
+import { isLoose, projectIn, subjectOf } from './subjects';
 import { dayKey, periodText, projectTitle, recordDay, span, timeOf } from './utils';
 import './finder.css';
 
@@ -39,6 +41,8 @@ type Found = {
   color?: string;
   icon?: ReactNode;
   done?: boolean;
+  /** Time that has no name yet. */
+  unnamed?: boolean;
   go: () => void;
 };
 const DAY = 86400000,
@@ -253,9 +257,26 @@ export default function Finder({
           note: `${dayName(recordDay(session.startedAt))} ${timeOf(session.startedAt)} – ${timeOf(session.endedAt)}`,
           end: span(session.seconds),
           color: projectIn(data, named.get(session.taskId))?.color || '#8a8a88',
+          unnamed: isLoose(named.get(session.taskId)),
           go: () => go.day(recordDay(session.startedAt)),
         })),
     );
+    if (fit('주간보고 초안', words) || fit('주간보고서', words))
+      out.push({
+        key: 'report',
+        group: '화면',
+        label: '주간보고 초안',
+        icon: <FileText />,
+        go: () => ctx.open({ type: 'report' }),
+      });
+    if (fit('기록 스티커', words))
+      out.push({
+        key: 'sticker',
+        group: '화면',
+        label: '기록 스티커',
+        icon: <Sticker />,
+        go: () => ctx.open({ type: 'sticker', day: ctx.day > ctx.today ? ctx.today : ctx.day }),
+      });
     if (fit(settingsLabel, words))
       out.push({
         key: 'settings',
@@ -348,7 +369,7 @@ export default function Finder({
               role="option"
               aria-selected={index === active}
               tabIndex={-1}
-              className={`finder-row pc${one.done ? ' done' : ''}`}
+              className={`finder-row pc${one.done ? ' done' : ''}${one.unnamed ? ' unnamed' : ''}`}
               style={{ '--pc': one.color || '#8a8a88' } as CSSProperties}
               onPointerMove={(event) =>
                 event.pointerType === 'mouse' && index !== active && setAt(index)

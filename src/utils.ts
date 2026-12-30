@@ -138,6 +138,11 @@ export function daysBetween(from: string, to: string) {
   };
   return Math.round((asUTC(to) - asUTC(from)) / 86400000);
 }
+/** "1월 19일 화요일", with the year when it is another one. */
+export function dayName(key: string, today = dayKey(new Date())) {
+  const date = fromDay(key);
+  return `${key.slice(0, 4) === today.slice(0, 4) || Math.abs(daysBetween(today, key)) < 120 ? '' : `${date.getFullYear()}년 `}${date.getMonth() + 1}월 ${date.getDate()}일 ${'일월화수목금토'[date.getDay()]}요일`;
+}
 /** Counts down to the goal's first day, counts the days while it runs, then counts up from its last. */
 export function goalCountdown(date: string, today: string, end = '') {
   const days = daysBetween(today, date);

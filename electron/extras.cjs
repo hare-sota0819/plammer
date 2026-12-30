@@ -14,6 +14,8 @@ const SHORTCUTS = {
 };
 const EXPORT_NAME = /^[\w.-]{1,80}\.(csv|json|md)$/;
 const MAX_EXPORT = 20 * 1024 * 1024;
+/** How every PNG begins. */
+const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 function createExtras({
   app,
@@ -21,6 +23,7 @@ function createExtras({
   timer,
   dialog,
   clipboard,
+  ClipboardItem,
   powerMonitor,
   globalShortcut,
   notify,
@@ -84,6 +87,19 @@ function createExtras({
     return timer.start(task.id, p.defaultMode, p.defaultMinutes);
   }
 
+  /** Starts timing with nothing chosen: what it was for is said later, or never. */
+  function startLoose({ mode, minutes } = {}) {
+    const p = prefs();
+    if (timer.state) throw new Error('현재 세션을 종료한 후 새 세션을 시작해 주세요.');
+    const { id } = store.ensureLoose();
+    clearBreak();
+    return timer.start(id, mode || p.defaultMode, minutes ?? p.defaultMinutes);
+  }
+  /** The time before the break has been given a name: what goes on after it is that, too. */
+  function renameBreak(from, to) {
+    for (const one of [rest, pending]) if (one?.taskId === from) one.taskId = to;
+  }
+
   function onSessionEnd(session, { completed = false } = {}) {
     const p = prefs();
     if (!session || p.breakMode === 'off' || session.seconds < 60) return;
@@ -117,7 +133,7 @@ function createExtras({
   }
   /** Puts a plan at other times. At its new time it is announced again. */
   function movePlan(id, times) {
-    const plan = store.movePlan(id, times);
+    const plan = store.movePlan(id, times, { now: now() });
     announcedPlans.delete(plan.id);
     return plan;
   }
@@ -302,7 +318,11 @@ function createExtras({
       // A combination another app already owns simply fails to register.
       globalShortcut.register(SHORTCUTS.toggle, () => {
         if (timer.state?.status === 'running') timer.pause();
-        else timer.resume();
+        else if (timer.state) timer.resume();
+        else {
+          startLoose();
+          broadcast();
+        }
       });
       globalShortcut.register(SHORTCUTS.stop, () => stopSession());
       globalShortcut.register(SHORTCUTS.widget, () => toggleWidget());
@@ -331,6 +351,17 @@ function createExtras({
     )
       throw new Error('내보낼 파일을 확인해 주세요.');
     return file;
+  }
+
+  /** The sticker's picture as the page drew it: checked to be one before it goes anywhere. */
+  function picture(bytes) {
+    if (
+      !(bytes instanceof Uint8Array) ||
+      bytes.length > MAX_EXPORT ||
+      PNG.some((byte, at) => bytes[at] !== byte)
+    )
+      throw new Error('스티커 이미지를 확인해 주세요.');
+    return Buffer.from(bytes);
   }
 
   // Returns {result} for commands handled here and undefined for unknown ones.
@@ -379,6 +410,7 @@ function createExtras({
         return {
           result: store.updateSession(String(p.id || ''), {
             taskId: p.taskId,
+            newTask: p.newTask,
             startedAt: p.startedAt,
             endedAt: p.endedAt,
           }),
@@ -406,6 +438,23 @@ function createExtras({
         if (typeof p.text !== 'string' || Buffer.byteLength(p.text) > MAX_EXPORT)
           throw new Error('내보낼 파일을 확인해 주세요.');
         clipboard.writeText(p.text);
+        return { result: null, quiet: true };
+      }
+      case 'sticker:save': {
+        const image = picture(p.bytes);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(p.day)) throw new Error('스티커 이미지를 확인해 주세요.');
+        const chosen = await dialog.showSaveDialog(mainWindow(), {
+          title: '기록 스티커 저장',
+          defaultPath: path.join(app.getPath('pictures'), `${brand.file}-${p.day}.png`),
+          filters: [{ name: 'PNG', extensions: ['png'] }],
+        });
+        if (chosen.canceled || !chosen.filePath) return { result: null, quiet: true };
+        writeFile(chosen.filePath, image);
+        return { result: { path: chosen.filePath }, quiet: true };
+      }
+      case 'sticker:copy': {
+        const image = new Blob([picture(p.bytes)], { type: 'image/png' });
+        await clipboard.write([new ClipboardItem({ [image.type]: image })]);
         return { result: null, quiet: true };
       }
       case 'export:pickDir': {
@@ -454,6 +503,8 @@ function createExtras({
     applyPrefs,
     nextQueued,
     startNext,
+    startLoose,
+    renameBreak,
     command,
     dispose: () => {
       if (!testing) globalShortcut.unregisterAll();

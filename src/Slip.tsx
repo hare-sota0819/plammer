@@ -1,6 +1,7 @@
 import type { Ctx } from './ctx';
 import { dayGoal } from './day-goal';
-import { isSubject, taskIn } from './subjects';
+import { isLoose, isSubject, taskIn } from './subjects';
+import { SWITCH } from './picker-box';
 import { recordDay, span, timeOf } from './utils';
 import './slip.css';
 
@@ -10,6 +11,8 @@ export default function Slip({ ctx }: { ctx: Ctx }) {
   if (!finished) return null;
   const { session, total } = finished,
     task = taskIn(data, session.taskId),
+    // Timed with nothing chosen: the slip asks, and is an ordinary one once it has been told.
+    loose = isLoose(task),
     // Only a goal set in hours can be read off the day's sum; without one the sum stands alone.
     goal = dayGoal(data, recordDay(session.endedAt - 1), total),
     met = goal?.type === 'time' && goal.reached;
@@ -26,10 +29,21 @@ export default function Slip({ ctx }: { ctx: Ctx }) {
   return (
     <div className="slip-well">
       <section className={`slip${met ? ' met' : ''}`} key={session.id} role="status">
-        <header>
-          <b>{task?.title || '보관한 업무'}</b>
-          <span>{ctx.projectName(task)}</span>
-        </header>
+        {loose ? (
+          <button
+            className="slip-ask"
+            aria-haspopup="dialog"
+            {...{ [SWITCH]: 'name' }}
+            onClick={(press) => ctx.nameTime([session.id], press.currentTarget)}
+          >
+            무엇을 했나요?
+          </button>
+        ) : (
+          <header>
+            <b>{task?.title || '보관한 업무'}</b>
+            <span>{ctx.projectName(task)}</span>
+          </header>
+        )}
         <strong>{session.seconds < 60 ? '1분 미만' : span(session.seconds)}</strong>
         <dl className="num">
           <div>
@@ -47,6 +61,20 @@ export default function Slip({ ctx }: { ctx: Ctx }) {
             </dd>
           </div>
         </dl>
+        {/* The day's goal is met: the moment to show it to someone. */}
+        {met && (
+          <p className="slip-met">
+            하루 목표를 채웠어요
+            <button
+              onClick={() => {
+                clearFinished();
+                ctx.open({ type: 'sticker', day: recordDay(session.endedAt - 1) });
+              }}
+            >
+              스티커 만들기
+            </button>
+          </p>
+        )}
         <footer>
           {open && (
             <button
@@ -69,7 +97,7 @@ export default function Slip({ ctx }: { ctx: Ctx }) {
           >
             고치기
           </button>
-          <button onClick={clearFinished}>닫기</button>
+          <button onClick={clearFinished}>{loose ? '나중에' : '닫기'}</button>
         </footer>
       </section>
     </div>

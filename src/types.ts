@@ -86,6 +86,16 @@ export type Plan = {
   /** The Google Calendar event the plan was copied to, if any. */
   googleEventId?: string;
   googleCalendarId?: string;
+  // Shown nowhere yet: kept to tell later which projects usually take longer than planned
+  // ("이 프로젝트는 보통 계획보다 오래 걸려요"). null is "not known": the plan is from before this
+  // was written down.
+  /** When the plan was made. */
+  createdAt: number | null;
+  /** The time it was first given. */
+  firstStartAt: number | null;
+  firstEndAt: number | null;
+  /** How often it was given another start since, not counting the first ten minutes. */
+  moves: number;
 };
 /** Time set aside again and again: how, and from when. */
 export type PlanSeries = { id: string; taskId: string; repeat: Repeat; startDay: string };
@@ -479,16 +489,24 @@ export type DialogState =
     }
   | { type: 'planDetail'; plan: Plan }
   | { type: 'editSession'; session: Session }
+  | { type: 'splitSession'; session: Session }
   // `goal`: the one to change; left out, all of them are listed.
   | { type: 'goal'; goal?: Goal; fresh?: boolean }
   | { type: 'settings'; page?: SettingsPage }
   | { type: 'profile' }
   | { type: 'guide' }
+  | { type: 'report' }
+  // A day's focus as a picture to lay over a photo.
+  | { type: 'sticker'; day: string }
   | { type: 'keys' }
   // A project to be moved to another workspace: asked for first, since its records go along.
   | { type: 'sendProject'; project: Project; space: Space }
   | { type: 'schedule'; task: Task }
   | { type: 'template'; mode: 'save' | 'load'; project: Project }
+  // A make-up to be sent as a link: a saved one, or a project's as it is now.
+  | { type: 'sendMakeUp'; from: { id?: string; projectId?: string } }
+  // One to be taken in from a link that is pasted.
+  | { type: 'receive' }
   | { type: 'dates'; taskIds: string[] }
   // `back`: opened from the settings, which come back when it closes.
   | { type: 'space'; back?: boolean }

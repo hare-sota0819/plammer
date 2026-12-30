@@ -1,16 +1,10 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-} from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { Check, ChevronLeft, ChevronRight, Play, Plus } from 'lucide-react';
 import type { CalendarEvent, Project, Task } from './types';
 import type { Ctx } from './ctx';
 import { arrangeProjects, arrangeTasks } from './order';
-import { OVERLAY, placeInWindow, swallowTap } from './overlay';
+import { OVERLAY } from './overlay';
+import { usePickerBox } from './picker-box';
 import { useDimmed, usePhone, usePullDown, useSlideOut } from './phone';
 import { isMac } from './platform';
 import { PriorityBadge } from './StudyPanels';
@@ -27,8 +21,6 @@ import {
 
 /** What asked for the list, and the project whose tasks it starts on (the projects, if none). */
 export type PickerState = { anchor: HTMLElement | null; projectId?: string };
-/** Marks the controls that open the list, so pressing one again closes it instead of reopening. */
-export const SWITCH = 'data-switch';
 
 const pc = (project: Project) => ({ '--pc': project.color || '#8a8a88' }) as CSSProperties;
 
@@ -160,77 +152,7 @@ export default function TaskPicker({
     else ctx.open({ type: 'project' });
   };
 
-  useLayoutEffect(() => {
-    const panel = box.current;
-    if (!panel) return;
-    const before = document.activeElement as HTMLElement | null;
-    panel.showPopover?.();
-    // A phone's keyboard would cover half the list before it has been looked at.
-    if (phone) panel.focus({ preventScroll: true });
-    else input.current?.focus();
-    const outside = (event: PointerEvent) => {
-      const target = event.target as Element;
-      // The control that opened it closes it by itself.
-      if (panel.contains(target) || (!phone && target.closest?.(`[${SWITCH}]`))) return;
-      close();
-      if (phone) swallowTap();
-    };
-    document.addEventListener('pointerdown', outside, true);
-    return () => {
-      document.removeEventListener('pointerdown', outside, true);
-      // Back to where the keyboard was, unless something else has taken the focus meanwhile.
-      // (The search box is still in the page at this point, and still holds it.)
-      const now = document.activeElement;
-      if (!now || now === document.body || panel.contains(now)) before?.focus?.();
-    };
-  }, []);
-  // Under the control that opened it and as wide as the panel around that control. Without one in
-  // sight (the shortcut, with the timer folded away) it sits at the top of the window instead.
-  useLayoutEffect(() => {
-    const panel = box.current;
-    // On a phone it is a sheet, placed by the stylesheet.
-    if (!panel || phone) return;
-    const place = () => {
-      const edge = 8,
-        shown = anchor?.isConnected && anchor.offsetParent ? anchor : null,
-        frame = shown?.closest<HTMLElement>('.task-panel, .task-fold');
-      const rect = shown?.getBoundingClientRect(),
-        outer = frame?.getBoundingClientRect(),
-        pad = frame ? parseFloat(getComputedStyle(frame).paddingLeft) || 0 : 0;
-      const width = Math.min(
-          innerWidth - edge * 2,
-          outer ? Math.max(264, outer.width - pad * 2) : 400,
-        ),
-        top = rect ? rect.bottom + 4 : 60;
-      panel.style.width = `${width}px`;
-      // The list scrolls inside whatever room there is below, so it never jumps above its control.
-      // Only the timer along the bottom has none there: its list opens upwards.
-      const below = innerHeight - edge - top,
-        room = rect && below < 168 ? Math.max(below, rect.top - 60) : below;
-      panel.style.maxHeight = `${Math.max(168, Math.min(440, room))}px`;
-      // Over the timer's bar, not across it.
-      const bar = shown?.closest('.timer-bar')?.getBoundingClientRect().top;
-      const at = placeInWindow(
-        { width, height: panel.offsetHeight },
-        rect
-          ? {
-              left: outer ? outer.left + pad : rect.left,
-              top: bar === undefined ? rect.top : bar - 4,
-              bottom: rect.bottom,
-            }
-          : { left: (innerWidth - width) / 2, top },
-      );
-      panel.style.left = `${at.left}px`;
-      panel.style.top = `${at.top}px`;
-    };
-    place();
-    window.addEventListener('resize', place);
-    document.addEventListener('scroll', place, true);
-    return () => {
-      window.removeEventListener('resize', place);
-      document.removeEventListener('scroll', place, true);
-    };
-  }, [anchor, inside, rows.length, phone]);
+  usePickerBox({ box, input, anchor, phone, close }, [inside, rows.length]);
   useEffect(() => {
     box.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
   }, [active, inside, words]);

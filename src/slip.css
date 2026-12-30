@@ -79,6 +79,21 @@
   text-overflow: ellipsis;
   color: #77736a;
 }
+.slip .slip-ask,
+.slip .slip-ask:hover:not(:disabled) {
+  display: block;
+  width: calc(100% + 12px);
+  height: 34px;
+  margin: 0 -6px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: rgba(60, 50, 30, 0.07);
+  text-align: left;
+  color: #77736a;
+}
+.slip .slip-ask:hover:not(:disabled) {
+  background: rgba(60, 50, 30, 0.12);
+}
 .slip strong {
   display: block;
   margin: 8px 0 12px;
@@ -133,6 +148,28 @@
   border-radius: 3px 5px 2px 6px / 7px 4px 8px 3px;
   background: var(--point);
 }
+/* Said under the sum on a day whose goal is met, with the way to its sticker. */
+.slip-met {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #77736a;
+}
+.slip-met button,
+.slip-met button:hover:not(:disabled) {
+  margin-right: -8px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: none;
+  font-size: 12px;
+  font-weight: 650;
+  color: #201f1b;
+}
+.slip-met button:hover:not(:disabled) {
+  background: rgba(60, 50, 30, 0.08);
+}
 .slip footer {
   display: flex;
   justify-content: space-between;
@@ -148,6 +185,16 @@
 }
 .slip footer button:hover:not(:disabled) {
   color: #201f1b;
+}
+/* On a phone the page fades out where the slip stands: not over its last line. */
+.phone:has(.slip) .phone-tabs::before {
+  display: none;
+}
+/* What is said about the slip stands beside it. */
+.desktop-app:not(.phone):has(.slip) .toast {
+  right: 620px;
+  left: auto;
+  transform: none;
 }
 @media (prefers-reduced-motion: no-preference) {
   /* It comes out line by line, as a till prints. */
@@ -174,5 +221,9 @@
 @media (max-width: 999px) {
   .slip-well {
     right: 0;
+  }
+  .desktop-app:not(.phone):has(.slip) .toast {
+    right: 248px;
+    max-width: calc(100vw - 264px);
   }
 }

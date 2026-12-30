@@ -40,6 +40,25 @@
     --on: oklch(from var(--wc) clamp(0.2, (0.64 - l) * 100000, 1) 0 0);
   }
 }
+/* Time that nobody has said the purpose of: a grey blank with a dashed edge, still to be filled in.
+   While it is timed the water rises in it as in any other. */
+.unnamed > * > .cap {
+  --wc: color-mix(in srgb, var(--text-3) 55%, var(--main));
+  --wb: color-mix(in srgb, var(--text-3) 9%, var(--main));
+}
+.unnamed > * > .cap::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1.75px dashed color-mix(in srgb, var(--text-3) 62%, var(--main));
+  border-radius: inherit;
+  pointer-events: none;
+}
+.unnamed :is(.day-open b, .pd-text b, .open b, .un-open b),
+.unnamed:is(.stats-row, .focus-task) span:first-of-type,
+.finder-row.unnamed strong {
+  color: var(--text-3);
+}
 /* An hour that went by without a record: its outline stays, and nothing scolds. */
 .cap.passed {
   background: none;

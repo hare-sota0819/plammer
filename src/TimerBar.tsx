@@ -2,11 +2,11 @@ import { useRef } from 'react';
 import type { Ctx } from './ctx';
 import { isWeb, usePhone, usePullDown } from './phone';
 import type { CalendarEvent, Task } from './types';
-import { SWITCH } from './TaskPicker';
+import { SWITCH } from './picker-box';
 import Digits from './Digits';
 import Fill from './Fill';
 import Slip from './Slip';
-import { isSubject, taskIn } from './subjects';
+import { isLoose, isSubject, taskIn } from './subjects';
 import { clock, countdownStep, elapsed, span, timeOf } from './utils';
 
 /**
@@ -59,7 +59,11 @@ export default function TimerBar({
     until = current?.until || 0,
     rest = current ? null : data.rest,
     pending = current || rest ? null : data.pendingRest,
-    ready = current || rest || selected ? undefined : event;
+    ready = current || rest || selected ? undefined : event,
+    // Begun with nothing chosen: where a task would stand it asks what this is.
+    loose = !!current && isLoose(task),
+    // The phone's one line has room for no more than this.
+    ask = phone && !open ? '무엇을 하나요?' : '무엇을 하고 있나요?';
   const running = current?.status === 'running',
     shownMode = current ? current.mode : ready ? 'free' : mode,
     spent = elapsed(current, now),
@@ -105,24 +109,25 @@ export default function TimerBar({
       ];
     if (ready) return [`${ready.calendar} · 지금 일정`, ` · ${timeOf(ready.end)}에 끝나요`];
     if (!task) return [''];
-    const name = ctx.projectName(task);
-    if (!current) return [name, ` · 이 업무 누적 ${span(ctx.taskSeconds(task.id))}`];
-    if (!running) return [`${name} · 잠시 멈춤`];
-    if (until) return [`${name} · 집중 중`, ` · ${timeOf(until)}에 끝나요`];
+    const project = ctx.projectName(task),
+      name = project && `${project} · `;
+    if (!current) return [project, ` · 이 업무 누적 ${span(ctx.taskSeconds(task.id))}`];
+    if (!running) return [`${name}잠시 멈춤`];
+    if (until) return [`${name}집중 중`, ` · ${timeOf(until)}에 끝나요`];
     if (current.overtimeFrom && current.event)
       return phone
         ? [`일정 ${span(current.overtimeFrom)} ${past}`]
-        : [`${name} · 집중 중`, ' · 일정 시간이 끝났어요'];
+        : [`${name}집중 중`, ' · 일정 시간이 끝났어요'];
     if (current.overtimeFrom)
       return phone
         ? [`목표 ${span(current.overtimeFrom)} ${past}`]
-        : [`${name} · 집중 중`, ` · 목표 ${Math.round(current.overtimeFrom / 60)}분 넘김`];
+        : [`${name}집중 중`, ` · 목표 ${Math.round(current.overtimeFrom / 60)}분 넘김`];
     return current.mode === 'pomo'
       ? [
-          `${name} · 집중 중`,
+          `${name}집중 중`,
           ` · ${timeOf(now + step.remaining * 1000)}에 끝나${breakAfter ? '고 쉬어요' : '요'}`,
         ]
-      : [`${name} · 집중 중`];
+      : [`${name}집중 중`];
   };
   const [state, detail] = status();
   // Which step of the task the session counts toward, said on a phone's opened timer.
@@ -132,7 +137,7 @@ export default function TimerBar({
     busy ||
     (!current &&
       !ready &&
-      (!task || task.completed || task.archived || (mode === 'pomo' && !validMinutes)));
+      (task?.completed || task?.archived || (mode === 'pomo' && !validMinutes)));
   return (
     <>
       {/* The sheet leaves the bar's place in the row; the gap keeps what is above from jumping. */}
@@ -166,25 +171,27 @@ export default function TimerBar({
         >
           {task ? (
             <button
-              className="bar-open"
-              title={task.title}
-              aria-expanded={phone ? open : undefined}
-              onClick={() => {
+              className={`bar-open${loose ? ' ask' : ''}`}
+              title={loose ? '이름 붙이기' : task.title}
+              aria-expanded={phone && !(loose && open) ? open : undefined}
+              {...(loose ? { [SWITCH]: 'any', 'aria-haspopup': 'dialog' as const } : {})}
+              onClick={(press) => {
                 if (phone && !open) return setSheet(true);
+                if (loose) return ctx.nameTime([current!.id], press.currentTarget);
                 setSheet(false);
                 onOpen(task);
               }}
             >
               <i />
               <span>
-                <b>{task.title}</b>
+                <b>{loose ? ask : task.title}</b>
                 <small className="num">
                   {state}
                   {detail && <em>{detail}</em>}
                 </small>
               </span>
               {/* Another task is being looked at: the way back to the one being timed. */}
-              {!phone && current && task.id !== ctx.selectedId && <u>열기</u>}
+              {!phone && current && !loose && task.id !== ctx.selectedId && <u>열기</u>}
             </button>
           ) : ready ? (
             // What it is ready for can still be another thing: pressed, it lists the others.
@@ -219,7 +226,7 @@ export default function TimerBar({
               ) : phone ? (
                 '집중할 업무 고르기'
               ) : (
-                '업무를 고르면 여기서 집중을 시작해요'
+                '업무를 고르거나 바로 시작해요'
               )}
             </button>
           )}
@@ -288,7 +295,7 @@ export default function TimerBar({
             )}
           </div>
         </div>
-        {open && task && current && (
+        {open && task && current && !loose && (
           <dl className="bar-facts">
             {stepTitle && (
               <div>

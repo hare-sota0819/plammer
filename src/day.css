@@ -428,6 +428,32 @@
   background: var(--text);
 }
 
+/* How many of the day's records have no name yet: said, and a way to give them one. */
+.day-meter p:has(.day-unnamed) {
+  display: flex;
+  justify-content: flex-end;
+}
+.day-meter p > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.day-meter .day-unnamed {
+  position: relative;
+  flex: none;
+  margin-left: 10px;
+  padding: 0;
+  border-radius: 4px;
+  font-size: 13px;
+  color: var(--text-3);
+  text-decoration: underline dashed 1px;
+  text-decoration-color: var(--rule-2);
+  text-underline-offset: 4px;
+}
+.day-meter .day-unnamed:hover {
+  color: var(--text);
+}
+
 /* What a day without a plan or a goal went to. */
 .day-meter .made {
   display: flex;
@@ -1892,6 +1918,18 @@
 }
 .bar-open:hover u {
   background: var(--bar-rail);
+}
+/* Where the window is narrow the ways to measure, which cannot be changed meanwhile, make room for
+   what is being timed. */
+@media (min-width: 720px) and (max-width: 859px) {
+  .timer-bar.busy .bar-mode {
+    display: none;
+  }
+}
+/* Being timed with nothing chosen: a question in the place of a name. */
+.bar-open.ask b {
+  font-weight: 500;
+  color: var(--bar-2);
 }
 .bar-none {
   word-break: keep-all;

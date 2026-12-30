@@ -137,11 +137,13 @@ function createHost({
     timer.load();
     return saved;
   }
+  /** What a notification begins with: the task's name, if what was timed has been given one. */
+  const named = (taskId) =>
+    store.isLoose(taskId) ? '' : `${store.task(taskId)?.title || '업무'} · `;
   function onOvertime(state) {
-    const task = store.task(state.taskId);
     notify(
       state.event ? '일정 끝' : '목표 시간 도달',
-      `${task?.title || '업무'} · 계속 측정하고 있어요.`,
+      `${named(state.taskId)}계속 측정하고 있어요.`,
     );
     play('complete');
     notice(
@@ -158,10 +160,9 @@ function createHost({
     overtime: () => preferences().overtime,
     onOvertime,
     onComplete: (session) => {
-      const task = store.task(session.taskId);
       notify(
         '집중 완료',
-        `${task?.title || '업무'} · ${Math.round(session.seconds / 60)}분 집중했어요.`,
+        `${named(session.taskId)}${Math.round(session.seconds / 60)}분 집중했어요.`,
       );
       play('complete');
       notice(

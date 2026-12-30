@@ -231,10 +231,11 @@ export default function MiniTimer({ data, now, error, command, clearError }: Pro
           )}
           <button
             className={running ? 'on' : undefined}
-            aria-label={running ? '일시정지' : '계속하기'}
-            title={running ? '일시정지' : '계속하기'}
-            disabled={!timer}
-            onClick={() => command(running ? 'timer:pause' : 'timer:resume')}
+            aria-label={running ? '일시정지' : timer ? '계속하기' : '바로 시작'}
+            title={running ? '일시정지' : timer ? '계속하기' : '바로 시작'}
+            onClick={() =>
+              command(running ? 'timer:pause' : timer ? 'timer:resume' : 'timer:loose')
+            }
           >
             <svg className={running ? '' : 'play'} viewBox="0 0 16 16" aria-hidden="true">
               {running ? <path d="M2 1h4v14H2zM10 1h4v14h-4z" /> : <path d="M3 0.5v15l12-7.5z" />}

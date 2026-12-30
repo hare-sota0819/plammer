@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { FileText } from 'lucide-react';
 import type { Done, Project, Session, Snapshot, SpaceRecords, Task } from './types';
 import {
   activeDays,
@@ -29,7 +30,7 @@ import { usePhone, useSwipe } from './phone';
 import ViewHead from './ViewHead';
 import { SpacePicker } from './Spaces';
 import { DayLines, Rise } from './StatsDrawings';
-import { isSubject, projectIn, taskIn, withSubjects } from './subjects';
+import { isLoose, isSubject, LOOSE_KEY, projectIn, taskIn, withSubjects } from './subjects';
 import Layers from './Layers';
 import './features.css';
 import './stats.css';
@@ -53,6 +54,7 @@ export default function Stats({
   tools,
   onToast,
   onError,
+  openReport,
   openDay,
 }: {
   data: Snapshot;
@@ -60,6 +62,7 @@ export default function Stats({
   tools: ReactNode;
   onToast: (message: string) => void;
   onError: (message: string) => void;
+  openReport: () => void;
   openDay: (day: string) => void;
 }) {
   const [range, setRange] = useState(7),
@@ -206,6 +209,7 @@ export default function Stats({
         ...item,
         project: item.id,
         small: several ? scope.spaceOf.get(item.id) : '',
+        unnamed: item.id.split('/').at(-1) === LOOSE_KEY,
       }));
     if (by === 'tag')
       return current.byTag.map((item) => ({
@@ -215,6 +219,7 @@ export default function Stats({
         seconds: item.seconds,
         project: '',
         small: '',
+        unnamed: false,
       }));
     const start = studyDayStart(from, startHour),
       end = studyDayStart(shiftDay(to, 1), startHour),
@@ -245,6 +250,7 @@ export default function Stats({
           seconds,
           project: task?.projectId || '',
           small: projectTitle(project),
+          unnamed: isLoose(task),
         };
       });
   }, [current, by, source]);
@@ -356,7 +362,18 @@ export default function Stats({
     : `지난 ${range === 84 ? '12주' : `${range}일`}`;
   return (
     <div className="stats-view">
-      <ViewHead title="통계" tools={tools}>
+      <ViewHead
+        title="통계"
+        tools={
+          <>
+            {tools}
+            <button className="report-open" onClick={openReport}>
+              <FileText className="tool-icon" />
+              주간보고 초안
+            </button>
+          </>
+        }
+      >
         {spaces.length > 1 && <SpacePicker spaces={spaces} chosen={chosen} onChange={choose} />}
         <div className="day-move">
           <button
@@ -514,7 +531,7 @@ export default function Stats({
             <div className="stats-rows">
               {shownRows.map((item) => (
                 <div
-                  className="stats-row pc"
+                  className={`stats-row pc${item.unnamed ? ' unnamed' : ''}`}
                   style={item.color ? pc(item.color) : undefined}
                   key={item.id}
                   onPointerEnter={() => setLit(item.project || undefined)}

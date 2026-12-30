@@ -19,14 +19,17 @@ import { MonthGrid } from './DateInput';
 import Float from './Float';
 import Capsule, { Appointment, turnOf } from './Capsule';
 import { useTurn } from './turn';
+import { SWITCH } from './picker-box';
 import { CAP, dayLine, GAP, overOf, tall, type DayLine, type Row } from './day-layout';
 import { useCarry } from './day-carry';
 import { Picture, projectPicture } from './pictures';
 import { dayGoal } from './day-goal';
+import { IconButton } from './ui';
 import { freeHour, planDone, whereOf } from './day-items';
-import { isOn, isSubject, shares, subjectOf, taskIn } from './subjects';
+import { canSplit } from './SplitForm';
+import { isLoose, isOn, isSubject, shares, subjectOf, taskIn } from './subjects';
 import { dropPlan, itemMenu as eventMenu, lengthMenu } from './item-menu';
-import { CalendarClock, CalendarPlus, ChevronRight, Clock, Plus } from 'lucide-react';
+import { CalendarClock, CalendarPlus, ChevronRight, Clock, Plus, Sticker } from 'lucide-react';
 import {
   completionDay,
   dayKey,
@@ -104,7 +107,15 @@ const spentOn = (item: Pick<Item, 'parts'>) =>
  * event itself is `own` and comes first, but is not listed by itself.
  */
 export function besides(item: Item) {
-  type Share = { id: string; own: boolean; task?: Task; color: string; start: number; ms: number };
+  type Share = {
+    id: string;
+    own: boolean;
+    task?: Task;
+    color: string;
+    start: number;
+    ms: number;
+    sessions: string[];
+  };
   const found = new Map<string, Share>();
   if (item.kind === 'event')
     for (const part of item.parts) {
@@ -117,8 +128,13 @@ export function besides(item: Item) {
           color: part.color,
           start: part.start,
           ms: 0,
+          sessions: [],
         };
-      found.set(id, { ...one, ms: one.ms + part.end - part.start });
+      found.set(id, {
+        ...one,
+        ms: one.ms + part.end - part.start,
+        sessions: [...new Set([...one.sessions, ...(part.session ? [part.session.id] : [])])],
+      });
     }
   const all = [...found.values()].sort((a, b) => +b.own - +a.own || a.start - b.start);
   return all.every((one) => one.own) ? [] : all;
@@ -266,6 +282,8 @@ export default function DayView({
     else if (
       before?.kind === 'loose' &&
       before.task?.id === part.task?.id &&
+      // Without names nothing says that two times were for one thing.
+      (!isLoose(part.task) || before.parts.at(-1)!.session?.id === part.session?.id) &&
       part.start - before.end < TOGETHER
     ) {
       before.parts.push(part);
@@ -489,6 +507,11 @@ export default function DayView({
       ? [
           { label: '기록 수정', onSelect: () => ctx.open({ type: 'editSession', session }) },
           {
+            label: '둘로 나누기',
+            disabled: !canSplit(session),
+            onSelect: () => ctx.open({ type: 'splitSession', session }),
+          },
+          {
             label: '기록 삭제',
             danger: true,
             onSelect: () => void removeSession(session),
@@ -508,6 +531,19 @@ export default function DayView({
   // A time that belongs to the day before or after says so.
   const clockOf = (time: number) =>
     `${time < range.start ? '전날 ' : time > range.end ? '다음 날 ' : ''}${timeOf(time)}`;
+  /** What there is to do with a time without a name: first of all to give it one. */
+  const unnamedMenu = (event: MouseEvent, session?: Session) => {
+    const { currentTarget } = event,
+      id = session?.id || current?.id;
+    ctx.menu(event, '이름 없는 집중', [
+      {
+        label: '이름 붙이기',
+        onSelect: () => id && ctx.nameTime([id], currentTarget as HTMLElement),
+      },
+      ...recordEntries(session).filter((entry) => entry),
+    ]);
+  };
+  const unnamed = records.filter((session) => isLoose(taskOf(session.taskId)));
   const itemMenu = (item: Item) => (event: MouseEvent) => {
     const { task, plan } = item;
     if (item.event) {
@@ -522,6 +558,7 @@ export default function DayView({
       return;
     }
     if (!task) return;
+    if (isLoose(task)) return unnamedMenu(event, item.parts[0].session);
     // Every saved session it is made of can be put right from here; with several, by its time.
     const sessions = [...new Set(item.parts.map((part) => part.session))].filter((s) => !!s),
       several = sessions.length > 1;
@@ -646,7 +683,9 @@ export default function DayView({
               day,
               item.event.id,
             )
-          : task && ctx.selectTask(task);
+          : task && isLoose(task)
+            ? ctx.nameTime([item.parts[0].session?.id || current!.id], event.currentTarget)
+            : task && ctx.selectTask(task);
     const project = ctx.project(task),
       onEvent = !!item.event && !!task && current?.taskId === task.id,
       // An event that is on waits to be begun, like a plan that was chosen.
@@ -656,10 +695,14 @@ export default function DayView({
         (item.kind === 'plan' && !!task && !task.completed && current?.taskId !== task.id),
       ready = selected || (begins && !current),
       // An event's picture is the calendar's; focus on one that is gone from it still says so.
-      appointment = item.kind === 'event' || isSubject(task),
+      appointment = item.kind === 'event' || (isSubject(task) && !isLoose(task)),
       picture = task && !appointment ? projectPicture(project, task.title) : '';
     const share =
-      item.kind === 'loose' && !(timed && aim) ? 1 : spent / Math.max(MINUTE, item.length);
+      item.kind === 'loose' && isLoose(task) && !timed
+        ? 0
+        : item.kind === 'loose' && !(timed && aim)
+          ? 1
+          : spent / Math.max(MINUTE, item.length);
     // What reaches into another day is moved in its form, where both days can be seen.
     const movable =
       (!!plan || item.event?.held === '') && whole.start >= range.start && whole.end <= range.end;
@@ -667,7 +710,7 @@ export default function DayView({
       <div
         key={item.key}
         data-key={item.key}
-        className={`day-item ${item.kind} pc${selected ? ' selected' : ''}${begins && !current ? ' ready' : ''}${done ? ' done' : ''}${passed ? ' passed' : ''}${timed ? ' live' : ''}${aimed?.key === item.key ? ' lifted' : ''}${drawn ? ' drawn' : ''} lines-${place.lines}`}
+        className={`day-item ${item.kind} pc${selected ? ' selected' : ''}${begins && !current ? ' ready' : ''}${done ? ' done' : ''}${passed ? ' passed' : ''}${timed ? ' live' : ''}${aimed?.key === item.key ? ' lifted' : ''}${drawn ? ' drawn' : ''}${item.kind === 'loose' && isLoose(task) ? ' unnamed' : ''} lines-${place.lines}`}
         style={{ ...pc(item.event?.color || project?.color), top: place.top, height: place.height }}
         {...(item.event ? { 'data-card-at': '' } : {})}
       >
@@ -765,11 +808,18 @@ export default function DayView({
                     some = others.length > room ? others.slice(0, Math.max(1, room - 1)) : others;
                   return (
                     <>
-                      {some.map(({ id, own, task: other, color, ms }) => (
+                      {some.map(({ id, own, task: other, color, ms, sessions }) => (
                         <li key={id} className="pc" style={pc(own ? item.event?.color : color)}>
                           <button
                             disabled={own || !other}
-                            onClick={() => other && ctx.selectTask(other)}
+                            onClick={(press) =>
+                              isLoose(other)
+                                ? ctx.nameTime(
+                                    sessions.length ? sessions : [current!.id],
+                                    press.currentTarget,
+                                  )
+                                : other && ctx.selectTask(other)
+                            }
                             onContextMenu={(press) => other && ctx.taskMenu(press, other)}
                           >
                             <i />
@@ -1006,30 +1056,61 @@ export default function DayView({
             </svg>
           </button>
         </div>
+        {day <= today && (
+          <IconButton
+            label="기록 스티커"
+            className="day-sticker"
+            onClick={() => ctx.open({ type: 'sticker', day })}
+          >
+            <Sticker />
+          </IconButton>
+        )}
         <div className="day-meter">
           <p className="num">
-            {/* On a phone the line stands under the date by itself: a zero there says too little. */}
-            {phone && !focus && !planned && !goalMeter ? (
-              isToday ? (
-                '아직 시작 전이에요'
-              ) : day < today ? (
-                '기록이 없는 날이에요'
+            <span>
+              {/* On a phone the line stands under the date by itself: a zero there says too little. */}
+              {phone && !focus && !planned && !goalMeter ? (
+                isToday ? (
+                  '아직 시작 전이에요'
+                ) : day < today ? (
+                  '기록이 없는 날이에요'
+                ) : (
+                  '아직 비어 있는 날이에요'
+                )
               ) : (
-                '아직 비어 있는 날이에요'
-              )
-            ) : (
-              <>
-                {planned > 0 && !beside && <>계획 {span(planned)} 중 </>}
-                <strong className="day-focus" aria-label={`선택한 날짜의 집중 시간 ${span(focus)}`}>
-                  {span(focus)}
-                </strong>{' '}
-                집중
-                {beside ? ` · 계획 ${span(planned)} 중 ${span(kept)}` : ''}
-                {/* On a wider window the goal has the column beside for itself. */}
-                {goalMeter &&
-                  (phone || !planned) &&
-                  ` · 목표 ${goal || `${goalMeter.value}/${goalMeter.target}${goalMeter.type === 'sessions' ? '세션' : '개'}`}`}
-              </>
+                <>
+                  {planned > 0 && !beside && <>계획 {span(planned)} 중 </>}
+                  <strong
+                    className="day-focus"
+                    aria-label={`선택한 날짜의 집중 시간 ${span(focus)}`}
+                  >
+                    {span(focus)}
+                  </strong>{' '}
+                  집중
+                  {beside ? ` · 계획 ${span(planned)} 중 ${span(kept)}` : ''}
+                  {/* On a wider window the goal has the column beside for itself. */}
+                  {goalMeter &&
+                    (phone ? !unnamed.length : !planned) &&
+                    ` · 목표 ${goal || `${goalMeter.value}/${goalMeter.target}${goalMeter.type === 'sessions' ? '세션' : '개'}`}`}
+                </>
+              )}
+            </span>
+            {unnamed.length > 0 && (
+              <button
+                className="day-unnamed"
+                title="차례로 이름 붙이기"
+                {...{ [SWITCH]: 'name' }}
+                onClick={(press) =>
+                  ctx.nameTime(
+                    [...unnamed]
+                      .sort((a, b) => a.startedAt - b.startedAt)
+                      .map((session) => session.id),
+                    press.currentTarget,
+                  )
+                }
+              >
+                이름 없는 기록 {unnamed.length}개
+              </button>
             )}
           </p>
           {/* The day's goal has its own bar in the column beside: two at one height say the same. */}
@@ -1294,19 +1375,25 @@ export default function DayView({
                 title = task?.title || '보관한 업무',
                 step = stepLabel(task, session.stepId, session.stepTitle);
               return (
-                <div key={session.id} className="day-record">
+                <div key={session.id} className={`day-record${isLoose(task) ? ' unnamed' : ''}`}>
                   <button
                     className="open"
                     title={title}
-                    onClick={() => task && ctx.selectTask(task)}
+                    onClick={(press) =>
+                      isLoose(task)
+                        ? ctx.nameTime([session.id], press.currentTarget)
+                        : task && ctx.selectTask(task)
+                    }
                     onContextMenu={(event) =>
-                      task
-                        ? taskMenu(event, task, recordEntries(session))
-                        : ctx.menu(
-                            event,
-                            title,
-                            recordEntries(session).filter((entry) => entry),
-                          )
+                      isLoose(task)
+                        ? unnamedMenu(event, session)
+                        : task
+                          ? taskMenu(event, task, recordEntries(session))
+                          : ctx.menu(
+                              event,
+                              title,
+                              recordEntries(session).filter((entry) => entry),
+                            )
                     }
                   >
                     <time className="num">
@@ -1315,7 +1402,7 @@ export default function DayView({
                     <span>
                       <b>{title}</b>
                       <small>
-                        {ctx.projectName(task)} ·{' '}
+                        {ctx.projectName(task) && `${ctx.projectName(task)} · `}
                         {session.mode === 'manual'
                           ? '직접 추가'
                           : session.mode === 'pomo'

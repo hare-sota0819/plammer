@@ -55,6 +55,11 @@ export type Ctx = {
   planTask: (task: Task, startAt: number) => void;
   /** Opens the list for moving to another task, under the control that asks: a project's tasks, or the projects. */
   pick: (anchor: HTMLElement | null, projectId?: string) => void;
+  /**
+   * Asks what time without a name was for, under the control that asks: a record, or the session
+   * being timed, by their ids. With several, one after another.
+   */
+  nameTime: (ids: string[], anchor: HTMLElement | null) => void;
   run: Run;
   toast: (message: string, way?: Way) => void;
   /** Says what was done, with the way to take it back: the steps it was done in (journal.cjs). */

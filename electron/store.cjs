@@ -7,13 +7,16 @@ const { againMethods } = require('./again.cjs');
 const { trashMethods, goalMethods } = require('./trash.cjs');
 const { Journal } = require('./journal.cjs');
 const { subjectMethods, EVENT_PROJECT } = require('./subjects.cjs');
+const { makeUpMethods } = require('./taken.cjs');
 const MARKS = ['square', 'circle', 'triangle', 'diamond', 'squareOutline', 'circleOutline'];
 // Or the picture the person chose for it, by name ("pic:bread"), or none ("pic:"). Not checked against
 // the list of pictures (src/picture-list.ts): one from a later version is kept as it is, not lost.
 const isMark = (mark) => MARKS.includes(mark) || /^pic:[a-z]{0,16}$/.test(mark);
 // The make-up of the database file, as its user_version says. A file from a later make-up is not
 // one this version can be trusted to read.
-const SCHEMA_VERSION = 8;
+const SCHEMA_VERSION = 9;
+// A plan changed this soon after it was made is still being set up: that is no move.
+const SETTING_UP = 10 * 60000;
 
 class Store {
   constructor(path) {
@@ -43,6 +46,16 @@ class Store {
     for (const name of ['googleEventId', 'googleCalendarId', 'seriesId'])
       if (!planColumns.includes(name))
         this.db.exec(`ALTER TABLE plans ADD COLUMN ${name} TEXT NOT NULL DEFAULT ''`);
+    // When a plan was made, the time it was first given and how often it was moved since: what is
+    // later to tell which projects take longer than planned. Nobody wrote that down for the plans
+    // from before, so theirs stays NULL, which is "not known", and is never guessed.
+    for (const [name, type] of [
+      ['createdAt', 'INTEGER'],
+      ['firstStartAt', 'INTEGER'],
+      ['firstEndAt', 'INTEGER'],
+      ['moves', 'INTEGER NOT NULL DEFAULT 0'],
+    ])
+      if (!planColumns.includes(name)) this.db.exec(`ALTER TABLE plans ADD COLUMN ${name} ${type}`);
     // A project's picture, or one of the shapes that earlier versions drew before its name: those now
     // mean that the picture follows the name. Empty is "not chosen yet" and is filled in on read.
     if (
@@ -516,7 +529,7 @@ class Store {
   }
   addTask(input) {
     const t = {
-      id: randomUUID(),
+      id: input.id || randomUUID(),
       projectId: input.projectId,
       title: input.title.trim(),
       notes: input.notes || '',
@@ -761,7 +774,7 @@ class Store {
     if (endAt - startAt > 24 * 3600000) throw new Error('계획은 하루를 넘길 수 없어요.');
   }
   /** Sets time aside for a task there is, or for `newTask`, which is made along with it. */
-  addPlan({ taskId, startAt, endAt, newTask }) {
+  addPlan({ taskId, startAt, endAt, newTask }, { now = Date.now() } = {}) {
     const title = newTask ? this.checkNewTask(newTask) : '',
       task = newTask ? null : this.task(taskId);
     if (!newTask && (!task || task.archived)) throw new Error('업무를 찾을 수 없어요.');
@@ -774,14 +787,17 @@ class Store {
       taskId,
       startAt,
       endAt,
-      googleEventId: '',
-      googleCalendarId: '',
-      seriesId: '',
     };
+    this.insertPlan(plan, now);
+    return this.plan(plan.id);
+  }
+  /** Writes a new plan down, with the time it is given here as its first. */
+  insertPlan({ id, taskId, startAt, endAt, seriesId = '' }, now) {
     this.db
-      .prepare('INSERT INTO plans (id, taskId, startAt, endAt) VALUES(?,?,?,?)')
-      .run(plan.id, plan.taskId, plan.startAt, plan.endAt);
-    return plan;
+      .prepare(
+        'INSERT INTO plans(id,taskId,startAt,endAt,seriesId,createdAt,firstStartAt,firstEndAt) VALUES(?,?,?,?,?,?,?,?)',
+      )
+      .run(id, taskId, startAt, endAt, seriesId, now, startAt, endAt);
   }
   plan(id) {
     const row = this.db.prepare('SELECT * FROM plans WHERE id=?').get(id);
@@ -794,11 +810,22 @@ class Store {
       .run(googleEventId, googleCalendarId, id);
     return this.plan(id);
   }
-  /** Puts a plan at other times; what it is a plan of, and its copy in Google, stay as they are. */
-  movePlan(id, { startAt, endAt }) {
-    if (!this.plan(id)) throw new Error('계획을 찾을 수 없어요.');
+  /**
+   * Puts a plan at other times, as the person wants it; what it is a plan of, and its copy in
+   * Google, stay as they are. Just made, it was only put right: its first time goes along. After
+   * that the first time stays, and another start (not another length) counts as a move.
+   */
+  movePlan(id, { startAt, endAt }, { now = Date.now() } = {}) {
+    const plan = this.plan(id);
+    if (!plan) throw new Error('계획을 찾을 수 없어요.');
     this.checkPlanTimes(startAt, endAt);
     this.db.prepare('UPDATE plans SET startAt=?, endAt=? WHERE id=?').run(startAt, endAt, id);
+    if (plan.createdAt !== null && now - plan.createdAt <= SETTING_UP)
+      this.db
+        .prepare('UPDATE plans SET firstStartAt=?, firstEndAt=? WHERE id=?')
+        .run(startAt, endAt, id);
+    else if (startAt !== plan.startAt)
+      this.db.prepare('UPDATE plans SET moves=moves+1 WHERE id=?').run(id);
     return this.plan(id);
   }
   deletePlan(id) {
@@ -937,20 +964,23 @@ class Store {
   /**
    * Corrects a record: which task it was for, and when it was. New times replace its pauses with
    * one continuous block, so it is stored like a manual entry; a record whose times stay as they
-   * were keeps the way it was measured.
+   * were keeps the way it was measured. With `newTask` the task is made along with it.
    */
-  updateSession(id, { taskId, startedAt, endedAt }, { now = Date.now() } = {}) {
+  updateSession(id, { taskId, newTask, startedAt, endedAt }, { now = Date.now() } = {}) {
     const session = this.db.prepare('SELECT * FROM sessions WHERE id=?').get(id);
     if (!session) throw new Error('집중 기록을 찾을 수 없어요.');
     const moved =
       (startedAt !== undefined && startedAt !== session.startedAt) ||
       (endedAt !== undefined && endedAt !== session.endedAt);
-    if (taskId !== undefined && (typeof taskId !== 'string' || !this.task(taskId)))
+    const title = newTask ? this.checkNewTask(newTask) : '';
+    if (!newTask && taskId !== undefined && (typeof taskId !== 'string' || !this.task(taskId)))
       throw new Error('기록을 연결할 업무를 선택해 주세요.');
     const from = startedAt ?? session.startedAt,
       to = endedAt ?? session.endedAt;
     if (moved) this.checkRecordTimes(from, to, now, id);
     this.within(() => {
+      if (newTask)
+        taskId = this.addLocalTask({ title, projectId: this.projectId(newTask.projectId) }).id;
       if (moved)
         this.db
           .prepare(
@@ -964,6 +994,46 @@ class Store {
       }
     });
     return this.sessions().find((item) => item.id === id);
+  }
+  /**
+   * Makes two records of one, at a moment inside it. A pause around that moment is in neither, and
+   * both stay what they were a record of. Resolves to { first, second }.
+   */
+  splitSession(id, at) {
+    const session = this.sessions().find((item) => item.id === id);
+    if (!session) throw new Error('집중 기록을 찾을 수 없어요.');
+    if (!Number.isFinite(at) || at <= session.startedAt || at >= session.endedAt)
+      throw new Error('기록이 시작하고 끝난 사이에서 골라 주세요.');
+    const { segments } = session,
+      before = segments
+        .filter((part) => part.start < at)
+        .map((part) => ({ ...part, end: Math.min(part.end, at) })),
+      after = segments
+        .filter((part) => part.end > at)
+        .map((part) => ({ ...part, start: Math.max(part.start, at) })),
+      sum = (parts) => parts.reduce((all, part) => all + (part.end - part.start) / 1000, 0);
+    if (sum(before) < 60 || sum(after) < 60)
+      throw new Error('나눈 양쪽에 집중한 시간이 1분은 있어야 해요.');
+    const first = {
+        ...session,
+        endedAt: before.at(-1).end,
+        seconds: sum(before),
+        segments: before,
+      },
+      second = {
+        ...session,
+        id: randomUUID(),
+        startedAt: after[0].start,
+        seconds: sum(after),
+        segments: after,
+      };
+    this.within(() => {
+      this.db
+        .prepare('UPDATE sessions SET endedAt=?, seconds=?, segments=? WHERE id=?')
+        .run(first.endedAt, first.seconds, JSON.stringify(first.segments), id);
+      this.addSession(second);
+    });
+    return { first, second };
   }
   updateSessionTimes(id, startedAt, endedAt, options) {
     return this.updateSession(id, { startedAt, endedAt }, options);
@@ -1001,10 +1071,10 @@ class Store {
       stepCount: template.tasks.reduce((sum, task) => sum + task.steps.length, 0),
     }));
   }
-  saveTemplate(projectId, name) {
-    if (!this.projects().some((project) => project.id === projectId))
-      throw new Error('프로젝트를 찾을 수 없어요.');
-    name = this.templateName(name);
+  /** A project's make-up as it is now, under the project's own name, colour and picture. */
+  makeUpOf(projectId) {
+    const project = this.projects().find((one) => one.id === projectId);
+    if (!project) throw new Error('프로젝트를 찾을 수 없어요.');
     const tasks = this.tasks()
       .filter((task) => task.projectId === projectId && !task.archived)
       .sort((a, b) => a.position - b.position || b.updatedAt - a.updatedAt)
@@ -1022,11 +1092,17 @@ class Store {
         dated: !!(task.dueDate || task.startDate),
       }));
     if (!tasks.length) throw new Error('저장할 업무가 없어요.');
+    const { color, mark } = project;
+    return { name: project.name.slice(0, 60), color, mark, tasks };
+  }
+  saveTemplate(projectId, name) {
+    name = this.templateName(name);
+    const made = this.makeUpOf(projectId);
     // Saving under a name already in use replaces that one.
     const all = this.templates(),
       old = all.find((template) => template.name === name);
     if (!old && all.length >= 50) throw new Error('구성은 50개까지 저장할 수 있어요.');
-    const template = { id: old?.id || randomUUID(), name, savedAt: Date.now(), tasks };
+    const template = { ...made, id: old?.id || randomUUID(), name, savedAt: Date.now() };
     this.setSetting(
       'templates',
       old ? all.map((item) => (item.id === old.id ? template : item)) : [...all, template],
@@ -1040,9 +1116,16 @@ class Store {
     if (!template) throw new Error('구성을 찾을 수 없어요.');
     if (!this.projects().some((project) => project.id === projectId && !project.archived))
       throw new Error('프로젝트를 선택해 주세요.');
+    return {
+      added: template.tasks.length,
+      undated: this.addMakeUpTasks(template.tasks, projectId),
+    };
+  }
+  /** Adds a make-up's tasks to a project and returns the ones that still need their dates. */
+  addMakeUpTasks(tasks, projectId) {
     const undated = [];
     this.within(() => {
-      for (const item of template.tasks) {
+      for (const item of tasks) {
         const task = this.addLocalTask({
           projectId,
           title: item.title,
@@ -1061,7 +1144,7 @@ class Store {
         }
       }
     });
-    return { added: template.tasks.length, undated };
+    return undated;
   }
   // Dates for several tasks at once, as set after loading a make-up. A task left without one is
   // taken to need none: either way it stops asking.
@@ -1151,5 +1234,6 @@ Object.assign(
   trashMethods,
   goalMethods,
   subjectMethods,
+  makeUpMethods,
 );
 module.exports = { Store, SCHEMA_VERSION };

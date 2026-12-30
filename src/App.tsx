@@ -13,12 +13,18 @@ import TimeField from './TimeField';
 import Onboarding from './Onboarding';
 import UsageGuide from './UsageGuide';
 import Stats from './Stats';
+import WeeklyReport from './WeeklyReport';
+import Sticker from './Sticker';
 import { useAutoExport } from './autoExport';
 import StudySettings, { modeDefaults, Section } from './StudySettings';
 import SettingsNav from './SettingsNav';
 import { DayPlan } from './StudyPanels';
 import TemplateDialog, { DatesDialog } from './TemplateDialog';
-import TaskPicker, { SWITCH, type PickerState } from './TaskPicker';
+import { MakeUps, ReceivedPage, useReceivedPage } from './MakeUp';
+import NamePicker, { type Named } from './NamePicker';
+import SplitForm from './SplitForm';
+import TaskPicker, { type PickerState } from './TaskPicker';
+import { SWITCH } from './picker-box';
 import GoogleSettings from './GoogleSettings';
 import UpdateSettings, { updateLine } from './UpdateSettings';
 import CalendarView from './CalendarView';
@@ -28,11 +34,13 @@ import {
   calendarName,
   eventInput,
   isOn,
+  isLoose,
   isSubject,
   keyOf,
   projectIn,
   subjectOf,
   taskIn,
+  unnamedOn,
 } from './subjects';
 import EventDialog, { PlanDialog } from './EventDialog';
 import Finder from './Finder';
@@ -136,6 +144,7 @@ import {
   periodText,
   amountText,
   shortDay,
+  span,
   withColours,
   MORE_COLOURS,
   PROJECT_COLOURS,
@@ -163,7 +172,7 @@ function useMedia(query: string) {
 const globalKeys = (data: Snapshot) => {
   const said = (keys: string) => keys.replace('CommandOrControl', isMac ? '⌘' : 'Ctrl');
   return [
-    `타이머 일시정지 · 계속|${said(data.shortcuts.toggle)}`,
+    `타이머 시작 · 일시정지 · 계속|${said(data.shortcuts.toggle)}`,
     `타이머 종료|${said(data.shortcuts.stop)}`,
     `미니 타이머|${said(data.shortcuts.widget)}`,
   ];
@@ -213,6 +222,8 @@ export default function App() {
     [picking, setPicking] = useState(false),
     // The list for moving to another task, while it is open.
     [picker, setPicker] = useState<PickerState | null>(null),
+    // The times that are being asked about, and the control the question stands by.
+    [naming, setNaming] = useState<{ ids: string[]; anchor: HTMLElement | null } | null>(null),
     // What is being dragged in the project list, and the row it would land before or after.
     [drag, setDrag] = useState<{ kind: 'project' | 'task'; id: string; home: string } | null>(null),
     [over, setOver] = useState<{ id: string; after: boolean; into?: boolean } | null>(null);
@@ -247,6 +258,7 @@ export default function App() {
       setSearch('');
       setShowPastCompleted(false);
       setPicker(null);
+      setNaming(null);
       forgetDrafts();
     }
     openSpace.current = id;
@@ -271,11 +283,18 @@ export default function App() {
     if (before && before !== openTimer.current && data.sessions.some((s) => s.id === before))
       setEnded({ id: before, at: Date.now() });
   }, [data]);
+  // The slip goes by itself, but not while it still asks what the time was for.
+  const asking =
+    !!ended &&
+    !!data &&
+    isLoose(taskIn(data, data.sessions.find((session) => session.id === ended.id)?.taskId));
   useEffect(() => {
-    if (!ended) return;
+    // The slip stands on the bar, which a phone's opened timer has in it.
+    if (asking) setTimerSheet(false);
+    if (!ended || asking) return;
     const timeout = setTimeout(() => setEnded(null), 12000);
     return () => clearTimeout(timeout);
-  }, [ended]);
+  }, [ended, asking]);
   // The daily goal is told once a day, when it is passed with the app open: not when it had been
   // reached already, nor because the goal itself was changed.
   const goalSeen = useRef({ key: '', reached: false, told: '' });
@@ -476,6 +495,7 @@ export default function App() {
     return () => document.removeEventListener('keydown', key);
   }, []);
   useAutoExport(isWidget ? null : data);
+  const receivedPage = useReceivedPage(data, error);
   // The timer set going, however it was: a small sound for those who asked for one.
   const measuring = data?.timer?.id,
     measured = useRef<string | undefined>(undefined);
@@ -507,6 +527,7 @@ export default function App() {
       setBusy(false);
     }
   }
+  if (receivedPage) return <ReceivedPage error={data ? '' : error} />;
   if (!data)
     return (
       <div className="loading">
@@ -617,7 +638,40 @@ export default function App() {
       await api.command('timer:event', { event: eventInput(event) });
     });
   }
+  /** Asks what each of these times was for: the session being timed, or records without a name. */
+  function nameTime(ids: string[], anchor: HTMLElement | null) {
+    setPicker(null);
+    // Pressing the control that asked puts the question away again.
+    setNaming((old) => (old && anchor && old.anchor === anchor ? null : { ids, anchor }));
+  }
+  /** Those of the day that is looked at, the one being timed among them. */
+  const unnamedHere = () => {
+    if (!data) return [];
+    const { timer } = data;
+    return [
+      ...unnamedOn(data, day).map((session) => session.id),
+      ...(timer && isLoose(taskIn(data, timer.taskId)) && recordDay(now) === day ? [timer.id] : []),
+    ];
+  };
+  /** Keeps the answer, and goes on to the next time that is asked about. */
+  async function giveName(id: string, { input, title }: Named) {
+    const running = data?.timer?.id === id;
+    setNaming((old) => (old && old.ids.length > 1 ? { ...old, ids: old.ids.slice(1) } : null));
+    const named = await run<{ undo?: number }>(
+      running ? 'timer:name' : 'session:update',
+      running ? input : { id, ...input },
+    );
+    if (!named) return;
+    const said = after(`‘${title}’`, '으로', '로');
+    if (running && named.undo === undefined)
+      setToast(`${said} 재고 있어요.`, {
+        label: '되돌리기',
+        run: () => void run('timer:name', { back: true }),
+      });
+    else undoable(running ? `${said} 재고 있어요.` : `${said} 적었어요.`, named.undo);
+  }
   function selectTask(t: Task) {
+    if (isLoose(t)) return nameTime(unnamedHere(), null);
     if (isSubject(t)) return openSubject(t);
     if (t.archived || data?.projects.find((p) => p.id === t.projectId)?.archived) {
       setView('archive');
@@ -677,6 +731,9 @@ export default function App() {
         }
         await api.command('timer:start', { taskId: selected.id, mode, minutes: startMinutes });
       }
+      // Nothing chosen: the time runs, and what it was for can be said whenever they like.
+      else if (!selected && !current)
+        await api.command('timer:loose', { mode, minutes: startMinutes });
     });
   }
   const openSettings = () => setDialog({ type: 'settings' });
@@ -967,7 +1024,12 @@ export default function App() {
     taskMenu: (event, task, first) => {
       const p = projectOf(task);
       // What an event's focus is kept under has nothing to be done with but its records.
-      if (isSubject(task))
+      if (isLoose(task))
+        ctx.menu(event, task.title, [
+          { label: '이름 붙이기', onSelect: () => ctx.nameTime(unnamedHere(), null) },
+          ...(first?.length ? [null, ...first] : []),
+        ]);
+      else if (isSubject(task))
         ctx.menu(event, task.title, [
           { label: '일정 열기', onSelect: () => openSubject(task) },
           null,
@@ -991,8 +1053,11 @@ export default function App() {
         undoable(`${timeOf(startAt)}에 한 시간 계획을 넣었어요.`, plan.undo);
       }),
     // Pressing the control that opened the list closes it again.
-    pick: (anchor, projectId) =>
-      setPicker((old) => (old && old.anchor === anchor ? null : { anchor, projectId })),
+    pick: (anchor, projectId) => {
+      setNaming(null);
+      setPicker((old) => (old && old.anchor === anchor ? null : { anchor, projectId }));
+    },
+    nameTime,
     run,
     toast: setToast,
     undoable,
@@ -1008,6 +1073,25 @@ export default function App() {
     dayTaskSeconds,
     projectSeconds,
   };
+  // The first of the times asked about that still has no name. One that was being timed when it was
+  // asked about may be a record by now.
+  const asked = naming?.ids.flatMap((id) => {
+    if (current?.id === id && isLoose(activeTask))
+      return [{ id, running: true, from: current.startedAt, to: now, when: '' }];
+    const session = data.sessions.find((one) => one.id === id);
+    if (!session || !isLoose(taskIn(data, session.taskId))) return [];
+    const { startedAt, endedAt, seconds } = session,
+      on = recordDay(startedAt);
+    return [
+      {
+        id,
+        running: false,
+        from: startedAt,
+        to: endedAt,
+        when: `${on === today ? '' : `${shortDay(on)} `}${timeOf(startedAt)} – ${timeOf(endedAt)} · ${seconds < 60 ? '1분 미만' : span(seconds)}`,
+      },
+    ];
+  })[0];
   // The project list: in the order it is set to, with rows that can be dragged to a new place.
   const shownProjects = arrangeProjects(activeProjects, settings.projectSort),
     listed = (p: Project) =>
@@ -1093,8 +1177,12 @@ export default function App() {
       },
       {
         label: '구성 불러오기',
-        disabled: data.templates.length === 0,
         onSelect: () => ctx.open({ type: 'template', mode: 'load', project: p }),
+      },
+      {
+        label: '구성 링크 보내기',
+        disabled: !data.tasks.some((t) => t.projectId === p.id && !t.archived),
+        onSelect: () => ctx.open({ type: 'sendMakeUp', from: { projectId: p.id } }),
       },
       ...(undated.length
         ? [
@@ -1647,6 +1735,7 @@ export default function App() {
               tools={newTaskTool}
               onToast={setToast}
               onError={setError}
+              openReport={() => setDialog({ type: 'report' })}
               openDay={(key) => {
                 setDay(key);
                 setView('timeline');
@@ -1832,6 +1921,7 @@ export default function App() {
               { label: '집중 기록 추가', onSelect: () => setDialog({ type: 'addSession' }) },
               null,
               { label: '새 프로젝트', onSelect: () => setDialog({ type: 'project' }) },
+              { label: '구성 링크로 받기', onSelect: () => setDialog({ type: 'receive' }) },
               { label: '새 목표', onSelect: () => setDialog({ type: 'goal', fresh: true }) },
             ])
           }
@@ -1990,12 +2080,31 @@ export default function App() {
               const changed = await api.command<{ undo?: number }>('session:update', {
                 id: dialog.session.id,
                 taskId: fields.taskId,
+                newTask: fields.newTask,
                 event: fields.event,
                 startedAt: fields.startedAt,
                 endedAt: fields.endedAt,
               });
               setDialog(null);
               undoable('집중 기록을 수정했어요.', changed?.undo);
+            }}
+            onSplit={() => setDialog({ type: 'splitSession', session: dialog.session })}
+          />
+        </Modal>
+      )}
+      {dialog?.type === 'splitSession' && (
+        <Modal title="기록 나누기" size="confirm" onClose={() => setDialog(null)}>
+          <SplitForm
+            data={data}
+            session={dialog.session}
+            close={() => setDialog(null)}
+            onSave={async (at) => {
+              const split = await api.command<{ undo?: number }>('session:split', {
+                id: dialog.session.id,
+                at,
+              });
+              setDialog(null);
+              undoable('기록을 둘로 나눴어요.', split?.undo);
             }}
           />
         </Modal>
@@ -2114,6 +2223,7 @@ export default function App() {
           openTemplate={(mode) =>
             dialog.project && setDialog({ type: 'template', mode, project: dialog.project })
           }
+          onReceive={() => setDialog({ type: 'receive' })}
           onSave={({ template, ...fields }) =>
             act(async () => {
               const result = await api.command<Project>(
@@ -2258,6 +2368,8 @@ export default function App() {
               setToast(`업무 ${loaded.added}개를 불러왔어요.`);
             })
           }
+          onSend={(id) => setDialog({ type: 'sendMakeUp', from: { id } })}
+          onReceive={() => setDialog({ type: 'receive' })}
           onRename={(id, name) => run('template:rename', { id, name })}
           onDelete={(template) =>
             void run<{ undo?: number }>('template:delete', { id: template.id }).then(
@@ -2266,6 +2378,48 @@ export default function App() {
           }
         />
       )}
+      {dialog?.type === 'report' && (
+        <WeeklyReport
+          data={data}
+          now={now}
+          close={() => setDialog(null)}
+          onCopy={(text) =>
+            act(async () => {
+              await api.command('export:copy', { text });
+              setToast('주간보고를 복사했어요.');
+            })
+          }
+          onError={setError}
+        />
+      )}
+      {dialog?.type === 'sticker' && (
+        <Sticker
+          key={dialog.day}
+          data={data}
+          now={now}
+          day={dialog.day}
+          close={() => setDialog(null)}
+          toast={setToast}
+        />
+      )}
+      <MakeUps
+        data={data}
+        dialog={dialog}
+        setDialog={setDialog}
+        toast={setToast}
+        undoable={undoable}
+        onError={setError}
+        show={(id) => {
+          setOpenFolders((old) => new Set([...old, id]));
+          setView('tasks');
+          setShowTimer(false);
+          setShowList(false);
+          setSidebar(false);
+          requestAnimationFrame(() =>
+            document.querySelector(`[data-project="${id}"]`)?.scrollIntoView({ block: 'start' }),
+          );
+        }}
+      />
       {dialog?.type === 'dates' && (
         <DatesDialog
           tasks={dialog.taskIds
@@ -2331,6 +2485,25 @@ export default function App() {
           ctx={ctx}
           {...picker}
           close={() => setPicker(null)}
+        />
+      )}
+      {asked && (
+        <NamePicker
+          key={asked.id}
+          data={data}
+          anchor={naming!.anchor}
+          title={asked.running ? '무엇을 하고 있나요?' : '무엇을 했나요?'}
+          when={asked.when}
+          from={asked.from}
+          to={asked.to}
+          running={asked.running}
+          skip={
+            naming!.ids.length > 1
+              ? () => setNaming({ ...naming!, ids: naming!.ids.slice(1) })
+              : undefined
+          }
+          pick={(named) => void giveName(asked.id, named)}
+          close={() => setNaming(null)}
         />
       )}
     </div>
@@ -2717,6 +2890,8 @@ type RecordPreview = {
     seconds: number;
     /** The focus on an event rather than on a task. */
     event?: boolean;
+    /** Time that was never given a name. */
+    loose?: boolean;
   }[];
 };
 function RecordTransfer({ data }: { data: Snapshot }) {
@@ -2810,7 +2985,8 @@ function RecordTransfer({ data }: { data: Snapshot }) {
                 <span>
                   {t.title}
                   <small>
-                    {t.projectName} · {t.count}개 · {duration(t.seconds)}
+                    {t.projectName && `${t.projectName} · `}
+                    {t.count}개 · {duration(t.seconds)}
                   </small>
                 </span>
                 <select
@@ -2823,15 +2999,26 @@ function RecordTransfer({ data }: { data: Snapshot }) {
                     value=""
                     disabled={[...data.tasks, ...data.subjects].some((task) => task.id === t.id)}
                   >
-                    {t.event ? '일정의 기록으로 추가' : '새 업무로 추가'}
+                    {t.loose
+                      ? '이름 없는 기록으로 추가'
+                      : t.event
+                        ? '일정의 기록으로 추가'
+                        : '새 업무로 추가'}
                   </option>
-                  {data.subjects.length > 0 && (
+                  {data.subjects.filter(isLoose).map((one) => (
+                    <option value={one.id} key={one.id}>
+                      {one.title}
+                    </option>
+                  ))}
+                  {data.subjects.some((one) => !isLoose(one)) && (
                     <optgroup label="일정">
-                      {data.subjects.map((one) => (
-                        <option value={one.id} key={one.id}>
-                          {one.title}
-                        </option>
-                      ))}
+                      {data.subjects
+                        .filter((one) => !isLoose(one))
+                        .map((one) => (
+                          <option value={one.id} key={one.id}>
+                            {one.title}
+                          </option>
+                        ))}
                     </optgroup>
                   )}
                   {data.projects.map((p) => (

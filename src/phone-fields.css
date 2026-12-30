@@ -31,6 +31,31 @@
   opacity: 1;
   color: var(--text-3);
 }
+/* What was done in a time without a name, among the rows of its form. */
+.field-rows .name-field {
+  justify-content: flex-end;
+  height: 54px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  font-size: 16px;
+}
+.field-rows .name-field small {
+  margin-left: 0;
+  font-size: 13px;
+}
+.phone .split-what {
+  margin-bottom: 14px;
+  font-size: 16px;
+  line-height: 24px;
+}
+.phone .split-what span,
+.phone .split-halves {
+  font-size: 15px;
+}
+.phone .split-halves {
+  line-height: 28px;
+}
 .field-row-icon {
   flex: none;
   display: grid;
