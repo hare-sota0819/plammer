@@ -1,0 +1,85 @@
+/* The draft of the weekly report: which week, and the text itself, as tall as the window allows. */
+.report-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+.report-choice .study-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  line-height: 20px;
+  cursor: pointer;
+}
+/* The text takes what height there is, and scrolls by itself: the sheet around it never does. */
+.modal.report,
+.report .modal-body,
+.report form {
+  display: flex;
+  flex-direction: column;
+}
+.report > header,
+.report .modal-actions {
+  flex: none;
+}
+.report .modal-body,
+.report form {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+.report .field {
+  flex: 0 1 460px;
+  min-height: 140px;
+}
+.report .field textarea {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 12px 14px;
+  line-height: 22px;
+  word-break: keep-all;
+  resize: none;
+}
+.report-empty {
+  padding: 40px 0 56px;
+  font-size: 14px;
+  line-height: 22px;
+  text-align: center;
+  color: var(--text-2);
+}
+.phone .report .field {
+  flex-basis: 560px;
+}
+.phone .modal.report .field textarea {
+  min-height: 0;
+}
+.phone .report-choice .segmented {
+  flex: 1 0 100%;
+}
+.phone .report-choice .study-toggle {
+  flex: 1 0 100%;
+  justify-content: space-between;
+  min-height: 44px;
+  font-size: 16px;
+}
+/* A phone's screens have no tools under their titles; this one stands beside it. */
+.phone .stats-view > .page-header {
+  position: relative;
+}
+.phone .page-tools > .report-open,
+.phone .page-tools > .report-open:hover:not(:disabled) {
+  position: absolute;
+  top: 10px;
+  right: 0;
+  display: inline-flex;
+  height: 36px;
+  margin: 0;
+  padding: 0 14px;
+  border-radius: 18px;
+  background: var(--sel);
+  font-size: 14px;
+  font-weight: 600;
+}

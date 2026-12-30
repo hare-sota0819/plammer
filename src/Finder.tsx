@@ -12,6 +12,7 @@ import {
   CalendarClock,
   CalendarDays,
   CalendarPlus,
+  FileText,
   Folder,
   ListPlus,
   Search,
@@ -256,6 +257,14 @@ export default function Finder({
           go: () => go.day(recordDay(session.startedAt)),
         })),
     );
+    if (fit('주간보고 초안', words) || fit('주간보고서', words))
+      out.push({
+        key: 'report',
+        group: '화면',
+        label: '주간보고 초안',
+        icon: <FileText />,
+        go: () => ctx.open({ type: 'report' }),
+      });
     if (fit(settingsLabel, words))
       out.push({
         key: 'settings',

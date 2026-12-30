@@ -13,6 +13,7 @@ import TimeField from './TimeField';
 import Onboarding from './Onboarding';
 import UsageGuide from './UsageGuide';
 import Stats from './Stats';
+import WeeklyReport from './WeeklyReport';
 import { useAutoExport } from './autoExport';
 import StudySettings, { modeDefaults, Section } from './StudySettings';
 import SettingsNav from './SettingsNav';
@@ -1647,6 +1648,7 @@ export default function App() {
               tools={newTaskTool}
               onToast={setToast}
               onError={setError}
+              openReport={() => setDialog({ type: 'report' })}
               openDay={(key) => {
                 setDay(key);
                 setView('timeline');
@@ -2264,6 +2266,20 @@ export default function App() {
               (result) => result && undoable(`‘${template.name}’ 구성을 삭제했어요.`, result.undo),
             )
           }
+        />
+      )}
+      {dialog?.type === 'report' && (
+        <WeeklyReport
+          data={data}
+          now={now}
+          close={() => setDialog(null)}
+          onCopy={(text) =>
+            act(async () => {
+              await api.command('export:copy', { text });
+              setToast('주간보고를 복사했어요.');
+            })
+          }
+          onError={setError}
         />
       )}
       {dialog?.type === 'dates' && (

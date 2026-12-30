@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { FileText } from 'lucide-react';
 import type { Done, Project, Session, Snapshot, SpaceRecords, Task } from './types';
 import {
   activeDays,
@@ -53,6 +54,7 @@ export default function Stats({
   tools,
   onToast,
   onError,
+  openReport,
   openDay,
 }: {
   data: Snapshot;
@@ -60,6 +62,7 @@ export default function Stats({
   tools: ReactNode;
   onToast: (message: string) => void;
   onError: (message: string) => void;
+  openReport: () => void;
   openDay: (day: string) => void;
 }) {
   const [range, setRange] = useState(7),
@@ -356,7 +359,18 @@ export default function Stats({
     : `지난 ${range === 84 ? '12주' : `${range}일`}`;
   return (
     <div className="stats-view">
-      <ViewHead title="통계" tools={tools}>
+      <ViewHead
+        title="통계"
+        tools={
+          <>
+            {tools}
+            <button className="report-open" onClick={openReport}>
+              <FileText className="tool-icon" />
+              주간보고 초안
+            </button>
+          </>
+        }
+      >
         {spaces.length > 1 && <SpacePicker spaces={spaces} chosen={chosen} onChange={choose} />}
         <div className="day-move">
           <button

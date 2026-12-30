@@ -484,6 +484,7 @@ export type DialogState =
   | { type: 'settings'; page?: SettingsPage }
   | { type: 'profile' }
   | { type: 'guide' }
+  | { type: 'report' }
   | { type: 'keys' }
   // A project to be moved to another workspace: asked for first, since its records go along.
   | { type: 'sendProject'; project: Project; space: Space }
