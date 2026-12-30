@@ -265,6 +265,8 @@ test('next week: by deadline, start, plan, queue or as it comes round, and nothi
   const [only] = report.projects;
   assert.deepEqual(lines(only.doing), ['하던 것 | 1.7 마감']);
   assert.deepEqual(lines(only.next), [
+    // Due later this week and not begun: it is still to be done when the week is told.
+    '이번 주 | 1.3 마감',
     '시작 | 1.4 시작',
     '평일마다 | 평일',
     '날마다 잡아 둔 것 | 매일',
@@ -323,4 +325,63 @@ test('events of one name are one line, and a week with nothing in it has no proj
   const empty = weeklyReport(data, { week: 'last', today: TODAY });
   assert.deepEqual(empty.projects, []);
   assert.equal(reportText(empty, { showTime: true }), '주간보고 12.21(월) ~ 12.27(일)');
+});
+
+test('what was due by the end of the week and is still open goes on into the next one', async () => {
+  const { weeklyReport } = await load();
+  const data = records({
+    tasks: [
+      // Due on Monday and never touched: late. Due on Friday, which is still to come: not yet.
+      task('1', '납품 일정표', { dueDate: '2026-12-28' }),
+      task('2', '원가표', { dueDate: '2027-01-01' }),
+      // Worked on, and its day is over: it stays where the work is told, with the day beside it.
+      task('3', '계약서 검토', { dueDate: '2026-12-29' }),
+      // Long past and finished long ago: nothing of this week's.
+      task('4', '지난 일', {
+        dueDate: '2026-12-01',
+        completed: true,
+        completedAt: at('2026-12-01'),
+      }),
+    ],
+    sessions: [session('3', at('2026-12-29', 10), 40)],
+  });
+  const [group] = weeklyReport(data, { week: 'this', today: TODAY }).projects;
+  assert.deepEqual(lines(group.doing), ['계약서 검토 | 12.29 마감, 지연']);
+  assert.deepEqual(lines(group.next), ['납품 일정표 | 12.28 마감, 지연', '원가표 | 1.1 마감']);
+  // Told a week later, the week is over, and so is everything that was due in it.
+  const [later] = weeklyReport(data, { week: 'last', today: '2027-01-06' }).projects;
+  assert.deepEqual(lines(later.next), [
+    '납품 일정표 | 12.28 마감, 지연',
+    '원가표 | 1.1 마감, 지연',
+  ]);
+});
+
+test('focus that was given no name is left out, and said to be', async () => {
+  const { weeklyReport, reportText } = await load();
+  const loose = {
+    ...task('loose', '이름 없는 집중', { projectId: 'focus-on-events' }),
+    event: { key: 'loose', color: '', tint: '', calendar: '' },
+  };
+  const report = weeklyReport(
+    records({
+      tasks: [task('1', '견적 정리')],
+      subjects: [loose, event('e', '주간 회의')],
+      sessions: [
+        session('1', at('2026-12-28', 9), 30),
+        session('loose', at('2026-12-29', 9), 50),
+        session('e', at('2026-12-29', 14), 60),
+      ],
+    }),
+    { week: 'this', today: TODAY },
+  );
+  assert.equal(report.unnamed, 50 * 60);
+  assert.equal(report.seconds, 140 * 60);
+  assert.ok(!reportText(report, { showTime: true }).includes('이름 없는'));
+  assert.deepEqual(
+    report.projects.map((one) => [one.name, lines(one.done)]),
+    [
+      ['밤식빵 납품', []],
+      ['일정', ['주간 회의']],
+    ],
+  );
 });

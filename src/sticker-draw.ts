@@ -1,5 +1,6 @@
 import {
   fullness,
+  measure,
   type DayRecord,
   type StickerBlock,
   type StickerNames,
@@ -140,6 +141,9 @@ function vessel(
     least = 0,
   }: { glass: string; rim: string; turn?: number; least?: number },
 ) {
+  // Seen from the side only the topmost water shows the face of its surface: one standing under
+  // another meets it in a line. Each with a face of its own reads as stripes, not as water.
+  let top = true;
   const scale = ink.getTransform().a,
     w = Math.round(W * scale),
     h = Math.round(H * scale),
@@ -173,7 +177,7 @@ function vessel(
       h,
       round: Math.min(round, W / 2, H / 2),
       at: level,
-      tilt: 2 + Math.min(H * 0.014, W * 0.05),
+      tilt: top ? 2 + Math.min(H * 0.014, W * 0.05) : 0,
       flip: false,
       glass: true,
       time: layer.turn * 7,
@@ -181,6 +185,7 @@ function vessel(
       tones: tonesOf(read(layer.part.color)),
     });
     ink.drawImage(canvas, x, y, W, H);
+    top = false;
   }
   ink.restore();
   ink.beginPath();
@@ -219,49 +224,53 @@ const CAPSULE = {
   shadow: { colour: 'rgba(0, 0, 0, 0.22)', blur: 22, down: 6 },
   /** The least a colour gets of the height, where there are several. */
   least: 16,
+  /**
+   * The water never stands higher than this share of the glass, nor into the lettering: there it
+   * is when the day has come to what it is measured against, and a mark on the glass says so.
+   */
+  line: 0.5,
+  /** From the lettering down to that mark. */
+  lineRoom: 26,
+  notch: { long: 18, width: 3, alpha: 0.5 },
+  notchSays: { size: 21, weight: 650, tight: -0.01 },
+  notchAlpha: 0.6,
+  /** Around what the mark says once the day's goal is reached: the app's own highlighter. */
+  reached: { x: 9, y: 6, round: 9 },
   /** From the walls to the lettering. */
   side: 34,
   namedSide: 38,
-  date: { size: 26, weight: 600, tight: -0.015 },
-  dateY: 108,
-  dateAlpha: 0.74,
-  time: { size: 100, weight: 780, tight: -0.045 },
-  timeY: 210,
+  date: { size: 25, weight: 600, tight: -0.015 },
+  dateY: 100,
+  dateAlpha: 0.72,
+  time: { size: 98, weight: 780, tight: -0.045 },
+  timeY: 196,
   /** With names there is one line for it, so that they stand above the water of most days. */
-  timeNamedY: 178,
+  timeNamedY: 166,
   /** From the hours to the minutes under them, in the lettering's own size. */
-  timeLine: 1.0,
-  label: { size: 27, weight: 650, tight: -0.01 },
-  labelDown: 48,
-  labelAlpha: 0.88,
+  timeLine: 0.98,
+  label: { size: 26, weight: 650, tight: -0.01 },
+  labelDown: 44,
+  labelAlpha: 0.86,
   row: { size: 24, weight: 650, tight: -0.02 },
-  rowsDown: 52,
-  rowLine: 38,
+  rowsDown: 50,
+  rowLine: 37,
   rowDot: 15,
   mark: { size: 25, weight: 800, tight: -0.035 },
-  markUp: 52,
+  markUp: 50,
   markAlpha: 0.95,
   /** Under the lettering, so that it holds over light water too. */
   text: { colour: 'rgba(0, 0, 0, 0.42)', blur: 14, down: 1 },
-  /** Over the water behind the lettering, where the day is so full that it stands there. */
-  shade: 0.2,
 };
 function capsule(record: DayRecord): Drawn {
   const A = CAPSULE,
     x = A.pad,
     y = A.pad,
     middle = x + A.W / 2,
-    share = fullness(record);
+    against = measure(record),
+    reached = !!record.goalSeconds && record.seconds >= record.goalSeconds;
   return {
     size: [A.W + A.pad * 2, A.H + A.pad * 2],
     draw(ink) {
-      around(ink, { x, y, W: A.W, H: A.H, round: A.W / 2 }, A.shadow);
-      vessel(ink, { x, y, W: A.W, H: A.H, round: A.W / 2 }, record.layers, share, {
-        glass: A.glass,
-        rim: A.rim,
-        least: A.least,
-      });
-
       const named = !!record.rows,
         lines = named ? [span(record.seconds)] : halves(record.seconds),
         time = fit(ink, lines, A.time, A.W - (named ? A.namedSide : A.side) * 2),
@@ -271,20 +280,65 @@ function capsule(record: DayRecord): Drawn {
         rows = (record.rows || []).slice(0, 3),
         more = (record.rows?.length || 0) - rows.length,
         bottom =
-          labelY + (rows.length ? A.rowsDown + (rows.length - (more ? 0 : 1)) * A.rowLine : 0);
-      if (A.H * (1 - share) < bottom) {
-        const shade = ink.createLinearGradient(0, y, 0, y + bottom + 90);
-        shade.addColorStop(0, alpha(BLACK, A.shade));
-        shade.addColorStop(bottom / (bottom + 90), alpha(BLACK, A.shade));
-        shade.addColorStop(1, alpha(BLACK, 0));
-        ink.save();
+          labelY + (rows.length ? A.rowsDown + (rows.length - (more ? 0 : 1)) * A.rowLine : 0),
+        // Lower where names take the room.
+        line = Math.min(A.line, 1 - (bottom + A.lineRoom) / A.H),
+        share = Math.min(1, record.seconds / against) * line;
+
+      around(ink, { x, y, W: A.W, H: A.H, round: A.W / 2 }, A.shadow);
+      vessel(ink, { x, y, W: A.W, H: A.H, round: A.W / 2 }, record.layers, share, {
+        glass: A.glass,
+        rim: A.rim,
+        least: A.least,
+      });
+
+      // The glass is marked where the water stands when the day is done, as a measure is.
+      const at = y + A.H * (1 - line),
+        wall = x + A.W,
+        says = span(against),
+        saysEnd = wall - A.notch.long - 12,
+        saysWide = wide(ink, says, A.notchSays);
+      if (reached) {
+        const { x: side, y: over, round } = A.reached,
+          point = getComputedStyle(document.documentElement);
         ink.beginPath();
-        ink.roundRect(x, y, A.W, A.H, A.W / 2);
-        ink.clip();
-        ink.fillStyle = shade;
-        ink.fillRect(x, y, A.W, A.H);
-        ink.restore();
-      }
+        ink.roundRect(
+          saysEnd - saysWide - side,
+          at - A.notchSays.size / 2 - over,
+          saysWide + side * 2,
+          A.notchSays.size + over * 2,
+          round,
+        );
+        ink.fillStyle = point.getPropertyValue('--point').trim() || '#cbfe42';
+        ink.fill();
+        say(
+          ink,
+          says,
+          saysEnd,
+          at + A.notchSays.size * 0.36,
+          A.notchSays,
+          point.getPropertyValue('--point-ink').trim() || BLACK,
+          'right',
+        );
+      } else if (!named)
+        // Beside a column of names and their times it would read as one more of them.
+        say(
+          ink,
+          says,
+          saysEnd,
+          at + A.notchSays.size * 0.36,
+          A.notchSays,
+          alpha(WHITE, A.notchAlpha),
+          'right',
+        );
+      ink.beginPath();
+      ink.moveTo(wall - 2, at);
+      ink.lineTo(wall - 2 - A.notch.long, at);
+      ink.lineWidth = A.notch.width;
+      ink.lineCap = 'round';
+      ink.strokeStyle = alpha(WHITE, reached ? 0.9 : A.notch.alpha);
+      ink.stroke();
+
       under(ink, A.text, () => {
         say(ink, record.date, middle, y + A.dateY, A.date, alpha(WHITE, A.dateAlpha), 'center');
         lines.forEach((line, i) =>

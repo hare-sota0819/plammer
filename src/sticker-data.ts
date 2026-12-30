@@ -187,10 +187,13 @@ export function dayRecord(
 export const isBlank = (record: Pick<DayRecord, 'seconds'>) => record.seconds < 60;
 
 /**
- * How full a day's water stands, 0 to 1: against its goal, or else against the next even number of
+ * What a day's water is measured against, in seconds: its goal, or else the next even number of
  * hours above it, so that a day without a goal is never full and a short one never looks it.
  */
-export function fullness({ seconds, goalSeconds }: Pick<DayRecord, 'seconds' | 'goalSeconds'>) {
-  const scale = goalSeconds || Math.max(4, Math.floor(seconds / 7200) * 2 + 2) * 3600;
-  return Math.min(1, seconds / scale);
+export function measure({ seconds, goalSeconds }: Pick<DayRecord, 'seconds' | 'goalSeconds'>) {
+  return goalSeconds || Math.max(4, Math.floor(seconds / 7200) * 2 + 2) * 3600;
+}
+/** How full a day's water stands against that, 0 to 1. */
+export function fullness(record: Pick<DayRecord, 'seconds' | 'goalSeconds'>) {
+  return Math.min(1, record.seconds / measure(record));
 }

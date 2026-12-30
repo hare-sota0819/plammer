@@ -3,6 +3,7 @@ import { useDraft } from './draft';
 import { arrangeProjects } from './order';
 import { usePhone } from './phone';
 import type { Session, Snapshot } from './types';
+import { formatDuration } from './statistics';
 import { Modal } from './ui';
 import { errors, recordDay, segments } from './utils';
 import { reportText, weekOf, weeklyReport, type Week } from './weekly-report';
@@ -181,6 +182,12 @@ export default function WeeklyReport({
               onChange={(event) => write(event.target.value)}
             />
           </div>
+        )}
+        {reports[week].unnamed >= 60 && (
+          <p className="form-hint report-left">
+            이름 없는 집중 {formatDuration(reports[week].unnamed)}은 넣지 않았어요. 이름을 붙이면
+            들어가요.
+          </p>
         )}
         <div className="modal-actions">
           {phone && 'share' in navigator && (

@@ -3,6 +3,7 @@
 // imports by full file name because the tests load this file directly with Node.
 import { daysOf, repeatText } from '../electron/repeat.mjs';
 import { formatDuration, secondsBetween, shiftDay, studyDay, studyDayStart } from './statistics.ts';
+import { LOOSE_KEY } from './subjects.ts';
 import type { Done, Plan, PlanSeries, Project, Session, Subject, Task } from './types';
 
 export type Week = 'this' | 'last';
@@ -35,6 +36,8 @@ export type WeeklyReport = {
   from: string;
   to: string;
   seconds: number;
+  /** Focus that was given no name (subjects.ts): it has nothing to be told by, so it is left out. */
+  unnamed: number;
   projects: ReportProject[];
 };
 
@@ -110,6 +113,13 @@ export function weeklyReport(
     if (days.length > 1 && task.repeat)
       return { on: days[0], text: repeatText(task.repeat, task.dueDate, { until: false }) };
     if (days.length) return { on: days[0], text: `${short(days[0])} 마감` };
+    // Due by the end of the week and still open then: it goes on into the next one. Late only
+    // once its day is over, which in a week that is not yet over it may not be.
+    if (task.dueDate && task.dueDate <= to)
+      return {
+        on: task.dueDate,
+        text: `${short(task.dueDate)} 마감${task.dueDate < (week === 'this' && today <= to ? today : ahead.from) ? ', 지연' : ''}`,
+      };
     if (comes(task.startDate)) return { on: task.startDate, text: `${short(task.startDate)} 시작` };
     const set = [
       ...(comes(task.queueDay) ? [task.queueDay] : []),
@@ -176,7 +186,7 @@ export function weeklyReport(
           notes: [
             // How far it is now says nothing about a week it was not finished in.
             ...(since ? [] : progress(task)),
-            ...(coming?.text.endsWith('마감') ? [coming.text] : []),
+            ...(coming?.text.includes('마감') ? [coming.text] : []),
           ],
           seconds,
         },
@@ -188,7 +198,9 @@ export function weeklyReport(
   }
   // Events that go by one name in one project are one thing, as in the statistics.
   const events = new Map<string, Placed>();
+  let unnamed = 0;
   data.subjects.forEach((subject, order) => {
+    if (subject.event.key === LOOSE_KEY) return void (unnamed = spent.get(subject.id) || 0);
     const home = homeOf(subject),
       title = oneLine(subject.title),
       seconds = spent.get(subject.id) || 0,
@@ -217,6 +229,7 @@ export function weeklyReport(
     from,
     to,
     seconds: secondsBetween(data.sessions, start, end),
+    unnamed,
     projects: [...groups.values()].filter(
       (one) => one.done.length || one.doing.length || one.next.length,
     ),
