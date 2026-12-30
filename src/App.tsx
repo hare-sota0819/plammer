@@ -948,7 +948,7 @@ export default function App() {
     project: projectOf,
     projectName: (task) => {
       const found = projectOf(task);
-      if (found?.isEvents && isSubject(task)) return calendarName(task);
+      if (found?.isEvents && isSubject(task)) return calendarName(task, data);
       return projectTitle(found).replace('[Coursework] ', '');
     },
     selectTask,

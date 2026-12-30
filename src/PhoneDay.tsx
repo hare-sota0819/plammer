@@ -9,7 +9,7 @@ import Empty from './Empty';
 import { Picture, projectPicture } from './pictures';
 import type { Plan, Task } from './types';
 import { isOn, isSubject } from './subjects';
-import { dayName, planDone } from './day-items';
+import { dayName, planDone, whereOf } from './day-items';
 import { placeItem } from './item-move';
 import { dayRange, daysBetween, duration, firstStart, recordDay, span, timeOf } from './utils';
 
@@ -386,6 +386,7 @@ export default function PhoneLine({
             waits={waits}
             current={current}
             others={others}
+            spot={item.event && (spotOf(item.event) || whereOf(item, ctx.data))}
           />
         );
         // After the last one the day goes on to its end.
@@ -611,6 +612,7 @@ function Words({
   waits,
   current,
   others,
+  spot,
 }: {
   item: Item;
   title?: string;
@@ -618,6 +620,8 @@ function Words({
   live: boolean;
   waits: string;
   current: Ctx['current'];
+  /** Where an event is, or which calendar it is from. */
+  spot?: string;
   /** What else was worked on while an event was on. */
   others: ReturnType<typeof besides>;
 }) {
@@ -641,7 +645,7 @@ function Words({
         {times}
         {item.kind === 'plan' &&
           ` · ${span((whole ? whole.endAt - whole.startAt : item.end - item.start) / 1000)}`}
-        {item.event && ` · ${spotOf(item.event) || item.event.calendar}`}
+        {spot && ` · ${spot}`}
       </span>
       <b>{title}</b>
       {waits && <span className="s">{waits}</span>}

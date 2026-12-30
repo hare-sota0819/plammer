@@ -3707,20 +3707,20 @@ test('Google Calendar: first run offers it, events join the timeline, plans are 
     await expect(settings.locator('.google-account')).toContainText(me);
     const shows = (name) => settings.locator('.google-calendars label', { hasText: name });
     await expect(settings.locator('.google-calendars label > span')).toHaveText([
-      '내 캘린더',
+      'Google 캘린더',
       '스터디',
       '대한민국의 휴일',
     ]);
     // Those ticked in Google Calendar are ticked here to begin with.
-    await expect(shows('내 캘린더').getByRole('checkbox')).toBeChecked();
+    await expect(shows('Google 캘린더').getByRole('checkbox')).toBeChecked();
     await expect(shows('스터디').getByRole('checkbox')).toBeChecked();
     await expect(shows('대한민국의 휴일').getByRole('checkbox')).not.toBeChecked();
     // Only calendars that can be written to take plans.
     await expect(settings.getByLabel('시간 계획을 넣을 캘린더').locator('option')).toHaveText([
-      `기본 캘린더 (${me})`,
+      'Google 캘린더',
       '스터디',
     ]);
-    await shows('내 캘린더').getByRole('checkbox').uncheck();
+    await shows('Google 캘린더').getByRole('checkbox').uncheck();
     await settings.getByRole('button', { name: '지금 동기화' }).click();
     await expect(settings.locator('.settings-message')).toContainText('동기화했어요');
     await settings.scrollIntoViewIfNeeded();

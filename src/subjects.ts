@@ -1,5 +1,5 @@
 import type { CalendarEvent, Project, Snapshot, Subject, Task } from './types';
-import { OWN_CALENDAR, OWN_COLOUR } from './own-events';
+import { calendarWords, OWN_CALENDAR, OWN_COLOUR } from './own-events';
 import { dayRange, recordDay } from './utils';
 
 /** What is kept apart from the lists: the focus on events, and the project of what is in none. */
@@ -69,7 +69,8 @@ export function shares(data: Kept) {
   return { colours: [...colours], of: (id?: string) => of.get(id || '') || '' };
 }
 /** Which calendar an event's focus is from, said where a task says its project. */
-export const calendarName = (subject: Subject) => subject.event.calendar || OWN_CALENDAR;
+export const calendarName = (subject: Subject, data: Pick<Snapshot, 'google'>) =>
+  subject.event.calendar ? calendarWords(subject.event.calendar, data.google) : OWN_CALENDAR;
 
 /** The project an event's focus counts for, '' for none. */
 export function linkOf(data: Kept, event: Pick<CalendarEvent, 'id' | 'key'>) {

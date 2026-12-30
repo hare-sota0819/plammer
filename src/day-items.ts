@@ -1,6 +1,6 @@
 import type { CalendarEvent, Done, Goal, Plan, Snapshot, Task } from './types';
 import { daysOf } from '../electron/repeat.mjs';
-import { ownBetween, ownById } from './own-events';
+import { calendarWords, ownBetween, ownById } from './own-events';
 import { isMac } from './platform';
 import { coloured, projectIn, taskIn } from './subjects';
 import {
@@ -63,7 +63,14 @@ export function planDone(data: Pick<Snapshot, 'dones'>, plan: Plan, task: Task) 
   return data.dones.some((done) => done.planId === plan.id) || (!plan.seriesId && task.completed);
 }
 function connectedEvents(data: Snapshot): CalendarEvent[] {
-  const { settings, apple, google, plans } = data;
+  const { settings, apple, google, plans } = data,
+    // With several accounts each one's own calendar says whose it is.
+    named = new Map(
+      google.calendars.map(({ id, title, own }) => [
+        id,
+        own ? calendarWords(title, google) : title,
+      ]),
+    );
   return [
     ...(isMac && settings.appleEnabled ? apple.events : []),
     ...(settings.googleEnabled && google.connected
@@ -71,7 +78,9 @@ function connectedEvents(data: Snapshot): CalendarEvent[] {
           (event) => !event.planId || !plans.some((plan) => plan.id === event.planId),
         )
       : []),
-  ].map((event) => coloured(data, event));
+  ].map((event) =>
+    coloured(data, { ...event, calendar: named.get(event.calendarId || '') || event.calendar }),
+  );
 }
 
 /**
@@ -287,8 +296,12 @@ export function whenOf(item: DayItem, key: string) {
   return `${at < start ? '전날 ' : ''}${timeOf(at)} – ${to > end ? '다음 날 ' : ''}${timeOf(to)}`;
 }
 /** Whose it is: the project's name, or the calendar's. */
-export function whereOf(item: DayItem, data: Snapshot) {
-  if (item.event) return item.event.calendar;
+export function whereOf(item: Pick<DayItem, 'event' | 'task'> & { kind: string }, data: Snapshot) {
+  // With no other calendar connected there is none to tell the app's own from.
+  if (item.event)
+    return item.event.id.startsWith('own:') && !data.google.connected && !isMac
+      ? ''
+      : item.event.calendar;
   if (item.kind === 'goal') return '목표';
   return projectTitle(data.projects.find((one) => one.id === item.task?.projectId));
 }

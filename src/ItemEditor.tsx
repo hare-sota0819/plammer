@@ -25,7 +25,7 @@ import RepeatField from './RepeatField';
 import TimeField, { minutesOf } from './TimeField';
 import { useDraft } from './draft';
 import { ASKED, fieldsOf, NAMELESS, ruleOf, ruleText, timesOf, type Fields } from './item-fields';
-import { EVENT_COLOURS, OWN_CALENDAR, OWN_COLOUR, ownOn } from './own-events';
+import { calendarWords, EVENT_COLOURS, OWN_CALENDAR, OWN_COLOUR, ownOn } from './own-events';
 import { canBegin, eventInput, subjectOf } from './subjects';
 import { usePhone } from './phone';
 import './item.css';
@@ -82,36 +82,51 @@ const alertWords = (minutes: number) =>
   ALERTS.find(([value]) => Number(value) === minutes)?.[1] || `${span(minutes * 60)} 전`;
 
 /** Where the last event was put, for the next one. */
-const LAST = 'archive:event-calendar';
-const lastCalendar = () => {
+const LAST = 'archive:event-calendar',
+  HERE = 'here';
+/** Where a new event goes to begin with: where the last one went, or else to Google. */
+function firstCalendar(options: Option[]) {
+  let last = '';
   try {
-    return localStorage.getItem(LAST) || '';
+    last = localStorage.getItem(LAST) || '';
   } catch {
-    return '';
+    /* as if there had been none */
   }
-};
+  if (last === HERE) return '';
+  return (options.find((one) => one.value === last && last) || options[0]).value;
+}
 const keepCalendar = (id: string) => {
   try {
-    localStorage.setItem(LAST, id);
+    localStorage.setItem(LAST, id || HERE);
   } catch {
     /* the next one simply starts in the app's own calendar */
   }
 };
-/** The calendars an event can be put in. */
+/** Where an event can be kept, each said as what choosing it does. An account's own one is first. */
 export function calendarsOf(data: Ctx['data']): Option[] {
-  const on = data.settings.googleEnabled && data.google.connected;
+  const { google, settings } = data,
+    on = settings.googleEnabled && google.connected,
+    many = google.accounts.length > 1;
   return [
-    { value: '', label: OWN_CALENDAR, color: OWN_COLOUR },
     ...(on
-      ? data.google.calendars
+      ? google.calendars
           .filter((calendar) => calendar.writable)
-          .map((calendar) => ({
-            value: calendar.id,
-            label: calendar.title,
-            color: calendar.color,
-            group: 'Google 캘린더',
-          }))
+          .sort((a, b) => +!!b.own - +!!a.own)
+          .map((calendar) => {
+            const name = calendarWords(calendar.title, google);
+            return {
+              value: calendar.id,
+              label:
+                calendar.own && !many
+                  ? 'Google 캘린더에 저장'
+                  : calendar.own
+                    ? `${name}에 저장`
+                    : `‘${name}’에 저장`,
+              color: calendar.color,
+            };
+          })
       : []),
+    { value: '', label: `${OWN_CALENDAR}에만 저장`, color: OWN_COLOUR },
   ];
 }
 /** An event still to be made, as a thing of the day it is for. */
@@ -191,8 +206,7 @@ export default function ItemEditor({
   const [was, setWas] = useState(item),
     [start0] = useState(() => {
       const fields = fieldsOf(was, data);
-      if (making && calendars.some((one) => one.value === lastCalendar()))
-        fields.calendar = lastCalendar();
+      if (making) fields.calendar = firstCalendar(calendars);
       return making ? { ...fields, ...like } : fields;
     }),
     base = making ? start0 : fieldsOf(was, data),
@@ -426,8 +440,12 @@ export default function ItemEditor({
       const there = await command<EventEdit>('event:carry', { id, calendarId: form.calendar });
       draft.clear();
       onDone(there.repeats ? '' : there.event!.id, form.allDay ? form.day1 : recordDay(start));
-      const name = calendars.find((one) => one.value === form.calendar)?.label || OWN_CALENDAR;
-      return ctx.toast(`‘${name}’ 캘린더로 옮겼어요.`);
+      const to = data.google.calendars.find((one) => one.id === form.calendar);
+      return ctx.toast(
+        to
+          ? `${calendarWords(to.title, data.google).replace(/^(?!Google)(.*)$/, '‘$1’ 캘린더')}로 옮겼어요.`
+          : `${OWN_CALENDAR}로 옮겼어요. Google 캘린더에는 이제 없어요.`,
+      );
     }
     draft.clear();
     if (!result) {
@@ -760,7 +778,7 @@ export default function ItemEditor({
       />
       {near && (
         <p className="item-hint">
-          Google 캘린더에서는 가장 비슷한 기본색으로 보여요.
+          Google 캘린더에서는 가장 비슷한 기본색으로 보여요.{' '}
           {there?.mine && (
             <button
               type="button"
@@ -832,8 +850,8 @@ export default function ItemEditor({
         <>
           {calendarOptions.length > 1 && (
             <ChoiceRow
-              label="캘린더"
-              title="캘린더"
+              label="저장할 곳"
+              title="저장할 곳"
               icon={<CalendarDays size={20} />}
               required
               disabled={busy}
@@ -894,9 +912,9 @@ export default function ItemEditor({
       ) : (
         <>
           {calendarOptions.length > 1 && (
-            <Line label="캘린더">
+            <Line label="저장할 곳">
               <Choice
-                title="캘린더"
+                title="저장할 곳"
                 disabled={busy}
                 value={form.calendar}
                 onChange={(calendar) => set({ calendar })}
@@ -1305,11 +1323,14 @@ export default function ItemEditor({
       {plan?.googleEventId && kind === 'plan' && (
         <div className="item-lines more">
           <Line label="캘린더">
-            {data.google.calendars.find(
-              (one) =>
-                one.id === plan.googleCalendarId ||
-                (one.primary && (plan.googleCalendarId || 'primary') === 'primary'),
-            )?.title || 'Google 캘린더'}
+            {calendarWords(
+              data.google.calendars.find(
+                (one) =>
+                  one.id === plan.googleCalendarId ||
+                  (one.primary && (plan.googleCalendarId || 'primary') === 'primary'),
+              )?.title || 'Google 캘린더',
+              data.google,
+            )}
             에도 있어요
           </Line>
         </div>

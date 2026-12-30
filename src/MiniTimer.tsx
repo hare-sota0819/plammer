@@ -136,7 +136,7 @@ export default function MiniTimer({ data, now, error, command, clearError }: Pro
   const project = projectIn(data, task);
   const projectName = project
     ? project.isEvents && isSubject(task)
-      ? calendarName(task)
+      ? calendarName(task, data)
       : project.isInbox
         ? '미분류'
         : project.name.replace('[Coursework] ', '')

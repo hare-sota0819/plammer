@@ -23,7 +23,7 @@ import { CAP, dayLine, GAP, overOf, tall, type DayLine, type Row } from './day-l
 import { useCarry } from './day-carry';
 import { Picture, projectPicture } from './pictures';
 import { dayGoal } from './day-goal';
-import { freeHour, planDone } from './day-items';
+import { freeHour, planDone, whereOf } from './day-items';
 import { isOn, isSubject, shares, subjectOf, taskIn } from './subjects';
 import { dropPlan, itemMenu as eventMenu, lengthMenu } from './item-menu';
 import { CalendarClock, CalendarPlus, ChevronRight, Clock, Plus } from 'lucide-react';
@@ -612,7 +612,7 @@ export default function DayView({
     const title = item.event?.title || task?.title || '보관한 업무',
       link = item.event && task ? ctx.project(task) : undefined,
       where = item.event
-        ? [link && !link.isEvents ? ctx.projectName(task) : item.event.calendar, spotOf(item.event)]
+        ? [link && !link.isEvents ? ctx.projectName(task) : whereOf(item, data), spotOf(item.event)]
             .filter(Boolean)
             .join(' · ')
         : ctx.projectName(task),

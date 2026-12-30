@@ -1,5 +1,6 @@
 import { useState, type CSSProperties } from 'react';
 import type { Snapshot } from './types';
+import { calendarWords } from './own-events';
 import { Choice, Section, Toggle } from './StudySettings';
 import { errors } from './utils';
 
@@ -207,7 +208,7 @@ export default function GoogleSettings({ data }: { data: Snapshot }) {
                         checked={ticks[calendar.id] ?? shows(calendar)}
                         onChange={(event) => tick(calendar.id, event.target.checked)}
                       />
-                      <span>{calendar.own ? '내 캘린더' : calendar.title}</span>
+                      <span>{calendar.own ? 'Google 캘린더' : calendar.title}</span>
                       {!calendar.writable && <small>보기만</small>}
                     </label>
                   ))}
@@ -225,10 +226,10 @@ export default function GoogleSettings({ data }: { data: Snapshot }) {
             label="시간 계획을 넣을 캘린더"
             value={settings.googlePlanCalendarId || ''}
             options={[
-              ['', `기본 캘린더${primary ? ` (${primary.title})` : ''}`],
+              ['', primary ? calendarWords(primary.title, google) : 'Google 캘린더'],
               ...google.calendars
                 .filter((calendar) => calendar.writable && !calendar.primary)
-                .map(({ id, title }) => [id, title] as [string, string]),
+                .map(({ id, title }) => [id, calendarWords(title, google)] as [string, string]),
             ]}
             onChange={(googlePlanCalendarId) => save({ googlePlanCalendarId })}
           />
