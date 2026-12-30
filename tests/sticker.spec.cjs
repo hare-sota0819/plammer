@@ -73,7 +73,9 @@ test('the day is copied and saved as a picture with nothing behind it', async ()
     await expect(page.getByText('스티커를 복사했어요.')).toBeVisible();
     const copied = await look();
     expect(copied.corner).toBe(0);
-    expect(copied.amber).toBeGreaterThan(0.15);
+    // Two hours against a measure of four: the water stands at half its line, under the lettering.
+    expect(copied.amber).toBeGreaterThan(0.1);
+    expect(copied.amber).toBeLessThan(0.3);
     expect(copied.height).toBeGreaterThan(1200);
 
     await app.evaluate(({ dialog }, to) => {
