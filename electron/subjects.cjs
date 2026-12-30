@@ -8,6 +8,12 @@ const { randomUUID } = require('node:crypto');
 // Where the subjects are that were put in no project. Always this one, in every file.
 const EVENT_PROJECT = 'focus-on-events';
 const OWN_COLOUR = '#5b7bb4';
+// The focus nobody has said the purpose of yet is kept the same way, under one subject that is of
+// no event. Known by its key in the app and by its id in every file, so that records moved from one
+// computer to another meet again, and a version from before it reads them as an event's.
+const LOOSE_KEY = 'loose',
+  LOOSE_TASK = 'focus-without-a-name',
+  LOOSE_TITLE = '이름 없는 집중';
 const isColour = (value) => /^#[0-9a-f]{6}$/i.test(value || '');
 
 /**
@@ -68,6 +74,7 @@ const subjectMethods = {
   },
   /** The subject of an event, made the first time it is asked for, and brought up to date. */
   ensureSubject(input) {
+    if (input?.key === LOOSE_KEY) return this.ensureLoose();
     const event = cleanSubject(input),
       found = this.subjectOf({ key: event.key });
     if (found) {
@@ -82,6 +89,22 @@ const subjectMethods = {
         .run(id, event.key, event.color, event.calendar);
       return this.subjectOf({ id });
     });
+  },
+  /** What focus without a name is recorded under, made the first time there is some. */
+  ensureLoose() {
+    return (
+      this.subjectOf({ key: LOOSE_KEY }) ||
+      this.within(() => {
+        this.addTask({ id: LOOSE_TASK, title: LOOSE_TITLE, projectId: this.ensureEventProject() });
+        this.db
+          .prepare('INSERT INTO event_tasks(taskId,eventKey) VALUES(?,?)')
+          .run(LOOSE_TASK, LOOSE_KEY);
+        return this.subjectOf({ key: LOOSE_KEY });
+      })
+    );
+  },
+  isLoose(taskId) {
+    return !!taskId && this.subjectOf({ id: taskId })?.event.key === LOOSE_KEY;
   },
   /** Takes over what an event is called and coloured now. Resolves to whether anything was new. */
   renewSubject(subject, { title, color, calendar }) {
@@ -104,7 +127,11 @@ const subjectMethods = {
    * rest: the name most of its days have is the event's.
    */
   renewSubjects(events) {
-    const wanted = new Map(this.subjects().map((subject) => [subject.event.key, subject]));
+    const wanted = new Map(
+      this.subjects()
+        .filter((subject) => subject.event.key !== LOOSE_KEY)
+        .map((subject) => [subject.event.key, subject]),
+    );
     if (!wanted.size) return false;
     const seen = new Map();
     for (const event of events) {
@@ -127,7 +154,7 @@ const subjectMethods = {
   /** What the app keeps about an event for itself: the project its focus counts for, and a colour. */
   setSubject(id, { projectId, tint }) {
     const subject = this.subjectOf({ id });
-    if (!subject) throw new Error('일정을 찾을 수 없어요.');
+    if (!subject || subject.event.key === LOOSE_KEY) throw new Error('일정을 찾을 수 없어요.');
     if (projectId !== undefined) {
       if (projectId && !this.projects().some((one) => one.id === projectId && !one.archived))
         throw new Error('프로젝트를 선택해 주세요.');
@@ -183,6 +210,17 @@ const subjectMethods = {
    * no event's becomes a subject of its own, and two of the same event become one.
    */
   settleSubjects() {
+    // A version that took it for a task may have moved it, finished it or called it something else.
+    if (this.db.prepare('SELECT id FROM tasks WHERE id=?').get(LOOSE_TASK)) {
+      this.db
+        .prepare('UPDATE tasks SET projectId=?, title=?, completed=0, archived=0 WHERE id=?')
+        .run(this.ensureEventProject(), LOOSE_TITLE, LOOSE_TASK);
+      this.db
+        .prepare(
+          'INSERT INTO event_tasks(taskId,eventKey) VALUES(?,?) ON CONFLICT(taskId) DO UPDATE SET eventKey=excluded.eventKey',
+        )
+        .run(LOOSE_TASK, LOOSE_KEY);
+    }
     this.db
       .prepare(
         "INSERT INTO event_tasks(taskId,eventKey) SELECT id,'' FROM tasks WHERE projectId=? AND id NOT IN (SELECT taskId FROM event_tasks)",
@@ -207,4 +245,4 @@ const subjectMethods = {
   },
 };
 
-module.exports = { subjectMethods, cleanSubject, EVENT_PROJECT, OWN_COLOUR };
+module.exports = { subjectMethods, cleanSubject, EVENT_PROJECT, OWN_COLOUR, LOOSE_KEY };

@@ -451,7 +451,7 @@ function DayList({
             ))}
           </div>
           {focus.slice(0, 3).map((one) => (
-            <p key={one.id} className="focus-task">
+            <p key={one.id} className={`focus-task${one.unnamed ? ' unnamed' : ''}`}>
               <span>{one.title}</span>
               <span className="num">{one.seconds < 60 ? '1분 미만' : span(one.seconds)}</span>
             </p>

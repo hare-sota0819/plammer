@@ -363,7 +363,7 @@ export function sessionsCsv(source: Source, startHour = 0) {
   ];
   for (const session of [...source.sessions].sort((a, b) => a.startedAt - b.startedAt)) {
     const task = tasks.get(session.taskId),
-      project = task ? projects.get(task.projectId) : undefined;
+      project = task && !unnamed(task) ? projects.get(task.projectId) : undefined;
     rows.push([
       studyDay(session.startedAt, startHour),
       stamp(session.startedAt),
@@ -414,6 +414,10 @@ const compact = (summary: Summary) => ({
   ),
 });
 
+/** Time nobody has said the purpose of yet (electron/subjects.cjs): in no project, and no event. */
+const unnamed = (task?: Task) =>
+  !!task && 'event' in task && (task as Subject).event.key === 'loose';
+
 const PRIORITY_NAMES: ('optional' | 'normal' | 'must')[] = ['optional', 'normal', 'must'];
 
 /** A compact, self-describing summary meant to be handed to an AI assistant or a script. */
@@ -459,12 +463,20 @@ export function aiSummary(source: Source, settings: Preferences, now: number) {
       })),
     // Focus that went into events of a calendar; they are no tasks, with nothing to be done.
     events: source.tasks
-      .filter((task): task is Subject => 'event' in task && totals.has(task.id))
+      .filter((task): task is Subject => 'event' in task && !unnamed(task) && totals.has(task.id))
       .sort((a, b) => totals.get(b.id)! - totals.get(a.id)!)
       .slice(0, 100)
       .map((task) => ({
         title: task.title,
         project: projects.get(task.projectId)?.name || '',
+        totalFocusSeconds: Math.round(totals.get(task.id)!),
+      })),
+    // Focus that was timed with nothing chosen and has not been given a name since.
+    unnamed: source.tasks
+      .filter((task) => unnamed(task) && totals.has(task.id))
+      .map((task) => ({
+        title: task.title,
+        project: '',
         totalFocusSeconds: Math.round(totals.get(task.id)!),
       })),
     tasks: source.tasks
@@ -541,6 +553,14 @@ export function aiMarkdown(source: Source, settings: Preferences, now: number) {
         .slice(0, 15)
         .map((event) => `- ${event.title}: ${formatDuration(event.totalFocusSeconds)}`),
     );
+  if (data.unnamed.length)
+    lines.push(
+      '',
+      ...data.unnamed.map(
+        (one) =>
+          `아직 무엇을 했는지 적지 않은 시간(${one.title}): ${formatDuration(one.totalFocusSeconds)}`,
+      ),
+    );
   // Must-do tasks lead the list, so a reader with little room still sees what matters.
   const rank = { must: 0, normal: 1, optional: 2 };
   const open = data.tasks
@@ -570,7 +590,8 @@ ${__APP_NAME__} 앱이 만든 공부 기록 파일입니다. 사람이 보는 �
   mode(pomo 뽀모도로 / free 자율 측정 / manual 직접 입력·수정), project, task, tags,
   task_completed, session_id, step(세션에서 고른 단계, 없으면 빈칸)
   일정에서 집중한 기록은 task가 일정 이름이고, 프로젝트를 정하지 않았으면 project가 "일정"입니다.
-- ${__APP_FILE__}-summary.json: 최근 7일·30일 집계와 업무 목록, 집중한 일정(events)입니다. 시간은 모두 초 단위이고,
+  업무를 고르지 않고 잰 뒤 아직 이름을 붙이지 않은 기록은 task가 "이름 없는 집중"이고 project가 비어 있습니다.
+- ${__APP_FILE__}-summary.json: 최근 7일·30일 집계와 업무 목록, 집중한 일정(events), 이름을 붙이지 않은 시간(unnamed)입니다. 시간은 모두 초 단위이고,
   업무의 startDate는 시작일, dueDate는 마감일이며 정하지 않았으면 null입니다.
   업무의 priority는 must(꼭) / normal(보통) / optional(여유 되면), postponedCount는 미룬 횟수입니다.
   byHourOfDay는 0시~23시, byWeekday는 mon~sun 합계입니다.

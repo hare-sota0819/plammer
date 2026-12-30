@@ -499,6 +499,18 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
+/* What is being timed has no name yet: a field to press where it would stand. */
+.phone .timer-bar.open .bar-open.ask b {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 9px 20px;
+  border-radius: 12px;
+  background: var(--bar-rail);
+  font-size: 18px;
+  line-height: 26px;
+}
 .phone .timer-bar.open .bar-open small {
   margin-top: 6px;
   font-size: 15px;

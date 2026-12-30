@@ -77,9 +77,7 @@ class Timer {
     this.state = {
       id: randomUUID(),
       taskId,
-      // The step chosen for this task, if it is still open. Optional: most sessions have none.
-      stepId:
-        (task.steps || []).find((step) => step.id === task.activeStep && !step.done)?.id || '',
+      stepId: this.stepOf(task),
       mode,
       targetSeconds: mode === 'pomo' ? minutes * 60 : 0,
       ...(event ? { event, until: event.end > now ? event.end : 0 } : {}),
@@ -94,7 +92,14 @@ class Timer {
     this.emit();
     return this.snapshot();
   }
-  /** The event being timed was changed: it is another one's now, or goes on for longer. */
+  /** The step chosen for a task, if it is still open. Optional: most sessions have none. */
+  stepOf(task) {
+    return (task?.steps || []).find((step) => step.id === task.activeStep && !step.done)?.id || '';
+  }
+  /**
+   * What is being timed is another one's now, because its event was changed or it was given a name;
+   * or the event goes on for longer.
+   */
   aim({ taskId, event }) {
     const t = this.state;
     if (!t) return;
@@ -102,6 +107,7 @@ class Timer {
       // Whose it was: taking the change back gives it to that one again.
       t.before = t.taskId;
       t.taskId = taskId;
+      t.stepId = this.stepOf(this.store.task(taskId));
     }
     if (event && t.event) {
       t.event = event;

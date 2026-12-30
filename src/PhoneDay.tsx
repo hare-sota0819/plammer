@@ -8,7 +8,7 @@ import { extra, overlap, overOf, tall } from './day-layout';
 import Empty from './Empty';
 import { Picture, projectPicture } from './pictures';
 import type { Plan, Task } from './types';
-import { isOn, isSubject } from './subjects';
+import { isLoose, isOn, isSubject } from './subjects';
 import { dayName, planDone, whereOf } from './day-items';
 import { placeItem } from './item-move';
 import { dayRange, daysBetween, duration, firstStart, recordDay, span, timeOf } from './utils';
@@ -338,7 +338,8 @@ export default function PhoneLine({
           over = overOf(item),
           height = tall(item.length, CAP) + extra(item.length, over, CAP);
         const project = ctx.project(task),
-          appointment = item.kind === 'event' || isSubject(task),
+          unnamed = item.kind === 'loose' && isLoose(task),
+          appointment = item.kind === 'event' || (isSubject(task) && !unnamed),
           picture = projectPicture(project, task?.title),
           // An event that is on is begun from its own row, as a chosen plan is on a computer.
           begins =
@@ -349,9 +350,11 @@ export default function PhoneLine({
           others = besides(item);
         // Without a plan or a countdown there is nothing to fall short of: it is all of itself.
         const share =
-          item.kind === 'loose' && !(live && item.length > seconds * 1000 + MINUTE)
-            ? 1
-            : (seconds * 1000) / Math.max(MINUTE, item.length);
+          unnamed && !live
+            ? 0
+            : item.kind === 'loose' && !(live && item.length > seconds * 1000 + MINUTE)
+              ? 1
+              : (seconds * 1000) / Math.max(MINUTE, item.length);
         const end = reach[index],
           gap = next ? next.from - end : 0,
           inside = index === at && (live || now < item.to),
@@ -377,6 +380,9 @@ export default function PhoneLine({
           item.kind === 'loose'
             ? [...new Set(item.parts.map((part) => part.task?.title || '보관한 업무'))].join(', ')
             : item.event?.title || task?.title;
+        /** A time without a name asks for one. */
+        const open = (from: HTMLElement) =>
+          ctx.nameTime([item.parts[0].session?.id || current!.id], from);
         const words = (
           <Words
             item={item}
@@ -401,7 +407,7 @@ export default function PhoneLine({
         return (
           <Fragment key={item.key}>
             <div
-              className={`pd-row ${item.kind} pc${done ? ' done' : ''}${live ? ' live' : ''}${behind ? ' behind' : ''}${behind && waits ? ' passed' : ''}${inside ? ' inside' : ''}${height > 110 ? ' high' : ''}${slot ? ' slot' : ''}`}
+              className={`pd-row ${item.kind} pc${done ? ' done' : ''}${live ? ' live' : ''}${behind ? ' behind' : ''}${behind && waits ? ' passed' : ''}${inside ? ' inside' : ''}${height > 110 ? ' high' : ''}${slot ? ' slot' : ''}${unnamed ? ' unnamed' : ''}`}
               style={
                 {
                   ...pc(item.event?.color || project?.color),
@@ -435,7 +441,9 @@ export default function PhoneLine({
                   onClick={(press) =>
                     item.event
                       ? ctx.cards.hold(press.currentTarget, day, item.event.id)
-                      : task && ctx.selectTask(task)
+                      : unnamed
+                        ? open(press.currentTarget)
+                        : task && ctx.selectTask(task)
                   }
                   onContextMenu={onMenu(item)}
                 >
@@ -463,7 +471,9 @@ export default function PhoneLine({
                   onClick={(press) =>
                     item.event
                       ? ctx.cards.hold(press.currentTarget, day, item.event.id)
-                      : ctx.selectTask(task!)
+                      : unnamed
+                        ? open(press.currentTarget)
+                        : ctx.selectTask(task!)
                   }
                   onContextMenu={onMenu(item)}
                 >

@@ -33,6 +33,7 @@ import {
   Play,
   Plus,
   Save,
+  Scissors,
   Sunrise,
   Target,
   Timer,
@@ -70,7 +71,8 @@ const ICONS: [RegExp, ReactNode][] = [
   [/구성 불러오기/, <LayoutTemplate />],
   [/구성 링크/, <Link />],
   [/내보내기/, <Download />],
-  [/수정|바꾸기|고치기/, <Pencil />],
+  [/나누기/, <Scissors />],
+  [/수정|바꾸기|고치기|이름 붙이기/, <Pencil />],
   [/^새 |추가/, <Plus />],
   [/열기/, <ArrowUpRight />],
 ];

@@ -602,7 +602,7 @@ export default function StudySettings({
       <Section page="desktop" title="데스크톱">
         <Toggle
           label="전역 단축키"
-          hint={`일시정지·계속 ${keys(data.shortcuts.toggle)} · 종료 ${keys(data.shortcuts.stop)} · 미니 타이머 ${keys(data.shortcuts.widget)}`}
+          hint={`시작·일시정지·계속 ${keys(data.shortcuts.toggle)} · 종료 ${keys(data.shortcuts.stop)} · 미니 타이머 ${keys(data.shortcuts.widget)}`}
           checked={settings.shortcuts}
           onChange={(value) => update({ shortcuts: value })}
         />

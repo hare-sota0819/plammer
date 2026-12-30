@@ -529,7 +529,7 @@ class Store {
   }
   addTask(input) {
     const t = {
-      id: randomUUID(),
+      id: input.id || randomUUID(),
       projectId: input.projectId,
       title: input.title.trim(),
       notes: input.notes || '',
@@ -964,20 +964,23 @@ class Store {
   /**
    * Corrects a record: which task it was for, and when it was. New times replace its pauses with
    * one continuous block, so it is stored like a manual entry; a record whose times stay as they
-   * were keeps the way it was measured.
+   * were keeps the way it was measured. With `newTask` the task is made along with it.
    */
-  updateSession(id, { taskId, startedAt, endedAt }, { now = Date.now() } = {}) {
+  updateSession(id, { taskId, newTask, startedAt, endedAt }, { now = Date.now() } = {}) {
     const session = this.db.prepare('SELECT * FROM sessions WHERE id=?').get(id);
     if (!session) throw new Error('집중 기록을 찾을 수 없어요.');
     const moved =
       (startedAt !== undefined && startedAt !== session.startedAt) ||
       (endedAt !== undefined && endedAt !== session.endedAt);
-    if (taskId !== undefined && (typeof taskId !== 'string' || !this.task(taskId)))
+    const title = newTask ? this.checkNewTask(newTask) : '';
+    if (!newTask && taskId !== undefined && (typeof taskId !== 'string' || !this.task(taskId)))
       throw new Error('기록을 연결할 업무를 선택해 주세요.');
     const from = startedAt ?? session.startedAt,
       to = endedAt ?? session.endedAt;
     if (moved) this.checkRecordTimes(from, to, now, id);
     this.within(() => {
+      if (newTask)
+        taskId = this.addLocalTask({ title, projectId: this.projectId(newTask.projectId) }).id;
       if (moved)
         this.db
           .prepare(
@@ -991,6 +994,46 @@ class Store {
       }
     });
     return this.sessions().find((item) => item.id === id);
+  }
+  /**
+   * Makes two records of one, at a moment inside it. A pause around that moment is in neither, and
+   * both stay what they were a record of. Resolves to { first, second }.
+   */
+  splitSession(id, at) {
+    const session = this.sessions().find((item) => item.id === id);
+    if (!session) throw new Error('집중 기록을 찾을 수 없어요.');
+    if (!Number.isFinite(at) || at <= session.startedAt || at >= session.endedAt)
+      throw new Error('기록이 시작하고 끝난 사이에서 골라 주세요.');
+    const { segments } = session,
+      before = segments
+        .filter((part) => part.start < at)
+        .map((part) => ({ ...part, end: Math.min(part.end, at) })),
+      after = segments
+        .filter((part) => part.end > at)
+        .map((part) => ({ ...part, start: Math.max(part.start, at) })),
+      sum = (parts) => parts.reduce((all, part) => all + (part.end - part.start) / 1000, 0);
+    if (sum(before) < 60 || sum(after) < 60)
+      throw new Error('나눈 양쪽에 집중한 시간이 1분은 있어야 해요.');
+    const first = {
+        ...session,
+        endedAt: before.at(-1).end,
+        seconds: sum(before),
+        segments: before,
+      },
+      second = {
+        ...session,
+        id: randomUUID(),
+        startedAt: after[0].start,
+        seconds: sum(after),
+        segments: after,
+      };
+    this.within(() => {
+      this.db
+        .prepare('UPDATE sessions SET endedAt=?, seconds=?, segments=? WHERE id=?')
+        .run(first.endedAt, first.seconds, JSON.stringify(first.segments), id);
+      this.addSession(second);
+    });
+    return { first, second };
   }
   updateSessionTimes(id, startedAt, endedAt, options) {
     return this.updateSession(id, { startedAt, endedAt }, options);

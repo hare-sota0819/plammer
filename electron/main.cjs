@@ -157,10 +157,9 @@ else {
         onChange: broadcast,
         overtime: () => !!extras?.prefs().overtime,
         onOvertime: (state) => {
-          const task = store.task(state.taskId);
           notify(
             state.event ? '일정 끝' : '목표 시간 도달',
-            `${task?.title || '업무'} · 계속 측정하고 있어요.`,
+            `${named(state.taskId)}계속 측정하고 있어요.`,
           );
           play('complete');
           notice(
@@ -170,10 +169,9 @@ else {
           );
         },
         onComplete: (session) => {
-          const task = store.task(session.taskId);
           notify(
             '집중 완료',
-            `${task?.title || '업무'} · ${Math.round(session.seconds / 60)}분 집중했어요.`,
+            `${named(session.taskId)}${Math.round(session.seconds / 60)}분 집중했어요.`,
           );
           play('complete');
           notice(
@@ -538,6 +536,9 @@ function notify(title, body) {
   }
   if (Notification.isSupported()) new Notification({ title, body, silent: quiet }).show();
 }
+/** What a notification begins with: the task's name, if what was timed has been given one. */
+const named = (taskId) =>
+  store.isLoose(taskId) ? '' : `${store.task(taskId)?.title || '업무'} · `;
 // The main window plays the chosen in-app sound; it keeps running while hidden in the tray.
 function play(kind) {
   if (testing || !mainWindow || mainWindow.isDestroyed()) return;
@@ -785,6 +786,18 @@ function widgetProjects() {
       : [{ label: '프로젝트가 없어요. 메인 창에서 만들어 주세요.', enabled: false }]),
   ];
 }
+/** Pauses the session, goes on with it, or begins one with nothing chosen where there is none. */
+const playItem = (state) => ({
+  label: !state ? '바로 시작' : state.status === 'running' ? '일시정지' : '계속하기',
+  click: () => {
+    if (timer.state?.status === 'running') timer.pause();
+    else if (timer.state) timer.resume();
+    else {
+      extras.startLoose();
+      broadcast();
+    }
+  },
+});
 /**
  * Starts timing a task from the mini timer. A session already running is saved first and the
  * new one keeps its way of measuring; otherwise the defaults from settings apply.
@@ -1146,11 +1159,7 @@ function updateTray() {
       { label: `${brand.name} 열기`, click: showMain },
       { label: '미니 타이머', click: showWidget },
       { type: 'separator' },
-      {
-        label: t?.status === 'running' ? '일시정지' : '계속하기',
-        enabled: !!t,
-        click: () => (timer.state?.status === 'running' ? timer.pause() : timer.resume()),
-      },
+      playItem(t),
       { label: '세션 종료', enabled: !!t, click: () => stopSession() },
       { type: 'separator' },
       { label: `${brand.name} 종료`, click: () => app.quit() },
@@ -1221,11 +1230,7 @@ function setupIPC() {
           popupWidgetMenu([
             { label: '메인 앱 열기', click: showMain },
             { type: 'separator' },
-            {
-              label: active?.status === 'running' ? '일시정지' : '계속하기',
-              enabled: !!active,
-              click: () => (active?.status === 'running' ? timer.pause() : timer.resume()),
-            },
+            playItem(active),
             { label: '세션 종료', enabled: !!active, click: () => stopSession() },
             {
               label: '+5분 연장',
@@ -1287,6 +1292,7 @@ function setupIPC() {
           popupWidgetMenu([
             { label: widgetHint(), enabled: false },
             { type: 'separator' },
+            ...(timer.state ? [] : [playItem(null)]),
             ...widgetProjects(),
           ]);
           break;
@@ -1306,6 +1312,7 @@ function setupIPC() {
               : [
                   { label: widgetHint(), enabled: false },
                   { type: 'separator' },
+                  ...(timer.state ? [] : [playItem(null)]),
                   ...widgetProjects(),
                 ],
           );

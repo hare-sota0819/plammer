@@ -130,6 +130,9 @@ class Journal {
       this.db.exec('ROLLBACK TO journal_turn; RELEASE journal_turn');
       this.mark(0);
       this.db.prepare('DELETE FROM journal WHERE step=?').run(next);
+      // A task made in the step has been worked on since, and a record keeps its task.
+      if (/FOREIGN KEY/i.test(error.message))
+        throw new Error('그 뒤에 남긴 기록이 있어서 되돌릴 수 없어요.');
       throw error;
     }
     from.splice(at, 1);

@@ -489,6 +489,7 @@ export type DialogState =
     }
   | { type: 'planDetail'; plan: Plan }
   | { type: 'editSession'; session: Session }
+  | { type: 'splitSession'; session: Session }
   // `goal`: the one to change; left out, all of them are listed.
   | { type: 'goal'; goal?: Goal; fresh?: boolean }
   | { type: 'settings'; page?: SettingsPage }

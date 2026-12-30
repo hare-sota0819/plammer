@@ -26,7 +26,7 @@ import { OVERLAY, swallowTap } from './overlay';
 import { useDimmed, usePhone } from './phone';
 import { isMac, settingsLabel } from './platform';
 import { readDay } from './read-day';
-import { projectIn, subjectOf } from './subjects';
+import { isLoose, projectIn, subjectOf } from './subjects';
 import { dayKey, periodText, projectTitle, recordDay, span, timeOf } from './utils';
 import './finder.css';
 
@@ -40,6 +40,8 @@ type Found = {
   color?: string;
   icon?: ReactNode;
   done?: boolean;
+  /** Time that has no name yet. */
+  unnamed?: boolean;
   go: () => void;
 };
 const DAY = 86400000,
@@ -254,6 +256,7 @@ export default function Finder({
           note: `${dayName(recordDay(session.startedAt))} ${timeOf(session.startedAt)} – ${timeOf(session.endedAt)}`,
           end: span(session.seconds),
           color: projectIn(data, named.get(session.taskId))?.color || '#8a8a88',
+          unnamed: isLoose(named.get(session.taskId)),
           go: () => go.day(recordDay(session.startedAt)),
         })),
     );
@@ -357,7 +360,7 @@ export default function Finder({
               role="option"
               aria-selected={index === active}
               tabIndex={-1}
-              className={`finder-row pc${one.done ? ' done' : ''}`}
+              className={`finder-row pc${one.done ? ' done' : ''}${one.unnamed ? ' unnamed' : ''}`}
               style={{ '--pc': one.color || '#8a8a88' } as CSSProperties}
               onPointerMove={(event) =>
                 event.pointerType === 'mouse' && index !== active && setAt(index)

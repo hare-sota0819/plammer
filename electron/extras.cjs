@@ -84,6 +84,19 @@ function createExtras({
     return timer.start(task.id, p.defaultMode, p.defaultMinutes);
   }
 
+  /** Starts timing with nothing chosen: what it was for is said later, or never. */
+  function startLoose({ mode, minutes } = {}) {
+    const p = prefs();
+    if (timer.state) throw new Error('현재 세션을 종료한 후 새 세션을 시작해 주세요.');
+    const { id } = store.ensureLoose();
+    clearBreak();
+    return timer.start(id, mode || p.defaultMode, minutes ?? p.defaultMinutes);
+  }
+  /** The time before the break has been given a name: what goes on after it is that, too. */
+  function renameBreak(from, to) {
+    for (const one of [rest, pending]) if (one?.taskId === from) one.taskId = to;
+  }
+
   function onSessionEnd(session, { completed = false } = {}) {
     const p = prefs();
     if (!session || p.breakMode === 'off' || session.seconds < 60) return;
@@ -302,7 +315,11 @@ function createExtras({
       // A combination another app already owns simply fails to register.
       globalShortcut.register(SHORTCUTS.toggle, () => {
         if (timer.state?.status === 'running') timer.pause();
-        else timer.resume();
+        else if (timer.state) timer.resume();
+        else {
+          startLoose();
+          broadcast();
+        }
       });
       globalShortcut.register(SHORTCUTS.stop, () => stopSession());
       globalShortcut.register(SHORTCUTS.widget, () => toggleWidget());
@@ -379,6 +396,7 @@ function createExtras({
         return {
           result: store.updateSession(String(p.id || ''), {
             taskId: p.taskId,
+            newTask: p.newTask,
             startedAt: p.startedAt,
             endedAt: p.endedAt,
           }),
@@ -454,6 +472,8 @@ function createExtras({
     applyPrefs,
     nextQueued,
     startNext,
+    startLoose,
+    renameBreak,
     command,
     dispose: () => {
       if (!testing) globalShortcut.unregisterAll();

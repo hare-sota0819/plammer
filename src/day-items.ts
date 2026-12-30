@@ -2,7 +2,7 @@ import type { CalendarEvent, Done, Goal, Plan, Snapshot, Task } from './types';
 import { daysOf } from '../electron/repeat.mjs';
 import { calendarWords, ownBetween, ownById } from './own-events';
 import { isMac } from './platform';
-import { coloured, projectIn, taskIn } from './subjects';
+import { coloured, isLoose, projectIn, taskIn } from './subjects';
 import {
   dayKey,
   dayRange,
@@ -259,6 +259,7 @@ export function dayFocus(data: Snapshot, key: string, now: number) {
         seconds,
         title: task?.title || '보관한 업무',
         color: projectIn(data, task)?.color || '',
+        unnamed: isLoose(task),
       };
     });
 }

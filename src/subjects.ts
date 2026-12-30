@@ -1,6 +1,6 @@
 import type { CalendarEvent, Project, Snapshot, Subject, Task } from './types';
 import { calendarWords, OWN_CALENDAR, OWN_COLOUR } from './own-events';
-import { dayRange, recordDay } from './utils';
+import { dayRange, recordDay, secondsInDay } from './utils';
 
 /** What is kept apart from the lists: the focus on events, and the project of what is in none. */
 type Kept = Pick<Snapshot, 'tasks' | 'projects'> &
@@ -33,6 +33,16 @@ function known(data: Kept): Known {
 
 /** The subject of an event (electron/subjects.cjs) rather than a task of the lists. */
 export const isSubject = (task?: Task | null): task is Subject => !!task && 'event' in task;
+/** What time is recorded under until it is said what it was for: a subject that is of no event. */
+export const LOOSE_KEY = 'loose';
+export const isLoose = (task?: Task | null) => isSubject(task) && task.event.key === LOOSE_KEY;
+/** The grey such time is drawn in where every share has a colour of its own. */
+const NO_COLOUR = '#8a8a88';
+/** The records of a day that have no name yet, the earliest first. */
+export const unnamedOn = (data: Snapshot, day: string) =>
+  data.sessions
+    .filter((one) => isLoose(taskIn(data, one.taskId)) && secondsInDay(one, day) > 0)
+    .sort((a, b) => a.startedAt - b.startedAt);
 /** Whatever a record can be of: a task, or an event through its subject. */
 export const taskIn = (data: Kept, id?: string | null) => known(data).tasks.get(id || '');
 const EARLY = 10 * 60000;
@@ -47,8 +57,12 @@ export const keyOf = (event: Pick<CalendarEvent, 'id' | 'key'>) => event.key || 
 export const subjectOf = (data: Kept, event: Pick<CalendarEvent, 'id' | 'key'>) =>
   known(data).events.get(keyOf(event));
 
-/** The project of a task. For an event that is in none it is the events' own, in its colour. */
+/**
+ * The project of a task. For an event that is in none it is the events' own, in its colour. Time
+ * without a name is in none at all.
+ */
 export function projectIn(data: Kept, task?: Task | null): Project | undefined {
+  if (isLoose(task)) return undefined;
   const project = known(data).projects.get(task?.projectId || '');
   return project?.isEvents && isSubject(task)
     ? { ...project, color: task.event.tint || task.event.color || OWN_COLOUR }
@@ -62,9 +76,10 @@ export function shares(data: Kept) {
   const colours = new Map(data.projects.map((one) => [one.id, one.color])),
     of = new Map<string, string>();
   for (const task of [...(data.subjects || []), ...data.tasks]) {
-    const project = projectIn(data, task);
-    of.set(task.id, project?.isEvents ? task.id : task.projectId);
-    if (project?.isEvents) colours.set(task.id, project.color);
+    const project = projectIn(data, task),
+      loose = isLoose(task);
+    of.set(task.id, loose || project?.isEvents ? task.id : task.projectId);
+    if (loose || project?.isEvents) colours.set(task.id, project?.color || NO_COLOUR);
   }
   return { colours: [...colours], of: (id?: string) => of.get(id || '') || '' };
 }
@@ -108,9 +123,37 @@ export const eventInput = (event: CalendarEvent) => {
   };
 };
 
-/** Records with the tasks and projects they can be of, the events' among them: for statistics. */
-export const withSubjects = <T extends Kept>(data: T) => ({
-  ...data,
-  tasks: [...data.tasks, ...(data.subjects || [])] as Task[],
-  projects: data.eventProject ? [...data.projects, data.eventProject] : data.projects,
-});
+/**
+ * Records with the tasks and projects they can be of, the events' among them: for statistics. Time
+ * without a name is a share of its own there, as a project would be, and not one of the events'.
+ */
+export const withSubjects = <T extends Kept>(data: T) => {
+  const loose = data.subjects?.find(isLoose);
+  return {
+    ...data,
+    tasks: [
+      ...data.tasks,
+      ...(data.subjects || []).map((one) =>
+        one === loose ? { ...one, projectId: LOOSE_KEY } : one,
+      ),
+    ] as Task[],
+    projects: [
+      ...data.projects,
+      ...(data.eventProject ? [data.eventProject] : []),
+      ...(loose
+        ? [
+            {
+              id: LOOSE_KEY,
+              name: loose.title,
+              color: NO_COLOUR,
+              mark: '',
+              createdAt: 0,
+              position: 0,
+              archived: false,
+              isInbox: false,
+            },
+          ]
+        : []),
+    ] as Project[],
+  };
+};

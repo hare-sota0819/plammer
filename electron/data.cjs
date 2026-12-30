@@ -40,7 +40,9 @@ const STEPS = {
   'goal:delete': '목표 삭제',
   'session:add': '기록 추가',
   'session:update': '기록 수정',
+  'session:split': '기록 나누기',
   'session:delete': '기록 삭제',
+  'timer:name': '새 업무',
   'template:save': '구성 저장',
   'template:apply': '구성 불러오기',
   'template:take': '구성 받기',
@@ -111,6 +113,36 @@ function createData({ store, timer, extras, now = Date.now }) {
         end: now.endAt,
       },
     });
+  }
+
+  /**
+   * Says what the session being timed is for, once it was begun without a name: a task there is, a
+   * new one, or an event. Only a new task is a step; `back` takes any of them away again.
+   */
+  function nameTimer(p) {
+    const on = timer.state;
+    if (!on) throw new Error('지금 재고 있는 시간이 없어요.');
+    if (p.back) {
+      if (!store.isLoose(on.before)) throw new Error('되돌릴 것이 없어요.');
+      timer.aim({ taskId: on.before });
+      return { taskId: on.taskId };
+    }
+    if (!store.isLoose(on.taskId)) throw new Error('지금 재는 시간에는 이미 이름이 있어요.');
+    let taskId = p.event ? store.ensureSubject(p.event).id : String(p.taskId || ''),
+      undo;
+    if (p.newTask) {
+      const title = store.checkNewTask(p.newTask);
+      taskId = store.step(
+        STEPS['timer:name'],
+        () => store.addLocalTask({ title, projectId: store.projectId(p.newTask.projectId) }).id,
+      );
+      undo = store.journal.top()?.step;
+    }
+    const task = store.task(taskId);
+    if (!task || task.archived || task.completed)
+      throw new Error('진행 중인 업무를 선택해 주세요.');
+    timer.aim({ taskId });
+    return { taskId, ...(undo ? { undo } : {}) };
   }
 
   function taskInput(p) {
@@ -314,6 +346,7 @@ function createData({ store, timer, extras, now = Date.now }) {
       else if (main) store.deleteGoal(main.id, today());
     },
     'session:add': (p) => store.addManualSession(p, { now: now() }),
+    'session:split': (p) => store.splitSession(text(p.id), p.at),
     'session:delete': (p) => void store.deleteSession(text(p.id)),
     'template:take': (p) => store.takeTemplate({ pack: p.pack, keep: p.keep === true }),
     'template:rename': (p) => void store.renameTemplate(String(p.id || ''), p.name),
@@ -383,12 +416,18 @@ function createData({ store, timer, extras, now = Date.now }) {
       };
     // No step: an event has a subject from now on, and the timer runs, whatever is taken back.
     if (name === 'timer:event') return { result: startEvent(p) };
+    if (name === 'timer:loose') return { result: extras.startLoose(p) };
+    if (name === 'timer:name') return { result: nameTimer(p) };
     const own = commands[name];
     if (!own && !FROM_EXTRAS.has(name)) return undefined;
     before(name, p);
+    const was =
+      name === 'session:update' &&
+      store.sessions().find((session) => session.id === String(p.id || ''))?.taskId;
     const last = store.journal.top()?.step;
     let result = store.step(STEPS[name] || name, () => (own ? own(p) : extras.command(name, p)));
     if (!own) result = (await result)?.result;
+    if (was && store.isLoose(was) && result.taskId !== was) extras.renameBreak(was, result.taskId);
     const step = store.journal.top()?.step;
     if (step === last) return { result: result ?? null };
     return {

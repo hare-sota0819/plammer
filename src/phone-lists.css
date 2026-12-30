@@ -739,6 +739,19 @@ b.more-tile {
 .phone .picker-note {
   font-size: 13px;
 }
+.phone .picker-place {
+  min-height: 48px;
+  font-size: 13px;
+}
+.phone .picker-skip {
+  position: relative;
+  font-size: 13px;
+}
+.phone .picker-skip::after {
+  content: '';
+  position: absolute;
+  inset: -12px;
+}
 /* Arrow keys and Enter are a keyboard's. */
 .phone .picker-hint {
   display: none;

@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import {
   CalendarDays,
   Clock,
@@ -10,8 +10,11 @@ import {
   PenLine,
 } from 'lucide-react';
 import type { CalendarEvent, Session, Snapshot } from './types';
+import NamePicker, { type Named } from './NamePicker';
+import { SWITCH } from './picker-box';
+import { canSplit } from './SplitForm';
 import { calendarEvents } from './day-items';
-import { eventInput, isSubject, keyOf, taskIn } from './subjects';
+import { eventInput, isLoose, isSubject, keyOf, taskIn } from './subjects';
 import {
   dayKey,
   dayRange,
@@ -121,6 +124,7 @@ export default function SessionForm({
   session,
   close,
   onSave,
+  onSplit,
 }: {
   data: Snapshot;
   day: string;
@@ -130,10 +134,17 @@ export default function SessionForm({
   session?: Session;
   close: () => void;
   onSave: (input: SessionInput) => Promise<void>;
+  /** Goes on to making two of the record that is corrected here. */
+  onSplit?: () => void;
 }) {
   const recorded = session && taskIn(data, session.taskId),
     // The event a record is of, which may be gone from the calendar by now.
-    subject = isSubject(recorded) ? recorded : undefined;
+    loose = isLoose(recorded),
+    subject = isSubject(recorded) && !loose ? recorded : undefined;
+  // What a record without a name turns out to have been, once it is said; it can stay without.
+  const [named, setNamed] = useState<Named | null>(null),
+    [asking, setAsking] = useState(false),
+    askAt = useRef<HTMLButtonElement>(null);
   const initialTask =
     data.tasks.find((task) => task.id === (session?.taskId || taskId)) ||
     data.tasks.find(
@@ -152,9 +163,7 @@ export default function SessionForm({
         color: project.color,
         archived: project.archived,
       })),
-      ...(inbox === 'inbox' && !session
-        ? [{ id: inbox, name: '미분류', color: '', archived: false }]
-        : []),
+      ...(inbox === 'inbox' ? [{ id: inbox, name: '미분류', color: '', archived: false }] : []),
     ];
   const tasksOf = (id: string) => data.tasks.filter((task) => task.projectId === id);
   const [title, setTitle] = useState('');
@@ -250,15 +259,17 @@ export default function SessionForm({
             : '';
   // A task can be named here when there is none to choose, or none that fits.
   const canName =
-      !session &&
+      !loose &&
       !forEvent &&
       !projects.find((project) => project.id === projectId && project.archived),
     naming = canName && selectedTaskId === NEW;
-  const hasTask = forEvent
-    ? !!chosen || selectedTaskId === subject?.id
-    : naming
-      ? !!title.trim()
-      : data.tasks.some((task) => task.id === selectedTaskId && task.projectId === projectId);
+  const hasTask = loose
+    ? true
+    : forEvent
+      ? !!chosen || selectedTaskId === subject?.id
+      : naming
+        ? !!title.trim()
+        : data.tasks.some((task) => task.id === selectedTaskId && task.projectId === projectId);
   function changeProject(id: string) {
     setProjectId(id);
     if (id === EVENTS) {
@@ -293,11 +304,13 @@ export default function SessionForm({
     setError('');
     try {
       await onSave({
-        ...(chosen
-          ? { event: eventInput(chosen) }
-          : naming
-            ? { newTask: { title: title.trim(), projectId } }
-            : { taskId: selectedTaskId }),
+        ...(loose
+          ? named?.input
+          : chosen
+            ? { event: eventInput(chosen) }
+            : naming
+              ? { newTask: { title: title.trim(), projectId } }
+              : { taskId: selectedTaskId }),
         startedAt,
         endedAt,
       });
@@ -364,6 +377,68 @@ export default function SessionForm({
       />
     </label>
   );
+  const nameless = loose && (
+    <div className="field">
+      <span>
+        {phone && (
+          <i className="field-row-icon" aria-hidden="true">
+            <PenLine size={20} />
+          </i>
+        )}
+        한 일
+      </span>
+      <button
+        ref={askAt}
+        type="button"
+        className={`name-field${named ? '' : ' none'}`}
+        aria-haspopup="dialog"
+        disabled={busy}
+        {...{ [SWITCH]: 'name' }}
+        onClick={() => setAsking(!asking)}
+      >
+        {named ? (
+          <>
+            <i className="pc" style={{ '--pc': named.color || '#8a8a88' } as CSSProperties} />
+            <b>{named.title}</b>
+            <small>{named.project}</small>
+          </>
+        ) : (
+          '무엇을 했나요?'
+        )}
+      </button>
+      {asking && (
+        <NamePicker
+          data={data}
+          anchor={askAt.current}
+          title="무엇을 했나요?"
+          from={startedAt || session!.startedAt}
+          to={endedAt || session!.endedAt}
+          pick={(next) => {
+            setNamed(next);
+            setAsking(false);
+          }}
+          close={() => setAsking(false)}
+        />
+      )}
+    </div>
+  );
+  const split = session && onSplit && canSplit(session) && (
+    <button
+      type="button"
+      className="muted-button"
+      // What was changed here would be lost on the way.
+      disabled={
+        busy ||
+        !!named ||
+        startedAt !== session.startedAt ||
+        endedAt !== session.endedAt ||
+        (!loose && !subject && selectedTaskId !== session.taskId)
+      }
+      onClick={onSplit}
+    >
+      둘로 나누기
+    </button>
+  );
   const ways = !session && (
     <div className="field">
       <div className="segmented" role="group" aria-label="적는 방법">
@@ -396,7 +471,8 @@ export default function SessionForm({
       {bare && nameField}
       {ways}
       <div className="field-rows">
-        {!bare && (
+        {nameless}
+        {!bare && !loose && (
           <ChoiceRow
             label="프로젝트"
             title="프로젝트"
@@ -414,7 +490,7 @@ export default function SessionForm({
             }))}
           />
         )}
-        {!bare && (
+        {!bare && !loose && (
           <ChoiceRow
             label={what}
             title={what}
@@ -506,7 +582,8 @@ export default function SessionForm({
       {fields}
       {!phone && (
         <>
-          {!bare && (
+          {nameless}
+          {!bare && !loose && (
             <div className="form-grid">
               <label className="field">
                 <span>프로젝트</span>
@@ -632,6 +709,7 @@ export default function SessionForm({
         </p>
       )}
       <div className="modal-actions">
+        {split}
         <button type="button" className="secondary" disabled={busy} onClick={close}>
           취소
         </button>

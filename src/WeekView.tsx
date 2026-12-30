@@ -10,7 +10,7 @@ import {
 import type { Ctx } from './ctx';
 import { colourOf, whenOf, type DayBook, type DayItem } from './day-items';
 import { itemMenu } from './item-menu';
-import { projectIn, taskIn } from './subjects';
+import { isLoose, projectIn, taskIn } from './subjects';
 import { putItem, shiftItem } from './item-move';
 import Mark from './Mark';
 import { useMonthDrag } from './month-drag';
@@ -549,7 +549,7 @@ export default function WeekView({
                     .map((part, piece) => (
                       <i
                         key={`${at}:${piece}`}
-                        className="week-did pc"
+                        className={`week-did pc${isLoose(taskIn(data, session.taskId)) ? ' unnamed' : ''}`}
                         style={{
                           ...pc(colourFor(session.taskId)),
                           top: y(Math.max(start, part.start), index),

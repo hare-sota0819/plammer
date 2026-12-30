@@ -74,6 +74,15 @@
   text-align: left;
   color: var(--text-2);
 }
+.phone .day-meter p:has(.day-unnamed) {
+  justify-content: flex-start;
+}
+/* As drawn it is a line of small words; a thumb gets more. */
+.phone .day-unnamed::after {
+  content: '';
+  position: absolute;
+  inset: -10px -8px;
+}
 .phone .day-meter div {
   display: none;
 }
