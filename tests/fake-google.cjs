@@ -13,6 +13,8 @@ const SCOPES = [
   'https://www.googleapis.com/auth/calendar.calendarlist.readonly',
   'https://www.googleapis.com/auth/calendar.events',
 ];
+// Asked for on its own, for adding colours to a calendar.
+const COLOURS = 'https://www.googleapis.com/auth/calendar.calendars';
 
 async function startFakeGoogle({ calendars, events }) {
   const state = {
@@ -31,7 +33,11 @@ async function startFakeGoogle({ calendars, events }) {
     down: false,
     grants: [],
     // Set to grant fewer permissions than asked, as a user can on Google's consent page.
-    granted: SCOPES.join(' '),
+    granted: null,
+    // The permissions each sign-in was given, by its tokens.
+    may: new Map(),
+    // The colours added to each calendar.
+    labels: {},
   };
   const id = () => randomBytes(6).toString('hex');
   let clock = 0;
@@ -189,9 +195,10 @@ async function startFakeGoogle({ calendars, events }) {
       )
         return json(response, 400, { error: 'invalid_request' });
       const code = id();
-      state.codes.set(code, { challenge: query.get('code_challenge'), redirect });
+      const scope = state.granted ?? query.get('scope');
+      state.codes.set(code, { challenge: query.get('code_challenge'), redirect, scope });
       response.writeHead(302, {
-        Location: `${redirect}?${new URLSearchParams({ code, state: query.get('state'), scope: state.granted })}`,
+        Location: `${redirect}?${new URLSearchParams({ code, state: query.get('state'), scope })}`,
       });
       return response.end();
     }
@@ -212,23 +219,26 @@ async function startFakeGoogle({ calendars, events }) {
           refresh = `r-${id()}`;
         state.access.add(access);
         state.refresh.add(refresh);
+        state.may.set(access, issued.scope).set(refresh, issued.scope);
         return json(response, 200, {
           access_token: access,
           refresh_token: refresh,
           expires_in: 3599,
-          scope: state.granted,
+          scope: issued.scope,
           token_type: 'Bearer',
         });
       }
       if (form.get('grant_type') === 'refresh_token') {
         if (!state.refresh.has(form.get('refresh_token')))
           return json(response, 400, { error: 'invalid_grant' });
-        const access = `a-${id()}`;
+        const access = `a-${id()}`,
+          scope = state.may.get(form.get('refresh_token')) || SCOPES.join(' ');
         state.access.add(access);
+        state.may.set(access, scope);
         return json(response, 200, {
           access_token: access,
           expires_in: 3599,
-          scope: state.granted,
+          scope,
         });
       }
       return json(response, 400, { error: 'unsupported_grant_type' });
@@ -245,6 +255,33 @@ async function startFakeGoogle({ calendars, events }) {
     const route = parts.slice(2);
     if (request.method === 'GET' && route.join('/') === 'users/me/calendarList')
       return json(response, 200, { items: state.calendars });
+    // A calendar itself, with the colours that were added to it: a permission of its own.
+    if (route[0] === 'calendars' && route.length === 2) {
+      const calendar = state.calendars.find((one) => one.id === route[1]);
+      if (!calendar) return refuse(response, 404, 'Not Found');
+      if (!(state.may.get(bearer) || '').split(' ').includes(COLOURS))
+        return refuse(response, 403, 'Request had insufficient authentication scopes.');
+      const labels = (state.labels[calendar.id] ||= []),
+        whole = () => ({
+          id: calendar.id,
+          etag: `"labels-${labels.length}"`,
+          labelProperties: { eventLabels: labels },
+        });
+      if (request.method === 'GET') return json(response, 200, whole());
+      if (request.method === 'PATCH') {
+        if (calendar.accessRole !== 'owner') return refuse(response, 403, 'Forbidden');
+        const seen = request.headers['if-match'];
+        if (seen && seen !== whole().etag) return refuse(response, 412, 'Precondition Failed');
+        const { labelProperties } = JSON.parse(await read(request));
+        // The list that is sent is the list there is from now on.
+        labels.splice(
+          0,
+          labels.length,
+          ...labelProperties.eventLabels.map((one) => ({ ...one, id: one.id || `label-${id()}` })),
+        );
+        return json(response, 200, whole());
+      }
+    }
     if (route[0] === 'calendars' && route[2] === 'events') {
       const calendarId =
         route[1] === 'primary' ? state.calendars.find((c) => c.primary).id : route[1];
@@ -333,7 +370,18 @@ async function startFakeGoogle({ calendars, events }) {
           return refuse(response, 403, 'You need to have writer access to this calendar.');
         if (event.organizer && !event.organizer.self)
           return refuse(response, 403, 'Shared properties can only be changed by the organizer.');
+        // Colours of the user's own are only taken from someone who knows of them.
+        if ('eventLabelId' in body) {
+          if (url.searchParams.get('eventLabelVersion') !== '1')
+            return refuse(response, 400, 'eventLabelVersion is required.');
+          if (
+            body.eventLabelId &&
+            !state.labels[calendarId]?.some((one) => one.id === body.eventLabelId)
+          )
+            return refuse(response, 400, 'Unknown label.');
+        }
         const next = merge(structuredClone(event), body);
+        if ('colorId' in body && !('eventLabelId' in body)) delete next.eventLabelId;
         for (const point of [next.start, next.end])
           if (!point || !point.date === !point.dateTime)
             return refuse(response, 400, 'Invalid start time.');
@@ -377,4 +425,4 @@ async function startFakeGoogle({ calendars, events }) {
   };
 }
 
-module.exports = { startFakeGoogle, SCOPES, CLIENT_ID };
+module.exports = { startFakeGoogle, SCOPES, COLOURS, CLIENT_ID };

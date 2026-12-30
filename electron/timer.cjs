@@ -39,8 +39,10 @@ class Timer {
     if (!this.state) return 0;
     const t = this.state;
     const completed = t.segments.reduce((sum, s) => sum + (s.end - s.start) / 1000, 0);
+    // On an event it counts no further than the event goes.
+    const to = t.until ? Math.min(at, t.until) : at;
     const value =
-      completed + (t.status === 'running' ? Math.max(0, at - t.segmentStart) / 1000 : 0);
+      completed + (t.status === 'running' ? Math.max(0, to - t.segmentStart) / 1000 : 0);
     return t.mode === 'pomo' ? Math.min(t.targetSeconds, value) : value;
   }
   snapshot() {
@@ -54,7 +56,11 @@ class Timer {
   emit() {
     this.onChange(this.snapshot());
   }
-  start(taskId, mode, minutes = 30) {
+  /**
+   * Starts timing a task. For the subject of an event (subjects.cjs) that is on, `event` says which
+   * day of it is meant, { id, start, end }: the session is measured freely and ends when that does.
+   */
+  start(taskId, mode, minutes = 30, { event = null } = {}) {
     const task = this.store.task(taskId);
     if (
       !task ||
@@ -76,6 +82,7 @@ class Timer {
         (task.steps || []).find((step) => step.id === task.activeStep && !step.done)?.id || '',
       mode,
       targetSeconds: mode === 'pomo' ? minutes * 60 : 0,
+      ...(event ? { event, until: event.end > now ? event.end : 0 } : {}),
       startedAt: now,
       segmentStart: now,
       segments: [],
@@ -87,6 +94,23 @@ class Timer {
     this.emit();
     return this.snapshot();
   }
+  /** The event being timed was changed: it is another one's now, or goes on for longer. */
+  aim({ taskId, event }) {
+    const t = this.state;
+    if (!t) return;
+    if (taskId && taskId !== t.taskId) {
+      // Whose it was: taking the change back gives it to that one again.
+      t.before = t.taskId;
+      t.taskId = taskId;
+    }
+    if (event && t.event) {
+      t.event = event;
+      // One that is over by now has been left behind, and goes on without an end.
+      t.until = event.end > this.now() ? event.end : 0;
+    }
+    this.persist();
+    this.emit();
+  }
   closeSegment(at) {
     const t = this.state;
     if (!t || t.status !== 'running') return;
@@ -94,7 +118,9 @@ class Timer {
     const end =
       t.mode === 'pomo'
         ? Math.min(at, t.segmentStart + Math.max(0, t.targetSeconds - past) * 1000)
-        : at;
+        : t.until
+          ? Math.min(at, t.until)
+          : at;
     if (end > t.segmentStart) t.segments.push({ start: t.segmentStart, end });
     t.segmentStart = null;
   }
@@ -112,6 +138,8 @@ class Timer {
     this.state.segmentStart = now;
     this.state.lastHeartbeat = now;
     this.state.recovered = false;
+    // Gone on with after the event was over: it has no end to go by any more.
+    if (this.state.until && this.state.until <= now) this.state.until = 0;
     this.persist();
     this.emit();
   }
@@ -147,6 +175,9 @@ class Timer {
     this.store.saveSessionAndClearTimer(session);
     // Not stored: tells the caller this free session began as a pomodoro that reached its target.
     if (t.overtimeFrom) session.overtimeFrom = t.overtimeFrom;
+    // Nor is this: which event it was on, for what follows and for going on with it.
+    if (t.event) session.event = t.event;
+    this.last = t.event ? { id: t.id, event: t.event } : null;
     this.state = null;
     this.emit();
     return session;
@@ -172,7 +203,8 @@ class Timer {
       throw new Error('진행 중인 업무를 선택해 주세요.');
     if (now - session.endedAt > 3600000)
       throw new Error('끝낸 지 한 시간이 지나서 이어서 잴 수 없어요.');
-    const reached = session.mode === 'pomo' && session.seconds >= session.targetSeconds;
+    const reached = session.mode === 'pomo' && session.seconds >= session.targetSeconds,
+      event = this.last?.id === id ? this.last.event : null;
     this.state = {
       id: session.id,
       taskId: session.taskId,
@@ -180,6 +212,7 @@ class Timer {
       mode: reached ? 'free' : session.mode,
       targetSeconds: reached ? 0 : session.targetSeconds,
       ...(reached ? { overtimeFrom: session.targetSeconds } : {}),
+      ...(event ? { event, until: event.end > now ? event.end : 0 } : {}),
       startedAt: session.startedAt,
       segmentStart: now,
       segments: session.segments,
@@ -195,6 +228,13 @@ class Timer {
   // +5분: a pomodoro can grow up to the 240-minute limit that exported records allow.
   extend(minutes = 5) {
     const t = this.state;
+    // An event that runs late: its focus goes on for as long.
+    if (t?.until && Number.isInteger(minutes) && minutes > 0 && minutes <= 240) {
+      t.until += minutes * 60000;
+      this.persist();
+      this.emit();
+      return this.snapshot();
+    }
     if (!t || t.mode !== 'pomo') throw new Error('진행 중인 뽀모도로가 없어요.');
     if (!Number.isInteger(minutes) || minutes < 1 || t.targetSeconds + minutes * 60 > 14400)
       throw new Error('세션은 최대 240분까지 늘릴 수 있어요.');
@@ -214,12 +254,15 @@ class Timer {
   }
   tick() {
     if (!this.state || this.state.status !== 'running') return;
-    if (this.state.mode === 'pomo' && this.elapsed() >= this.state.targetSeconds) {
+    const { mode, until } = this.state,
+      over = !!until && this.now() >= until;
+    if (over || (mode === 'pomo' && this.elapsed() >= this.state.targetSeconds)) {
       // Overtime continues the same session as a free one, which keeps exported records valid.
       if (this.overtime()) {
-        this.state.overtimeFrom = this.state.targetSeconds;
+        this.state.overtimeFrom = over ? Math.round(this.elapsed()) : this.state.targetSeconds;
         this.state.mode = 'free';
         this.state.targetSeconds = 0;
+        if (over) this.state.until = 0;
         this.state.lastHeartbeat = this.now();
         this.persist();
         this.emit();

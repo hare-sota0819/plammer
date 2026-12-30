@@ -2,6 +2,7 @@
 // are deliberately excluded: they belong to the Mac where they were created.
 const { renewed } = require('./colours.cjs');
 const brand = require('./brand.cjs');
+const { EVENT_PROJECT } = require('./subjects.cjs');
 const FORMAT = 'archive-focus-records';
 const ACCEPTED_FORMATS = new Set([FORMAT, 'hjxarchive-focus-records']);
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -62,7 +63,13 @@ function validateRecords(doc) {
       !date(t.createdDate) ||
       typeof t.completed !== 'boolean' ||
       typeof t.archived !== 'boolean' ||
-      !(t.completedAt === null || timestamp(t.completedAt))
+      !(t.completedAt === null || timestamp(t.completedAt)) ||
+      // Focus on an event says which; files from before that could be have none.
+      (t.event !== undefined &&
+        (!object(t.event) ||
+          !string(t.event.key, 2000, true) ||
+          !string(t.event.color, 20, true) ||
+          !string(t.event.calendar, 200, true)))
     )
       fail();
   }
@@ -111,8 +118,7 @@ function validateRecords(doc) {
 function exportRecords(store) {
   const sessions = store.sessions(),
     taskIds = new Set(sessions.map((s) => s.taskId));
-  const tasks = store
-    .tasks()
+  const tasks = [...store.tasks(), ...store.subjects()]
     .filter((t) => taskIds.has(t.id))
     .map((t) => ({
       id: t.id,
@@ -125,11 +131,13 @@ function exportRecords(store) {
       completed: t.completed,
       completedAt: t.completedAt,
       archived: t.archived,
+      ...(t.event
+        ? { event: { key: t.event.key, color: t.event.color, calendar: t.event.calendar } }
+        : {}),
     }));
   const projectIds = new Set(tasks.map((t) => t.projectId));
-  const projects = store
-    .projects()
-    .filter((p) => projectIds.has(p.id))
+  const projects = [...store.projects(), store.eventProject()]
+    .filter((p) => p && projectIds.has(p.id))
     .map((p) => ({
       id: p.id,
       name: p.isInbox ? '가져온 미분류 업무' : p.name,
@@ -177,7 +185,8 @@ function projectFor(store, source, projects) {
 function previewRecords(store, input) {
   const doc = validateRecords(input),
     pending = pendingSessions(store, doc),
-    tasks = store.tasks(),
+    subjects = store.subjects(),
+    tasks = [...store.tasks(), ...subjects],
     projects = store.projects();
   const taskIds = new Set(pending.map((s) => s.taskId));
   const rows = doc.tasks
@@ -187,10 +196,11 @@ function previewRecords(store, input) {
         project = projectFor(store, source, projects);
       let target =
         tasks.find((local) => local.id === linkedId(store, 'task', t.id)) ||
-        tasks.find((local) => local.id === t.id);
-      if (!target && project) {
+        tasks.find((local) => local.id === t.id) ||
+        (t.event?.key && subjects.find((local) => local.event.key === t.event.key));
+      if (!target && project && !t.event) {
         const matches = tasks.filter(
-          (local) => local.projectId === project.id && local.title === t.title,
+          (local) => local.projectId === project.id && local.title === t.title && !local.event,
         );
         if (matches.length === 1) target = matches[0];
       }
@@ -199,6 +209,8 @@ function previewRecords(store, input) {
         id: t.id,
         title: t.title,
         projectName: source.name,
+        // Of an event: there is no task to choose for it.
+        event: !!t.event,
         targetTaskId: target?.id || '',
         count: sessions.length,
         seconds: sessions.reduce((sum, s) => sum + s.seconds, 0),
@@ -258,7 +270,11 @@ function importRecords(store, input, mappings) {
             throw new Error('연결할 업무가 변경됐어요. 파일을 다시 선택해 주세요.');
         } else {
           const source = sourceProjects.get(task.projectId);
-          let project = newProjects.get(source.id) || projectFor(store, source, localProjects);
+          let project =
+            newProjects.get(source.id) ||
+            (source.id === EVENT_PROJECT
+              ? { id: store.ensureEventProject() }
+              : projectFor(store, source, localProjects));
           if (!project) {
             project = { ...source };
             store.db
@@ -299,6 +315,12 @@ function importRecords(store, input, mappings) {
               store.nextTaskPosition(project.id),
             );
           targetId = task.id;
+          if (task.event)
+            store.db
+              .prepare(
+                "INSERT INTO event_tasks(taskId,eventKey,color,tint,calendar) VALUES(?,?,?,'',?)",
+              )
+              .run(task.id, task.event.key, task.event.color, task.event.calendar);
           stats.createdTasks++;
         }
         remember.run('task', task.id, targetId);
@@ -308,6 +330,8 @@ function importRecords(store, input, mappings) {
       store.addSession({ ...s, taskId: targets.get(s.taskId), seconds });
       stats.added++;
     }
+    // From a version that knows nothing of events, their focus is a task's like any other.
+    store.settleSubjects();
     store.db.exec('COMMIT');
     return stats;
   } catch (error) {

@@ -6,13 +6,14 @@ const { eventMethods, dayOf } = require('./events.cjs');
 const { againMethods } = require('./again.cjs');
 const { trashMethods, goalMethods } = require('./trash.cjs');
 const { Journal } = require('./journal.cjs');
+const { subjectMethods, EVENT_PROJECT } = require('./subjects.cjs');
 const MARKS = ['square', 'circle', 'triangle', 'diamond', 'squareOutline', 'circleOutline'];
 // Or the picture the person chose for it, by name ("pic:bread"), or none ("pic:"). Not checked against
 // the list of pictures (src/picture-list.ts): one from a later version is kept as it is, not lost.
 const isMark = (mark) => MARKS.includes(mark) || /^pic:[a-z]{0,16}$/.test(mark);
 // The make-up of the database file, as its user_version says. A file from a later make-up is not
 // one this version can be trusted to read.
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 8;
 
 class Store {
   constructor(path) {
@@ -112,7 +113,9 @@ class Store {
       CREATE TABLE IF NOT EXISTS plan_series (id TEXT PRIMARY KEY, taskId TEXT NOT NULL, repeat TEXT NOT NULL, startDay TEXT NOT NULL, minute INTEGER NOT NULL, minutes INTEGER NOT NULL, madeTo TEXT NOT NULL, google INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS dones (id TEXT PRIMARY KEY, taskId TEXT NOT NULL, planId TEXT NOT NULL DEFAULT '', due TEXT NOT NULL DEFAULT '', next TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS goals (id TEXT PRIMARY KEY, name TEXT NOT NULL, date TEXT NOT NULL, endDate TEXT NOT NULL DEFAULT '', pinned INTEGER NOT NULL DEFAULT 0, createdAt INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS trash (id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '{}', data TEXT NOT NULL, deletedAt INTEGER NOT NULL);`);
+      CREATE TABLE IF NOT EXISTS trash (id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '{}', data TEXT NOT NULL, deletedAt INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS event_tasks (taskId TEXT PRIMARY KEY, eventKey TEXT NOT NULL, color TEXT NOT NULL DEFAULT '', tint TEXT NOT NULL DEFAULT '', calendar TEXT NOT NULL DEFAULT '');`);
+    this.settleSubjects();
     // Where a task sits inside its project. Existing ones keep the order they were shown in,
     // most recently changed first; from here on only the user moves them.
     if (!taskColumns.includes('position')) {
@@ -239,15 +242,19 @@ class Store {
   }
   projects() {
     const rows = this.db.prepare('SELECT * FROM projects ORDER BY createdAt,id').all();
-    return rows
-      .map((p, index) => {
-        const isInbox = p.id === this.getSetting('reminderProjectId');
-        // Projects from before marks existed take turns through the shapes, in the order they were
-        // made, so moving one in the list never changes its shape. The inbox is an empty square.
-        const mark = isMark(p.mark) ? p.mark : isInbox ? 'squareOutline' : MARKS[index % 4];
-        return { ...p, mark, archived: !!p.archived, isInbox };
-      })
-      .sort((a, b) => a.position - b.position);
+    return (
+      rows
+        .map((p, index) => {
+          const isInbox = p.id === this.getSetting('reminderProjectId');
+          // Projects from before marks existed take turns through the shapes, in the order they were
+          // made, so moving one in the list never changes its shape. The inbox is an empty square.
+          const mark = isMark(p.mark) ? p.mark : isInbox ? 'squareOutline' : MARKS[index % 4];
+          return { ...p, mark, archived: !!p.archived, isInbox };
+        })
+        // Where the focus on events is kept (subjects.cjs) is no project to choose or arrange.
+        .filter((p) => p.id !== EVENT_PROJECT)
+        .sort((a, b) => a.position - b.position)
+    );
   }
   // The list as the user arranged it. Anything not named keeps its place after the named ones.
   setProjectOrder(ids) {
@@ -470,7 +477,9 @@ class Store {
   }
   tasks() {
     return this.db
-      .prepare('SELECT * FROM tasks ORDER BY updatedAt DESC')
+      .prepare(
+        'SELECT * FROM tasks WHERE id NOT IN (SELECT taskId FROM event_tasks) ORDER BY updatedAt DESC',
+      )
       .all()
       .map((r) => this.decodeTask(r));
   }
@@ -1113,6 +1122,8 @@ class Store {
     return {
       projects: this.projects(),
       tasks: this.tasks(),
+      subjects: this.subjects(),
+      eventProject: this.eventProject(),
       sessions: this.sessions(),
       plans: this.plans(),
       series: this.allSeries(),
@@ -1133,5 +1144,12 @@ class Store {
     };
   }
 }
-Object.assign(Store.prototype, eventMethods, againMethods, trashMethods, goalMethods);
+Object.assign(
+  Store.prototype,
+  eventMethods,
+  againMethods,
+  trashMethods,
+  goalMethods,
+  subjectMethods,
+);
 module.exports = { Store, SCHEMA_VERSION };

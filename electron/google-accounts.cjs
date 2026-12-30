@@ -63,6 +63,7 @@ class GoogleAccounts {
           ...calendar,
           own: calendar.primary,
           slot: this.first.slot,
+          exact: first.colours && calendar.mine,
         })),
       };
     const seen = new Set(),
@@ -82,6 +83,7 @@ class GoogleAccounts {
             primary: calendar.primary && account === this.first,
             own: calendar.primary,
             slot: account.slot,
+            exact: account.state.colours && calendar.mine,
           })),
         ),
       ),
@@ -132,8 +134,9 @@ class GoogleAccounts {
       );
       if (same) {
         // Signed in to one that is here already: it goes on with the new sign-in.
-        same.writeToken({ ...account.readToken() });
-        same.state = { ...same.state, connected: true, error: null };
+        const token = account.readToken();
+        same.writeToken({ ...token });
+        same.state = { ...same.state, connected: true, colours: !!token.colours, error: null };
         same.access = null;
         throw Object.assign(new Error(`${account.state.account} 계정은 이미 연결되어 있어요.`), {
           drop: true,
@@ -145,6 +148,11 @@ class GoogleAccounts {
       this.options.onChange?.();
       throw error;
     }
+    return this.publicState();
+  }
+  /** For the account a calendar is in: whether a colour of one's own may be the same in Google. */
+  async allowColours(calendarId) {
+    await this.holder(calendarId || 'primary').allowColours();
     return this.publicState();
   }
   cancel() {
@@ -191,6 +199,10 @@ class GoogleAccounts {
   }
   keepEvent(held) {
     this.first.keepEvent(held);
+  }
+  /** An event as it was last read. */
+  event(id) {
+    return this.of(id).state.events.find((event) => event.id === id) || null;
   }
   ruleOf(id) {
     return this.of(id).ruleOf(id);

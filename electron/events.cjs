@@ -136,6 +136,9 @@ const eventMethods = {
           .join()}`,
       )
       .run(...names.map((name) => row[name] ?? null));
+    // The focus that went into it goes by its name.
+    const subject = this.subjectOf({ key: `own:${event.id}` });
+    if (subject) this.renewSubject(subject, this.subjectInput(event));
     return this.event(event.id);
   },
   addEvent(input) {
@@ -161,10 +164,20 @@ const eventMethods = {
       endAt = startAt + (event.endAt - event.startAt);
     return { ...event, startAt, endAt, startDay: day, endDay: dayOf(Math.max(startAt, endAt - 1)) };
   },
+  /** An own event as its subject knows it (subjects.cjs). */
+  subjectInput(event) {
+    return {
+      key: `own:${event.id}`,
+      title: event.title,
+      color: event.color,
+      calendar: '',
+    };
+  },
   /**
    * Changes an event. For one that repeats, `day` is the day of it that was opened and `scope`
    * which days the change is for: that one, it and those after it, or all; left out, it is asked
-   * for ({ ask: 'repeat' }). Resolves to { event, day }: the event that day belongs to now.
+   * for ({ ask: 'repeat' }). Resolves to { event, day }: the event that day belongs to now; where
+   * that is another one than it was, `subject` says whose the focus on it became.
    */
   editEvent(id, input, { day, scope } = {}) {
     const old = this.event(id);
@@ -186,7 +199,11 @@ const eventMethods = {
         createdAt: Date.now(),
       });
       this.writeEvent({ ...old, skips: [...old.skips, day] });
-      return { event, day: event.startDay };
+      const subject = this.splitSubject(`own:${id}`, this.subjectInput(event), {
+        after: Math.min(seen.startAt, moment(day)),
+        before: Math.max(seen.endAt, moment(shift(day, 1))),
+      });
+      return { event, day: event.startDay, subject };
     }
     const next = cleanEvent(
         { ...input, repeat: input.repeat === undefined ? null : input.repeat },
@@ -224,7 +241,10 @@ const eventMethods = {
       skips: old.skips.filter((skip) => skip > day).map((skip) => shift(skip, by)),
     });
     this.endEvent(old, day);
-    return { event, day: next.startDay };
+    const subject = this.splitSubject(`own:${id}`, this.subjectInput(event), {
+      after: moment(day),
+    });
+    return { event, day: next.startDay, subject };
   },
   /** Stops an event before `day`; one that would have no days left goes. */
   endEvent(event, day) {
@@ -250,7 +270,8 @@ const eventMethods = {
     if (!event) throw new Error('일정을 찾을 수 없어요.');
     if (event.repeat && !['one', 'after', 'all'].includes(scope)) return { ask: 'repeat' };
     if (!event.repeat || scope === 'all' || (scope === 'after' && day <= event.startDay)) {
-      this.discard('event', event.title, { events: [id] });
+      const bare = this.bareSubject(`own:${id}`);
+      this.discard('event', event.title, { events: [id], tasks: bare ? [bare.id] : [] });
       return {};
     }
     if (!isDay(day)) throw new Error('일정을 찾을 수 없어요.');

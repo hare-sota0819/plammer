@@ -139,9 +139,16 @@ function createHost({
   }
   function onOvertime(state) {
     const task = store.task(state.taskId);
-    notify('목표 시간 도달', `${task?.title || '업무'} · 계속 측정하고 있어요.`);
+    notify(
+      state.event ? '일정 끝' : '목표 시간 도달',
+      `${task?.title || '업무'} · 계속 측정하고 있어요.`,
+    );
     play('complete');
-    notice('목표 시간을 채웠어요. 종료할 때까지 계속 측정해요.');
+    notice(
+      state.event
+        ? '일정이 끝났어요. 종료할 때까지 계속 측정해요.'
+        : '목표 시간을 채웠어요. 종료할 때까지 계속 측정해요.',
+    );
   }
 
   const passedTarget = keepRunning && carryOn(store, now(), preferences().overtime);
@@ -157,7 +164,11 @@ function createHost({
         `${task?.title || '업무'} · ${Math.round(session.seconds / 60)}분 집중했어요.`,
       );
       play('complete');
-      notice('집중 시간이 끝났어요. 세션을 저장했어요.');
+      notice(
+        session.event
+          ? '일정이 끝나서 집중 기록을 저장했어요.'
+          : '집중 시간이 끝났어요. 세션을 저장했어요.',
+      );
       extras.onSessionEnd(session, { completed: true });
       broadcast();
     },
@@ -187,7 +198,11 @@ function createHost({
   data = createData({ store, timer, extras, now });
   extras.applyPrefs();
   if (timer.state?.recovered) {
-    if (keepRunning) {
+    // The event it was on ended while the page was away: so did the session, then and there.
+    if (keepRunning && timer.state.until && timer.state.until <= now()) {
+      const session = timer.stop();
+      if (session.seconds >= 0.1) notice('일정이 끝나서 집중 기록을 저장했어요.');
+    } else if (keepRunning) {
       timer.resume();
       mergeRestart(timer);
       if (passedTarget) onOvertime(timer.snapshot());
@@ -358,19 +373,25 @@ function createHost({
 
 // The timer pauses a session it finds running where it was last seen, its heartbeat. Moving the
 // heartbeat to now makes that the present, so nothing is cut off. Returns whether a pomodoro went
-// past its target meanwhile and is to keep counting as a free session, as Timer.tick would have
-// made it had the app been there: closing it as a pomodoro would drop everything after the target.
+// past its target meanwhile, or an event past its end, and is to keep counting as a free session,
+// as Timer.tick would have made it had the app been there: closing it as it was would drop
+// everything after the target.
 function carryOn(store, at, overtime) {
   const saved = store.getSetting('activeTimer');
   if (saved?.status !== 'running') return false;
   const past = saved.segments.reduce((sum, part) => sum + (part.end - part.start) / 1000, 0);
-  const passed =
-    overtime &&
-    saved.mode === 'pomo' &&
-    past + (at - saved.segmentStart) / 1000 >= saved.targetSeconds;
+  const over = !!saved.until && at >= saved.until,
+    passed =
+      overtime &&
+      (over ||
+        (saved.mode === 'pomo' && past + (at - saved.segmentStart) / 1000 >= saved.targetSeconds)),
+    target = over
+      ? Math.round(past + Math.max(0, saved.until - saved.segmentStart) / 1000)
+      : saved.targetSeconds;
   store.setSetting('activeTimer', {
     ...saved,
-    ...(passed ? { mode: 'free', targetSeconds: 0, overtimeFrom: saved.targetSeconds } : {}),
+    ...(passed ? { mode: 'free', targetSeconds: 0, overtimeFrom: target } : {}),
+    ...(passed && over ? { until: 0 } : {}),
     lastHeartbeat: at,
   });
   return passed;

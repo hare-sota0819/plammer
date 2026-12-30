@@ -13,7 +13,7 @@ const {
 } = require('./repeat.mjs');
 const { cleanEvent, dayOf, moment, minuteOf } = require('./events.cjs');
 
-const { heldBy, eventOf } = require('./google-read.cjs');
+const { heldBy, eventOf, colourBody } = require('./google-read.cjs');
 // How long a deleted event waits before Google is told, so that it can be taken back.
 const GRACE = 8000;
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -26,7 +26,8 @@ const alike = (a, b) =>
   a.start === b.start &&
   a.end === b.end;
 /** What else is written about an event, and whether it is the same. */
-const sameWords = (a, b) => a.place === b.place && a.notes === b.notes && a.alert === b.alert;
+const sameWords = (a, b) =>
+  a.place === b.place && a.notes === b.notes && a.alert === b.alert && a.ownColor === b.ownColor;
 const endOf = (day) => moment(shift(day, 1)) - 1000;
 const path = (...parts) => parts.map(encodeURIComponent).join('/');
 /** Google's word for how long ahead it reminds; its own setting for the calendar when unsaid. */
@@ -55,13 +56,22 @@ const googleEvents = {
   asked(input, now) {
     const old = now && {
       ...now,
+      // Its calendar's colour is none of its own.
+      color: now.ownColor,
       startAt: now.start,
       endAt: now.end,
       startDay: dayOf(now.start),
       endDay: dayOf(now.end - 1),
     };
-    const { startAt, endAt, ...rest } = cleanEvent(input, old || {});
-    return { ...now, ...rest, start: startAt, end: endAt };
+    const { startAt, endAt, color, ...rest } = cleanEvent(input, old || {});
+    return {
+      ...now,
+      ...rest,
+      start: startAt,
+      end: endAt,
+      ownColor: color,
+      color: color || now?.calendarColor || '',
+    };
   },
   calendarFor(id) {
     const calendar = this.state.calendars.find((one) => (id ? one.id === id : one.primary));
@@ -84,20 +94,85 @@ const googleEvents = {
         ...(event.place ? { location: event.place } : {}),
         ...(event.notes ? { description: event.notes } : {}),
         ...(event.alert === null ? {} : { reminders: remindersOf(event.alert) }),
+        ...(event.ownColor ? colourBody(event.ownColor) : {}),
         ...(event.repeat ? { recurrence: this.lines(event, event.repeat, skips) } : {}),
       };
-    const made = await this.told(() =>
-      this.api(`/calendars/${path(calendar.id, 'events')}`, {
-        method: 'POST',
-        query: { sendUpdates: 'none' },
-        body,
-      }),
+    const made = await this.dress(
+      calendar,
+      await this.told(() =>
+        this.api(`/calendars/${path(calendar.id, 'events')}`, {
+          method: 'POST',
+          query: { sendUpdates: 'none' },
+          body,
+        }),
+      ),
     );
     if (made.recurrence) {
       this.rules.set(made.id, event.repeat);
       return { event: { ...eventOf(made, calendar), repeats: true }, repeats: true };
     }
     return { event: this.put(made, calendar) };
+  },
+  /**
+   * Gives an event the very colour that was chosen for it, where that is none of Google's eleven
+   * and the user allowed colours to be added to the calendar. Its nearest one it has already, so
+   * whatever goes wrong here, the event is there and near enough. Resolves to the event as it is.
+   */
+  async dress(calendar, item) {
+    const { plammerColor: hex, plammerLabel } = item?.extendedProperties?.private || {};
+    if (!hex || plammerLabel || !this.state.colours || !calendar.mine) return item;
+    try {
+      const label = await this.labelFor(calendar, hex);
+      if (!label) return item;
+      return await this.api(`/calendars/${path(calendar.id, 'events', item.id)}`, {
+        method: 'PATCH',
+        query: { sendUpdates: 'none', eventLabelVersion: '1' },
+        body: {
+          eventLabelId: label,
+          extendedProperties: { private: { plammerLabel: label } },
+        },
+      });
+    } catch (error) {
+      if (error.status === 403) this.losesColours();
+      return item;
+    }
+  },
+  /** The label of a colour in a calendar, made there the first time it is asked for. */
+  async labelFor(calendar, hex) {
+    const where = `/calendars/${path(calendar.id)}`;
+    for (let round = 0; ; round++) {
+      const whole = await this.api(where),
+        labels = whole.labelProperties?.eventLabels || [],
+        named = (all) => all.find((one) => one.backgroundColor?.toLowerCase() === hex)?.id;
+      if (named(labels)) return named(labels);
+      if (labels.length >= 200) return '';
+      try {
+        // The list goes over whole: those that are there stay as they are.
+        const next = await this.api(where, {
+          method: 'PATCH',
+          tag: whole.etag,
+          body: { labelProperties: { eventLabels: [...labels, { backgroundColor: hex }] } },
+        });
+        return named(next.labelProperties?.eventLabels || []) || '';
+      } catch (error) {
+        // Changed by someone else in between: read again, once.
+        if (error.status !== 412 || round) throw error;
+      }
+    }
+  },
+  /** Every event that was given a colour of the user's own before Google could show it. */
+  async dressAll() {
+    const seen = new Set();
+    for (const { item, calendar } of [...this.raw.values()]) {
+      const name = item.recurringEventId || item.id;
+      if (seen.has(name) || seen.size >= 100) continue;
+      if (!item.extendedProperties?.private?.plammerColor || heldBy(item, calendar)) continue;
+      seen.add(name);
+      const whole = item.recurringEventId
+        ? await this.master({ item, calendar }).catch(() => null)
+        : item;
+      if (whole) await this.dress(calendar, whole);
+    }
   },
   /** The lines that say how it repeats and which days it leaves out. */
   lines(event, rule, skips = []) {
@@ -159,7 +234,7 @@ const googleEvents = {
    *   { changed }        it was changed in Google meanwhile, and is now this
    *   { gone }           it is no longer there
    * @param {object} change id; title, allDay, start and end (milliseconds, or YYYY-MM-DD with the
-   *   last day named, for whole days), place, notes, alert, repeat: what is to be different;
+   *   last day named, for whole days), place, notes, alert, color, repeat: what is to be different;
    *   was: the event as it was shown; scope: 'one', 'after' or 'all'; notify: whether Google mails
    *   the guests; over: write over a newer version
    */
@@ -168,7 +243,7 @@ const googleEvents = {
       known = this.mine(id),
       { calendar } = known,
       now = eventOf(known.item, calendar);
-    const wanted = this.asked({ ...change, color: undefined }, now),
+    const wanted = this.asked(change, now),
       rule = change.repeat !== undefined && !now.repeats ? wanted.repeat : null;
     const ruled = change.repeat !== undefined && now.repeats;
     if (now.repeats && !(ruled ? ['after', 'all'] : ['one', 'after', 'all']).includes(scope))
@@ -210,7 +285,10 @@ const googleEvents = {
     if (over) tag = (await this.api(where)).etag;
     for (let round = 0; ; round++) {
       try {
-        const answer = await this.api(where, { method: 'PATCH', query, tag, body });
+        const answer = await this.dress(
+          calendar,
+          await this.api(where, { method: 'PATCH', query, tag, body }),
+        );
         if (answer.recurrence) {
           this.drop(now.id);
           this.rules.set(answer.id, rule);
@@ -241,6 +319,8 @@ const googleEvents = {
     if (wanted.place !== now.place) body.location = wanted.place || null;
     if (wanted.notes !== now.notes) body.description = wanted.notes || null;
     if (wanted.alert !== now.alert) body.reminders = remindersOf(wanted.alert);
+    if (wanted.ownColor !== now.ownColor)
+      Object.assign(body, colourBody(wanted.ownColor, item.extendedProperties?.private));
     if (!alike({ ...wanted, title: '' }, { ...now, title: '' })) {
       const point = (time, old) =>
         wanted.allDay
@@ -300,7 +380,10 @@ const googleEvents = {
     const words = this.patchOf(master, now, { ...wanted, ...pickTimes(now) });
     // Nothing about when it is changes: one line on the event they all come from.
     if (all && !moved && repeat === undefined) {
-      const event = await this.api(where, { method: 'PATCH', query, body: words });
+      const event = await this.dress(
+        calendar,
+        await this.api(where, { method: 'PATCH', query, body: words }),
+      );
       return { event: { ...now, ...wanted, tag: event.etag }, before: now, repeats: true };
     }
     // The first day of the series it is now to be, at the new time.
@@ -333,7 +416,8 @@ const googleEvents = {
         ? null
         : (master.recurrence || []).filter((line) => line.startsWith('RRULE'));
     const points = this.points(shape, timeZone);
-    let id = item.recurringEventId;
+    let id = item.recurringEventId,
+      written;
     if (all) {
       const clear = master.start.date
         ? wanted.allDay
@@ -342,7 +426,7 @@ const googleEvents = {
         : wanted.allDay
           ? { dateTime: null, timeZone: null }
           : {};
-      await this.api(where, {
+      written = await this.api(where, {
         method: 'PATCH',
         query,
         body: {
@@ -365,7 +449,10 @@ const googleEvents = {
         guestsCanModify,
         guestsCanInviteOthers,
         guestsCanSeeOtherGuests,
+        extendedProperties,
       } = master;
+      const { plammerColor, plammerColorId } = extendedProperties?.private || {},
+        recoloured = words.colorId !== undefined;
       const made = await this.api(events, {
         method: 'POST',
         query,
@@ -383,11 +470,19 @@ const googleEvents = {
           guestsCanInviteOthers,
           guestsCanSeeOtherGuests,
           ...words,
+          // What was noted of its colour goes along, or what is now said of it.
+          extendedProperties: {
+            private: dropEmpty(
+              words.extendedProperties?.private ||
+                (recoloured ? {} : { plammerColor, plammerColorId }),
+            ),
+          },
           ...points,
           ...(rules ? { recurrence: await this.countedOff(rules, where, day) } : {}),
         }),
       });
       id = made.id;
+      written = made;
       try {
         await this.endSeries(master, where, day, { sendUpdates: 'none' });
       } catch (error) {
@@ -401,8 +496,20 @@ const googleEvents = {
     }
     if (!changedRule && rules)
       await this.settleSeries(`${events}/${path(id)}`, events, taken, all ? own : []);
+    await this.dress(calendar, written);
     this.rules.set(id, next || undefined);
-    return { event: { ...now, ...wanted, id: now.id }, before: now, repeats: true };
+    return {
+      event: {
+        ...now,
+        ...wanted,
+        id: now.id,
+        // Cut in two, the days from here on are another event's.
+        key: all ? now.key : `google:${calendar.id}:${id}`,
+      },
+      before: now,
+      repeats: true,
+      ...(all ? {} : { from: moment(day) }),
+    };
   },
   /** A series that ends after so many times has fewer left once it is cut in two. */
   async countedOff(rules, where, day) {
@@ -569,6 +676,7 @@ const googleEvents = {
       notes: now.notes,
       alert: now.alert,
       allDay: now.allDay,
+      color: now.ownColor,
     };
     const times = (event) =>
       event.allDay

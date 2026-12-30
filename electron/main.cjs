@@ -158,9 +158,16 @@ else {
         overtime: () => !!extras?.prefs().overtime,
         onOvertime: (state) => {
           const task = store.task(state.taskId);
-          notify('목표 시간 도달', `${task?.title || '업무'} · 계속 측정하고 있어요.`);
+          notify(
+            state.event ? '일정 끝' : '목표 시간 도달',
+            `${task?.title || '업무'} · 계속 측정하고 있어요.`,
+          );
           play('complete');
-          notice('목표 시간을 채웠어요. 종료할 때까지 계속 측정해요.');
+          notice(
+            state.event
+              ? '일정이 끝났어요. 종료할 때까지 계속 측정해요.'
+              : '목표 시간을 채웠어요. 종료할 때까지 계속 측정해요.',
+          );
         },
         onComplete: (session) => {
           const task = store.task(session.taskId);
@@ -169,7 +176,11 @@ else {
             `${task?.title || '업무'} · ${Math.round(session.seconds / 60)}분 집중했어요.`,
           );
           play('complete');
-          notice('집중 시간이 끝났어요. 세션을 저장했어요.');
+          notice(
+            session.event
+              ? '일정이 끝나서 집중 기록을 저장했어요.'
+              : '집중 시간이 끝났어요. 세션을 저장했어요.',
+          );
           extras?.onSessionEnd(session, { completed: true });
           broadcast();
         },
@@ -314,8 +325,49 @@ function syncGoogle(force = false, minAge) {
     google
       .sync({ force, minAge })
       .then(copyAhead)
+      .then(renewEvents)
       .then(broadcast)
       .catch(() => broadcast());
+}
+/** The connected calendars' events, by the names their subjects have (electron/subjects.cjs). */
+const connectedEvents = () => [
+  ...(google.enabled() ? google.publicState().events : []),
+  ...(appleOn() ? apple.state.events || [] : []).map((event) => ({
+    ...event,
+    key: `apple:${event.id}`,
+  })),
+];
+/**
+ * After the calendars were read: the focus on their events goes by what they are called now, and
+ * the one being timed ends when it now ends.
+ */
+function renewEvents() {
+  const events = connectedEvents(),
+    on = timer.state?.event,
+    now = on && events.find((event) => event.id === on.id);
+  store.renewSubjects(events);
+  if (now && !now.allDay && (now.start !== on.start || now.end !== on.end))
+    timer.aim({ event: { id: now.id, start: now.start, end: now.end } });
+}
+/**
+ * What is kept here about an event of Google's follows a change to it: `before` and `event` are
+ * how it was and is, `from` the moment from which it is the new one, where it was cut in two.
+ */
+function followGoogle({ before, event, from }, { projectId } = {}) {
+  if (!event?.key) return;
+  if (before?.key && before.key !== event.key) {
+    const moved = store.splitSubject(before.key, event, from ? { after: from } : {});
+    if (moved && timer.state?.taskId === moved.from && timer.state.startedAt >= (from || 0))
+      timer.aim({ taskId: moved.to });
+  } else {
+    const subject = store.subjectOf({ key: event.key });
+    if (subject && before && !before.repeats) store.renewSubject(subject, event);
+  }
+  if (projectId !== undefined && (projectId || store.subjectOf({ key: event.key })))
+    store.setSubject(store.ensureSubject(event).id, { projectId });
+  const on = timer.state?.event;
+  if (on && before && on.id === before.id && !event.allDay)
+    timer.aim({ event: { id: event.id, start: event.start, end: event.end } });
 }
 // How far ahead the times of a repeating plan are copied into Google Calendar; the rest follow as
 // the days go by.
@@ -406,14 +458,20 @@ async function settlePlans(before, copyNew = false) {
 }
 /** Puts an event into another calendar: the app's own (''), or one of Google's. */
 async function carryEvent(id, calendarId) {
-  const [kind, rest] = [id.slice(0, id.indexOf(':')), id.slice(id.indexOf(':') + 1)];
-  if (kind === 'google' && calendarId) return google.moveEvent(id, calendarId);
+  const [kind, rest] = [id.slice(0, id.indexOf(':')), id.slice(id.indexOf(':') + 1)],
+    before = kind === 'google' ? google.event(id) : null;
+  if (kind === 'google' && calendarId) {
+    const made = await google.moveEvent(id, calendarId);
+    followGoogle({ before, event: made.event });
+    return made;
+  }
   if (kind === 'google') {
     const { skips, ...whole } = await google.wholeOf(id);
     // No step of the journal: taken back here alone, the event would be in both places or neither.
     const event = store.addEvent(whole);
     if (skips.length) store.writeEvent({ ...event, skips });
     google.deleteEvent({ id, scope: 'all', notify: false });
+    if (before) store.splitSubject(before.key, store.subjectInput(event));
     return { event: { id: `own:${event.id}` } };
   }
   const own = store.event(rest.split('@')[0]);
@@ -427,6 +485,7 @@ async function carryEvent(id, calendarId) {
     },
     { skips: own.skips },
   );
+  store.splitSubject(`own:${own.id}`, made.event);
   const rows = store.rowsOf({ events: [own.id] });
   store.dropRows(rows);
   store.journal.lose(rows);
@@ -664,8 +723,51 @@ function widgetTasks(projectId) {
       }))
     : [{ label: '남은 업무가 없어요', enabled: false }];
 }
+/** The events of today that are on or still to come, each starting the timer too. */
+function widgetEvents() {
+  const now = Date.now(),
+    midnight = new Date(now).setHours(24, 0, 0, 0),
+    clock = (time) =>
+      new Date(time).toLocaleTimeString('ko-KR', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      });
+  return [
+    ...store.eventsBetween(now, midnight).map((event) => ({
+      ...store.subjectInput(event),
+      id: `own:${event.id}${event.repeat ? `@${event.startDay}` : ''}`,
+      start: event.startAt,
+      end: event.endAt,
+      allDay: event.allDay,
+    })),
+    ...connectedEvents().filter(
+      (event) => !event.planId && event.end > now && event.start < midnight,
+    ),
+  ]
+    .filter((event) => !event.allDay)
+    .sort((a, b) => a.start - b.start)
+    .slice(0, 20)
+    .map((event) => ({
+      label: menuText(`${clock(event.start)} ${event.title}`),
+      type: 'radio',
+      checked: !!timer.state && store.subjectOf({ key: event.key })?.id === timer.state.taskId,
+      click: () => {
+        try {
+          if (timer.state) {
+            if (store.subjectOf({ key: event.key })?.id === timer.state.taskId) return;
+            stopSession();
+          }
+          void data.command('timer:event', { event }).then(broadcast);
+        } catch (error) {
+          notice(error.message);
+        }
+      },
+    }));
+}
 function widgetProjects() {
-  const active = store.task(timer.snapshot()?.taskId || '');
+  const active = store.task(timer.snapshot()?.taskId || ''),
+    events = widgetEvents();
   const projects = store
     .projects()
     .filter(
@@ -673,12 +775,15 @@ function widgetProjects() {
         !project.archived &&
         (!project.isInbox || store.tasks().some((task) => task.projectId === project.id)),
     );
-  return projects.length
-    ? projects.map((project) => ({
-        label: `${active?.projectId === project.id ? '● ' : ''}${menuText(project.isInbox ? '미분류' : project.name)}`,
-        submenu: widgetTasks(project.id),
-      }))
-    : [{ label: '프로젝트가 없어요. 메인 창에서 만들어 주세요.', enabled: false }];
+  return [
+    ...(events.length ? [{ label: '오늘 일정', submenu: events }, { type: 'separator' }] : []),
+    ...(projects.length
+      ? projects.map((project) => ({
+          label: `${active?.projectId === project.id ? '● ' : ''}${menuText(project.isInbox ? '미분류' : project.name)}`,
+          submenu: widgetTasks(project.id),
+        }))
+      : [{ label: '프로젝트가 없어요. 메인 창에서 만들어 주세요.', enabled: false }]),
+  ];
 }
 /**
  * Starts timing a task from the mini timer. A session already running is saved first and the
@@ -1124,7 +1229,8 @@ function setupIPC() {
             { label: '세션 종료', enabled: !!active, click: () => stopSession() },
             {
               label: '+5분 연장',
-              enabled: active?.mode === 'pomo' && active.targetSeconds + 300 <= 14400,
+              enabled:
+                !!active?.until || (active?.mode === 'pomo' && active.targetSeconds + 300 <= 14400),
               click: () => timer.extend(5),
             },
             // A break that is running or waiting: only then is there one to start or leave out.
@@ -1306,11 +1412,21 @@ function setupIPC() {
           syncGoogle(true);
           break;
         }
+        // One permission more, for the colours chosen here to be the same in Google.
+        case 'google:colours': {
+          if (event.sender.id !== mainWindow?.webContents.id)
+            throw new Error('메인 앱에서 허락해 주세요.');
+          result = await google.allowColours(String(p.calendarId || ''));
+          showMain();
+          syncGoogle(true);
+          break;
+        }
         case 'google:cancel':
           google.cancel();
           break;
         case 'google:sync':
           result = await google.sync({ force: true });
+          renewEvents();
           break;
         // The calendar has been turned to a month outside what is read.
         case 'google:look':
@@ -1324,6 +1440,7 @@ function setupIPC() {
           }
           if (!google.enabled()) throw new Error('Google 캘린더가 연결되어 있지 않아요.');
           result = await google.createEvent(p, { skips: p.skips || [] });
+          followGoogle(result, { projectId: p.projectId || undefined });
           if (result.repeats) syncGoogle(true);
           break;
         }
@@ -1336,6 +1453,7 @@ function setupIPC() {
           }
           if (!google.enabled()) throw new Error('Google 캘린더가 연결되어 있지 않아요.');
           result = await google.editEvent(p);
+          if (result.event) followGoogle(result, p);
           // Its other days are changed too; they are read again.
           if (result.repeats) syncGoogle(true);
           break;
