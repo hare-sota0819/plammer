@@ -61,6 +61,20 @@ export default function Slip({ ctx }: { ctx: Ctx }) {
             </dd>
           </div>
         </dl>
+        {/* The day's goal is met: the moment to show it to someone. */}
+        {met && (
+          <p className="slip-met">
+            하루 목표를 채웠어요
+            <button
+              onClick={() => {
+                clearFinished();
+                ctx.open({ type: 'sticker', day: recordDay(session.endedAt - 1) });
+              }}
+            >
+              스티커 만들기
+            </button>
+          </p>
+        )}
         <footer>
           {open && (
             <button

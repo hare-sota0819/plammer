@@ -2,7 +2,7 @@
 // function of the records. A name that was not asked for is not in it at all, so that no drawing
 // can let one out. It imports by full file name because the tests load this file with Node.
 import { goalOn } from './statistics.ts';
-import { isSubject, projectIn, shares, taskIn } from './subjects.ts';
+import { isLoose, isSubject, projectIn, shares, taskIn } from './subjects.ts';
 import type { Segment, Snapshot, Task } from './types';
 import {
   dayKey,
@@ -77,6 +77,8 @@ export function dayRecord(
     colourOf = new Map(colours),
     colour = (taskId: string) => colourOf.get(of(taskId)) || NEUTRAL;
   const nameOf = (task: Task | undefined) => {
+    // Focus that was given no name goes by the words the app has for it, not as an event.
+    if (isLoose(task)) return oneLine(task!.title);
     const project = projectIn(data, task);
     // What the focus on events is filed under is the app's own affair and no project of anyone's.
     return !project || project.isEvents

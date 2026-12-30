@@ -125,6 +125,28 @@ test('focus on an event has its own colour, or that of the project it is in', as
     assert.ok(!JSON.stringify(await record(events, names)).includes('일정 집중'), names);
 });
 
+test('focus that was given no name is grey, and goes by those words when names are asked for', async () => {
+  const unnamed = {
+    eventProject: project('hidden', '일정 집중', '#123456', { isEvents: true }),
+    subjects: [
+      task('loose', '이름 없는 집중', 'hidden', {
+        event: { key: 'loose', color: '', tint: '', calendar: '' },
+      }),
+    ],
+    sessions: [session('loose', [at(9), at(10)]), session('dough', [at(11), at(11, 30)])],
+  };
+  const day = await record(unnamed, 'project');
+  assert.deepEqual(day.layers, [
+    { id: 'bread', color: AMBER, seconds: 1800, name: '밤식빵 가게' },
+    { id: 'loose', color: '#8a8a88', seconds: 3600, name: '이름 없는 집중' },
+  ]);
+  assert.deepEqual(
+    day.rows.map((one) => one.name),
+    ['이름 없는 집중', '밤식빵 가게'],
+  );
+  assert.ok(!JSON.stringify(await record(unnamed, 'none')).includes('이름 없는'));
+});
+
 test('records of one task less than ten minutes apart are one stretch', async () => {
   const day = await record({
     sessions: [

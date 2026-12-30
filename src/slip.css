@@ -148,6 +148,28 @@
   border-radius: 3px 5px 2px 6px / 7px 4px 8px 3px;
   background: var(--point);
 }
+/* Said under the sum on a day whose goal is met, with the way to its sticker. */
+.slip-met {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #77736a;
+}
+.slip-met button,
+.slip-met button:hover:not(:disabled) {
+  margin-right: -8px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: none;
+  font-size: 12px;
+  font-weight: 650;
+  color: #201f1b;
+}
+.slip-met button:hover:not(:disabled) {
+  background: rgba(60, 50, 30, 0.08);
+}
 .slip footer {
   display: flex;
   justify-content: space-between;
