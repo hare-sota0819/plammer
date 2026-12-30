@@ -43,6 +43,12 @@ function extrasFixture(preferences = {}) {
       writeText: (text) => {
         f.copied = text;
       },
+      write: async ([item]) => {
+        f.copied = new Uint8Array(await item['image/png'].arrayBuffer());
+      },
+    },
+    ClipboardItem: function (items) {
+      return items;
     },
     powerMonitor: { getSystemIdleTime: () => f.idle || 0 },
     globalShortcut: {},
@@ -249,6 +255,17 @@ test('ratio breaks wait to be started and scale with the focus time', async () =
   await f.extras.command('export:copy', { text: '# 요약' });
   assert.equal(f.copied, '# 요약');
   await assert.rejects(f.extras.command('export:copy', { text: 5 }));
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
+  await f.extras.command('sticker:copy', { bytes: png });
+  assert.deepEqual([...f.copied], [...png]);
+  // Only a picture, and only for a day: nothing the page says becomes a path.
+  for (const [name, payload] of [
+    ['sticker:copy', { bytes: new Uint8Array(20) }],
+    ['sticker:copy', { bytes: 'png' }],
+    ['sticker:copy'],
+    ['sticker:save', { bytes: png, day: '../../day' }],
+  ])
+    await assert.rejects(f.extras.command(name, payload), /스티커 이미지/);
   assert.equal(await f.extras.command('nope'), undefined);
   f.store.close();
 });

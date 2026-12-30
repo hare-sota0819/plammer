@@ -17,6 +17,7 @@ import {
   ListPlus,
   Search,
   Settings,
+  Sticker,
   Timer,
 } from 'lucide-react';
 import type { Ctx } from './ctx';
@@ -264,6 +265,14 @@ export default function Finder({
         label: '주간보고 초안',
         icon: <FileText />,
         go: () => ctx.open({ type: 'report' }),
+      });
+    if (fit('기록 스티커', words))
+      out.push({
+        key: 'sticker',
+        group: '화면',
+        label: '기록 스티커',
+        icon: <Sticker />,
+        go: () => ctx.open({ type: 'sticker', day: ctx.day > ctx.today ? ctx.today : ctx.day }),
       });
     if (fit(settingsLabel, words))
       out.push({

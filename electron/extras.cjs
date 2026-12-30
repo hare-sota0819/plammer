@@ -14,6 +14,8 @@ const SHORTCUTS = {
 };
 const EXPORT_NAME = /^[\w.-]{1,80}\.(csv|json|md)$/;
 const MAX_EXPORT = 20 * 1024 * 1024;
+/** How every PNG begins. */
+const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 function createExtras({
   app,
@@ -21,6 +23,7 @@ function createExtras({
   timer,
   dialog,
   clipboard,
+  ClipboardItem,
   powerMonitor,
   globalShortcut,
   notify,
@@ -333,6 +336,17 @@ function createExtras({
     return file;
   }
 
+  /** The sticker's picture as the page drew it: checked to be one before it goes anywhere. */
+  function picture(bytes) {
+    if (
+      !(bytes instanceof Uint8Array) ||
+      bytes.length > MAX_EXPORT ||
+      PNG.some((byte, at) => bytes[at] !== byte)
+    )
+      throw new Error('스티커 이미지를 확인해 주세요.');
+    return Buffer.from(bytes);
+  }
+
   // Returns {result} for commands handled here and undefined for unknown ones.
   async function command(name, p = {}) {
     switch (name) {
@@ -406,6 +420,23 @@ function createExtras({
         if (typeof p.text !== 'string' || Buffer.byteLength(p.text) > MAX_EXPORT)
           throw new Error('내보낼 파일을 확인해 주세요.');
         clipboard.writeText(p.text);
+        return { result: null, quiet: true };
+      }
+      case 'sticker:save': {
+        const image = picture(p.bytes);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(p.day)) throw new Error('스티커 이미지를 확인해 주세요.');
+        const chosen = await dialog.showSaveDialog(mainWindow(), {
+          title: '기록 스티커 저장',
+          defaultPath: path.join(app.getPath('pictures'), `${brand.file}-${p.day}.png`),
+          filters: [{ name: 'PNG', extensions: ['png'] }],
+        });
+        if (chosen.canceled || !chosen.filePath) return { result: null, quiet: true };
+        writeFile(chosen.filePath, image);
+        return { result: { path: chosen.filePath }, quiet: true };
+      }
+      case 'sticker:copy': {
+        const image = new Blob([picture(p.bytes)], { type: 'image/png' });
+        await clipboard.write([new ClipboardItem({ [image.type]: image })]);
         return { result: null, quiet: true };
       }
       case 'export:pickDir': {

@@ -171,6 +171,21 @@ export function createBridge({ seed = '' } = {}): { api: API; storage: Promise<S
       await navigator.clipboard.writeText(text);
       return null;
     },
+    async 'sticker:save'({ day, bytes }: { day: string; bytes: Uint8Array<ArrayBuffer> }) {
+      const path = `${__APP_FILE__}-${day}.png`;
+      download(path, bytes, 'image/png');
+      return { path };
+    },
+    async 'sticker:copy'({ bytes }: { bytes: Uint8Array<ArrayBuffer> }) {
+      try {
+        const image = new Blob([bytes], { type: 'image/png' });
+        await navigator.clipboard.write([new ClipboardItem({ [image.type]: image })]);
+      } catch {
+        // Some browsers copy only words, and some ask first and are told no.
+        throw new Error('이 브라우저에서는 이미지를 복사할 수 없어요. 저장해서 써 주세요.');
+      }
+      return null;
+    },
   };
 
   post({ type: 'start', seed });

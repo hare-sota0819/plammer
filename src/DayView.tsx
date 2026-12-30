@@ -23,10 +23,11 @@ import { CAP, dayLine, GAP, overOf, tall, type DayLine, type Row } from './day-l
 import { useCarry } from './day-carry';
 import { Picture, projectPicture } from './pictures';
 import { dayGoal } from './day-goal';
+import { IconButton } from './ui';
 import { freeHour, planDone, whereOf } from './day-items';
 import { isOn, isSubject, shares, subjectOf, taskIn } from './subjects';
 import { dropPlan, itemMenu as eventMenu, lengthMenu } from './item-menu';
-import { CalendarClock, CalendarPlus, ChevronRight, Clock, Plus } from 'lucide-react';
+import { CalendarClock, CalendarPlus, ChevronRight, Clock, Plus, Sticker } from 'lucide-react';
 import {
   completionDay,
   dayKey,
@@ -1006,6 +1007,15 @@ export default function DayView({
             </svg>
           </button>
         </div>
+        {day <= today && (
+          <IconButton
+            label="기록 스티커"
+            className="day-sticker"
+            onClick={() => ctx.open({ type: 'sticker', day })}
+          >
+            <Sticker />
+          </IconButton>
+        )}
         <div className="day-meter">
           <p className="num">
             {/* On a phone the line stands under the date by itself: a zero there says too little. */}
