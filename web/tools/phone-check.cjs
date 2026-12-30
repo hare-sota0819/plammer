@@ -186,7 +186,11 @@ async function check(page, url) {
   await page.locator('.trash li', { hasText: other.title }).waitFor({ state: 'detached' });
   assert.ok((await state()).tasks.some((one) => one.id === other.id));
 
-  // Time is measured with nothing chosen, and told what it was when it is over.
+  // Time is measured with nothing chosen, and told what it was when it is over. The event made
+  // above begins on the next hour, and in the ten minutes before that the bar would start it
+  // instead: it is put away first, so that this goes the same way at any minute.
+  for (const { id } of (await state()).events)
+    await command(page, 'event:delete', { id: /^own:/.test(id) ? id : `own:${id}` });
   await tab('오늘');
   await page.locator('.timer-bar').getByRole('button', { name: '시작', exact: true }).click();
   await page.getByText('무엇을 하나요?').click();
