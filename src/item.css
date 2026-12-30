@@ -348,11 +348,11 @@
   height: 28px;
 }
 /* Its colours take as many rows as they need, under its name. */
-.phone .item-open .field.colours {
+.phone .item-open .field-rows > .field.colours {
   display: block;
   padding: 16px 0 12px;
 }
-.phone .item-open .field.colours > div {
+.phone .item-open .field-rows > .field.colours > div {
   padding: 8px 0 0 34px;
 }
 .phone .item-hint {

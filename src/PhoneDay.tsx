@@ -1,7 +1,7 @@
 import { Fragment, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { Ctx } from './ctx';
-import { besides, spill, type Item } from './DayView';
+import { besides, spill, spotOf, type Item } from './DayView';
 import { useHold } from './phone-drag';
 import Capsule, { Appointment, turnOf } from './Capsule';
 import { extra, overlap, overOf, tall } from './day-layout';
@@ -641,7 +641,7 @@ function Words({
         {times}
         {item.kind === 'plan' &&
           ` · ${span((whole ? whole.endAt - whole.startAt : item.end - item.start) / 1000)}`}
-        {item.kind === 'event' && item.event?.calendar && ` · ${item.event.calendar}`}
+        {item.event && ` · ${spotOf(item.event) || item.event.calendar}`}
       </span>
       <b>{title}</b>
       {waits && <span className="s">{waits}</span>}

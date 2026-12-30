@@ -92,6 +92,8 @@ function union(parts: { start: number; end: number }[]) {
   }
   return sum;
 }
+/** Where an event is, as far as it is a place: a link to a call says nothing to be read. */
+export const spotOf = ({ place = '' }: CalendarEvent) => (/^https?:/.test(place) ? '' : place);
 /** Of an event that began the day before or ends the day after, all of its time is said. */
 export const spill = (event: CalendarEvent, range: { start: number; end: number }) =>
   event.start >= range.start - 86400000 && event.end <= range.end + 86400000;
@@ -610,7 +612,7 @@ export default function DayView({
     const title = item.event?.title || task?.title || '보관한 업무',
       link = item.event && task ? ctx.project(task) : undefined,
       where = item.event
-        ? [link && !link.isEvents ? ctx.projectName(task) : item.event.calendar, item.event.place]
+        ? [link && !link.isEvents ? ctx.projectName(task) : item.event.calendar, spotOf(item.event)]
             .filter(Boolean)
             .join(' · ')
         : ctx.projectName(task),
