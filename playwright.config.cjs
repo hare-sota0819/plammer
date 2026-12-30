@@ -7,6 +7,7 @@ module.exports = defineConfig({
     'planner.spec.cjs',
     'report.spec.cjs',
     'share.spec.cjs',
+    'sticker.spec.cjs',
   ],
   workers: 1,
   // Hosted CI machines are slower, and the 'github' reporter turns failures into annotations on the run.

@@ -14,6 +14,7 @@ import Onboarding from './Onboarding';
 import UsageGuide from './UsageGuide';
 import Stats from './Stats';
 import WeeklyReport from './WeeklyReport';
+import Sticker from './Sticker';
 import { useAutoExport } from './autoExport';
 import StudySettings, { modeDefaults, Section } from './StudySettings';
 import SettingsNav from './SettingsNav';
@@ -2389,6 +2390,16 @@ export default function App() {
             })
           }
           onError={setError}
+        />
+      )}
+      {dialog?.type === 'sticker' && (
+        <Sticker
+          key={dialog.day}
+          data={data}
+          now={now}
+          day={dialog.day}
+          close={() => setDialog(null)}
+          toast={setToast}
         />
       )}
       <MakeUps

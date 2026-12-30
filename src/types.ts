@@ -496,6 +496,8 @@ export type DialogState =
   | { type: 'profile' }
   | { type: 'guide' }
   | { type: 'report' }
+  // A day's focus as a picture to lay over a photo.
+  | { type: 'sticker'; day: string }
   | { type: 'keys' }
   // A project to be moved to another workspace: asked for first, since its records go along.
   | { type: 'sendProject'; project: Project; space: Space }

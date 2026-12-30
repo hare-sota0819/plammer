@@ -1,6 +1,6 @@
 import type { CalendarEvent, Project, Snapshot, Subject, Task } from './types';
-import { calendarWords, OWN_CALENDAR, OWN_COLOUR } from './own-events';
-import { dayRange, recordDay, secondsInDay } from './utils';
+import { calendarWords, OWN_CALENDAR, OWN_COLOUR } from './own-events.ts';
+import { dayRange, recordDay, secondsInDay } from './utils.ts';
 
 /** What is kept apart from the lists: the focus on events, and the project of what is in none. */
 type Kept = Pick<Snapshot, 'tasks' | 'projects'> &

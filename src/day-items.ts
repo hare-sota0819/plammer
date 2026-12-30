@@ -5,6 +5,7 @@ import { isMac } from './platform';
 import { coloured, isLoose, projectIn, taskIn } from './subjects';
 import {
   dayKey,
+  dayName,
   dayRange,
   daysBetween,
   fromDay,
@@ -46,7 +47,7 @@ const nextDay = (key: string, by = 1) => {
   date.setDate(date.getDate() + by);
   return dayKey(date);
 };
-export { nextDay };
+export { dayName, nextDay };
 
 /**
  * What is in the calendars between two moments: the app's own events, repeating ones day by day,
@@ -271,11 +272,6 @@ export function away(key: string, today: string) {
   if (days === 1) return '내일';
   if (days === -1) return '어제';
   return days > 0 ? `${days}일 뒤` : `${-days}일 전`;
-}
-/** "1월 19일 화요일", with the year when it is another one. */
-export function dayName(key: string, today = dayKey(new Date())) {
-  const date = fromDay(key);
-  return `${key.slice(0, 4) === today.slice(0, 4) || Math.abs(daysBetween(today, key)) < 120 ? '' : `${date.getFullYear()}년 `}${date.getMonth() + 1}월 ${date.getDate()}일 ${'일월화수목금토'[date.getDay()]}요일`;
 }
 const shortName = (key: string) => {
   const date = fromDay(key);

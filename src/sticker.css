@@ -1,0 +1,132 @@
+/* The day's focus as a picture: what it will look like on a photo, and what is on it. */
+.sticker-day {
+  margin: -4px 0 10px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text-2);
+}
+.sticker-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: min(420px, 48vh);
+  margin-bottom: 16px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--sel);
+}
+.sticker-stage > p {
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--text-2);
+}
+.sticker-picture {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset: 12px 20px;
+}
+.sticker-picture canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+}
+/* No photos of anyone's: a wall by a window over a white desk, and a lamp in a dark room. */
+[data-ground='light'] {
+  background:
+    radial-gradient(60% 50% at 12% 8%, rgb(255 255 255 / 0.85), transparent 70%),
+    linear-gradient(transparent 73%, rgb(120 96 74 / 0.28) 73.4%, transparent 76%),
+    linear-gradient(transparent 73.4%, #f3efea 73.4%),
+    linear-gradient(105deg, #e9e1d8 0 34%, #dccfc1 34.4%, #cfbfae);
+}
+[data-ground='dark'] {
+  background:
+    radial-gradient(
+      46% 52% at 84% 60%,
+      rgb(255 178 92 / 0.55),
+      rgb(196 106 40 / 0.2) 52%,
+      transparent
+    ),
+    linear-gradient(transparent 76%, rgb(0 0 0 / 0.5) 76.4%, transparent 80%),
+    linear-gradient(90deg, transparent 20%, rgb(214 124 48 / 0.34)) 0 100% / 100% 23.6% no-repeat,
+    linear-gradient(160deg, #1b1614, #2c2421 60%, #241b17);
+}
+[data-ground='clear'] {
+  background: repeating-conic-gradient(#c9c9c7 0 25%, #f2f2f0 0 50%) 0 0 / 20px 20px;
+}
+.sticker-grounds {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: flex;
+  gap: 9px;
+  padding: 6px;
+  border-radius: 20px;
+  background: rgb(20 20 20 / 0.62);
+}
+.sticker-grounds button,
+.sticker-grounds button:hover:not(:disabled) {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 50%;
+}
+.sticker-grounds button[data-ground='clear'] {
+  background-size: 13px 13px;
+}
+.sticker-grounds button[aria-pressed='true'] {
+  box-shadow:
+    0 0 0 2px #141414,
+    0 0 0 4px #fff;
+}
+.sticker-rows {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.sticker-rows > .field {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  font-size: 14px;
+}
+.sticker .field-error {
+  margin: 0 0 12px;
+}
+
+/* ---- Where it is opened from: beside the date ---- */
+.day-sticker {
+  margin: 0 0 4px 6px;
+}
+.phone .sticker-stage {
+  height: min(430px, 46dvh);
+  border-radius: 16px;
+}
+.phone .sticker-grounds {
+  /* One over another: beside each other they would stand on the sticker. */
+  flex-direction: column;
+  gap: 12px;
+  padding: 7px;
+  border-radius: 24px;
+}
+.phone .sticker-grounds button {
+  width: 30px;
+  height: 30px;
+}
+/* A finger's worth around each. */
+.phone .sticker-grounds button::after {
+  content: '';
+  position: absolute;
+  inset: -6px -7px;
+}
+.phone .day-sticker {
+  width: 40px;
+  height: 40px;
+  margin: 0 0 0 4px;
+}
+.phone .day-sticker svg {
+  width: 22px;
+  height: 22px;
+}

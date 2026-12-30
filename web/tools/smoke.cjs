@@ -1,5 +1,5 @@
 // Opens the built web app (dist-web) in a real Chromium, the one inside Electron, and checks that
-// it draws, keeps its data, opens without a network, shuts out a second tab and takes in a link.
+// it draws, keeps its data, opens without a network, shuts out a second tab, takes in a link and shares a day.
 // usage: npm run build:web && ELECTRON_DISABLE_SANDBOX=1 xvfb-run -a node web/tools/smoke.cjs <outDir>
 const path = require('node:path');
 const fs = require('node:fs');
@@ -31,6 +31,7 @@ const { _electron: electron } = require('@playwright/test');
 const { serve, FOLDER } = require('./serve.cjs');
 const { check } = require('./phone-check.cjs');
 const link = require('./link-check.cjs');
+const sticker = require('./sticker-check.cjs');
 
 /** A new browser profile on its own server. */
 async function browser(name, { withoutOpfs = false } = {}, work) {
@@ -172,6 +173,7 @@ async function main() {
       await picture('no-network');
     },
   );
+  await browser('the day is shared as one picture', {}, sticker.share);
   await browser('?seed=demo shows a day', {}, async ({ page, url, storage, picture }) => {
     await page.goto(`${url}?seed=demo`);
     await storage();
