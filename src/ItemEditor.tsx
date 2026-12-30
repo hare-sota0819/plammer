@@ -3,7 +3,6 @@ import {
   ArrowUpRight,
   Bell,
   CalendarDays,
-  History,
   Clock,
   Copy,
   MapPin,
@@ -1321,13 +1320,44 @@ export default function ItemEditor({
           {colourRow}
         </div>
       )}
-      {focused > 0 && (
+      {event && (focused > 0 || timing || startable || begun) && (
         <div className="item-lines more">
-          <Line label="집중">
+          <Line label="집중" className="focus">
             <span className="num">
-              {thatDay >= 60 ? span(thatDay) : thatDay > 0 ? '1분 미만' : '이날은 없음'}
-              {focused - thatDay >= 60 && <small> 모두 더해 {span(focused)}</small>}
+              {thatDay >= 60 ? span(thatDay) : thatDay > 0 || timing ? '1분 미만' : '아직 없음'}
+              {/* Of one that comes round again, all of its days too. */}
+              {focused - thatDay >= 60 && <small>모두 더해 {span(focused)}</small>}
             </span>
+            {timing ? (
+              <em>{ctx.current!.status === 'running' ? '집중 중' : '잠시 멈춤'}</em>
+            ) : (
+              startable && (
+                <button
+                  type="button"
+                  className="begin"
+                  disabled={busy || dirty}
+                  onClick={() => {
+                    onLeave();
+                    ctx.startEvent(event);
+                  }}
+                >
+                  <Play size={11} fill="currentColor" aria-hidden="true" />
+                  집중 시작
+                </button>
+              )
+            )}
+            {begun && (
+              <button
+                type="button"
+                disabled={busy || dirty}
+                onClick={() => {
+                  onLeave();
+                  ctx.open({ type: 'addSession', event });
+                }}
+              >
+                기록 추가
+              </button>
+            )}
           </Line>
         </div>
       )}
@@ -1460,31 +1490,6 @@ export default function ItemEditor({
           </>
         ) : (
           <div className="item-ways">
-            {startable && (
-              <button
-                type="button"
-                className="begin"
-                onClick={() => {
-                  onLeave();
-                  ctx.startEvent(event!);
-                }}
-              >
-                <Play size={13} fill="currentColor" aria-hidden="true" />
-                집중 시작
-              </button>
-            )}
-            {begun && (
-              <button
-                type="button"
-                onClick={() => {
-                  onLeave();
-                  ctx.open({ type: 'addSession', event });
-                }}
-              >
-                <History size={14} aria-hidden="true" />
-                기록 추가
-              </button>
-            )}
             {doneId && (
               <button
                 type="button"

@@ -154,8 +154,59 @@
   background: color-mix(in srgb, var(--text) 9%, transparent);
   color: var(--text-2);
 }
-.item-open .item-line.colours > div {
+.item-open .item-lines .item-line.colours {
+  align-items: start;
+}
+.item-open .item-lines .item-line.colours > span {
+  padding-top: 4px;
+}
+.item-open .item-lines .item-line.colours > div {
   display: block;
+}
+/* The focus on an event, and the two ways to more of it. */
+.item-open .item-line.focus > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.item-open .item-line.focus span {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+.item-open .item-line.focus small {
+  display: block;
+  font-weight: 400;
+}
+.item-line.focus em {
+  font-style: normal;
+  color: var(--text-2);
+}
+.item-line.focus button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.item-line.focus button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 13%, transparent);
+}
+.item-line.focus .begin,
+.item-line.focus .begin:hover:not(:disabled) {
+  background: var(--text);
+  color: var(--main);
+}
+.phone .item-line.focus button {
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 20px;
+  font-size: 15px;
 }
 /* Any other colour is chosen across the whole of the card. */
 .item-open .item-line.colours .color-own {
@@ -194,7 +245,6 @@
   word-break: keep-all;
 }
 .item-hint .item-link {
-  margin-left: 5px;
   color: var(--text);
 }
 .item-colours button[aria-checked='true'] {
@@ -315,6 +365,9 @@
 }
 .event-modal .item-open .item-lines {
   gap: 4px;
+}
+.event-modal .item-open .item-line.colours .color-own {
+  margin-left: -70px;
 }
 .event-modal .item-foot {
   margin-top: 20px;

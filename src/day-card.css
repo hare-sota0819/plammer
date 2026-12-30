@@ -671,6 +671,7 @@ textarea.item-name:focus-visible {
   margin: 0 -8px -6px;
 }
 .item-ways button {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -683,10 +684,6 @@ textarea.item-name:focus-visible {
 }
 .item-ways button:hover {
   background: color-mix(in srgb, var(--text) 7%, transparent);
-  color: var(--text);
-}
-.item-ways .begin {
-  font-weight: 650;
   color: var(--text);
 }
 .item-ways .danger {
