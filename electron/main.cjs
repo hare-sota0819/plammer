@@ -1639,6 +1639,7 @@ function setupIPC() {
           // renderer says so, and what Google missed is told to it later.
           const before = planned(),
             kept = await data.command(command, p);
+          if (kept?.quiet) return kept.result;
           if (kept) {
             const told = await settlePlans(before, command === 'plan:add' && !!p.google);
             if (command === 'plan:add' && p.google && p.repeat) void copyAhead();

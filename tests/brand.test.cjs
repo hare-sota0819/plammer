@@ -29,6 +29,8 @@ test('the names are ones every system can use', () => {
   bad({ file: 'two words' }, /file/);
   bad({ repo: 'just-a-name' }, /repo/);
   bad({ repo: 'https://github.com/owner/name' }, /repo/);
+  bad({ web: 'http://example.com/app/' }, /web/);
+  bad({ web: 'https://example.com/app' }, /web/);
   bad({ id: 'has space' }, /id/);
   bad({ bundleId: 'under_score' }, /bundleId/);
   bad({ before: { data: ['fine', '../up'], file: [], program: [] } }, /before\.data/);

@@ -20,6 +20,7 @@ export default function ProjectDialog({
   busy,
   templates,
   openTemplate,
+  onReceive,
   onSave,
   onArchive,
   onDelete,
@@ -36,6 +37,8 @@ export default function ProjectDialog({
   busy: boolean;
   templates: TemplateSummary[];
   openTemplate: (mode: 'save' | 'load') => void;
+  /** Goes on to a link someone sent, in place of a new project made by hand. */
+  onReceive: () => void;
   onSave: (fields: {
     name: string;
     color: string;
@@ -150,6 +153,19 @@ export default function ProjectDialog({
               />
             </div>
           )}
+          {!project && (
+            <div className="setting-row">
+              <span>
+                받은 구성
+                <small>누가 보내 준 구성 링크로 프로젝트를 만들어요.</small>
+              </span>
+              <div className="setting-controls">
+                <button type="button" className="text-button" onClick={onReceive}>
+                  링크로 받기
+                </button>
+              </div>
+            </div>
+          )}
           {project && !project.archived && (
             <div className="setting-row">
               <span>
@@ -165,12 +181,7 @@ export default function ProjectDialog({
                 >
                   구성 저장
                 </button>
-                <button
-                  type="button"
-                  className="text-button"
-                  disabled={!templates.length}
-                  onClick={() => openTemplate('load')}
-                >
+                <button type="button" className="text-button" onClick={() => openTemplate('load')}>
                   구성 불러오기
                 </button>
               </div>

@@ -7,6 +7,7 @@ const { againMethods } = require('./again.cjs');
 const { trashMethods, goalMethods } = require('./trash.cjs');
 const { Journal } = require('./journal.cjs');
 const { subjectMethods, EVENT_PROJECT } = require('./subjects.cjs');
+const { makeUpMethods } = require('./taken.cjs');
 const MARKS = ['square', 'circle', 'triangle', 'diamond', 'squareOutline', 'circleOutline'];
 // Or the picture the person chose for it, by name ("pic:bread"), or none ("pic:"). Not checked against
 // the list of pictures (src/picture-list.ts): one from a later version is kept as it is, not lost.
@@ -1027,10 +1028,10 @@ class Store {
       stepCount: template.tasks.reduce((sum, task) => sum + task.steps.length, 0),
     }));
   }
-  saveTemplate(projectId, name) {
-    if (!this.projects().some((project) => project.id === projectId))
-      throw new Error('프로젝트를 찾을 수 없어요.');
-    name = this.templateName(name);
+  /** A project's make-up as it is now, under the project's own name, colour and picture. */
+  makeUpOf(projectId) {
+    const project = this.projects().find((one) => one.id === projectId);
+    if (!project) throw new Error('프로젝트를 찾을 수 없어요.');
     const tasks = this.tasks()
       .filter((task) => task.projectId === projectId && !task.archived)
       .sort((a, b) => a.position - b.position || b.updatedAt - a.updatedAt)
@@ -1048,11 +1049,17 @@ class Store {
         dated: !!(task.dueDate || task.startDate),
       }));
     if (!tasks.length) throw new Error('저장할 업무가 없어요.');
+    const { color, mark } = project;
+    return { name: project.name.slice(0, 60), color, mark, tasks };
+  }
+  saveTemplate(projectId, name) {
+    name = this.templateName(name);
+    const made = this.makeUpOf(projectId);
     // Saving under a name already in use replaces that one.
     const all = this.templates(),
       old = all.find((template) => template.name === name);
     if (!old && all.length >= 50) throw new Error('구성은 50개까지 저장할 수 있어요.');
-    const template = { id: old?.id || randomUUID(), name, savedAt: Date.now(), tasks };
+    const template = { ...made, id: old?.id || randomUUID(), name, savedAt: Date.now() };
     this.setSetting(
       'templates',
       old ? all.map((item) => (item.id === old.id ? template : item)) : [...all, template],
@@ -1066,9 +1073,16 @@ class Store {
     if (!template) throw new Error('구성을 찾을 수 없어요.');
     if (!this.projects().some((project) => project.id === projectId && !project.archived))
       throw new Error('프로젝트를 선택해 주세요.');
+    return {
+      added: template.tasks.length,
+      undated: this.addMakeUpTasks(template.tasks, projectId),
+    };
+  }
+  /** Adds a make-up's tasks to a project and returns the ones that still need their dates. */
+  addMakeUpTasks(tasks, projectId) {
     const undated = [];
     this.within(() => {
-      for (const item of template.tasks) {
+      for (const item of tasks) {
         const task = this.addLocalTask({
           projectId,
           title: item.title,
@@ -1087,7 +1101,7 @@ class Store {
         }
       }
     });
-    return { added: template.tasks.length, undated };
+    return undated;
   }
   // Dates for several tasks at once, as set after loading a make-up. A task left without one is
   // taken to need none: either way it stops asking.
@@ -1177,5 +1191,6 @@ Object.assign(
   trashMethods,
   goalMethods,
   subjectMethods,
+  makeUpMethods,
 );
 module.exports = { Store, SCHEMA_VERSION };

@@ -19,6 +19,8 @@ export default function TemplateDialog({
   close,
   onSave,
   onLoad,
+  onSend,
+  onReceive,
   onRename,
   onDelete,
 }: {
@@ -31,6 +33,8 @@ export default function TemplateDialog({
   close: () => void;
   onSave: (name: string) => Promise<unknown>;
   onLoad: (id: string) => Promise<unknown>;
+  onSend: (id: string) => void;
+  onReceive: () => void;
   onRename: (id: string, name: string) => Promise<unknown>;
   onDelete: (template: TemplateSummary) => void;
 }) {
@@ -149,6 +153,14 @@ export default function TemplateDialog({
                   <button
                     type="button"
                     className="text-button"
+                    aria-label={`${template.name} 구성 링크로 보내기`}
+                    onClick={() => onSend(template.id)}
+                  >
+                    링크로 보내기
+                  </button>
+                  <button
+                    type="button"
+                    className="text-button"
                     aria-label={`${template.name} 구성 이름 바꾸기`}
                     onClick={() => setRenaming({ id: template.id, name: template.name })}
                   >
@@ -168,6 +180,9 @@ export default function TemplateDialog({
           </>
         )}
         <div className="modal-actions">
+          <button type="button" className="muted-button" onClick={onReceive}>
+            링크로 받기
+          </button>
           <button type="button" className="secondary" onClick={close}>
             {templates.length ? '취소' : '닫기'}
           </button>
