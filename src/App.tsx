@@ -23,7 +23,16 @@ import GoogleSettings from './GoogleSettings';
 import UpdateSettings, { updateLine } from './UpdateSettings';
 import CalendarView from './CalendarView';
 import DayCard, { useDayCards } from './DayCard';
-import { dayBook, freeHour, type DayBook } from './day-items';
+import { calendarEvents, dayBook, freeHour, type DayBook } from './day-items';
+import {
+  calendarName,
+  eventInput,
+  isSubject,
+  keyOf,
+  projectIn,
+  subjectOf,
+  taskIn,
+} from './subjects';
 import EventDialog, { PlanDialog } from './EventDialog';
 import Finder from './Finder';
 import GoalDialog from './GoalDialog';
@@ -80,7 +89,9 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  CalendarEvent,
   Project,
+  Subject,
   Task,
   Snapshot,
   Plan,
@@ -218,7 +229,9 @@ export default function App() {
   const timedTask = useRef<string | null>(null);
   useEffect(() => {
     const id = data?.timer?.taskId || null;
-    if (id && id !== timedTask.current && !isWidget) setSelectedId(id);
+    // An event has no place among the tasks: what was being looked at stays there.
+    if (id && id !== timedTask.current && !isWidget && data?.tasks.some((t) => t.id === id))
+      setSelectedId(id);
     timedTask.current = id;
   }, [data?.timer?.taskId]);
   // Another space has other projects and records: its day starts from today, with nothing chosen.
@@ -331,7 +344,7 @@ export default function App() {
         setDay(recordDay(Date.now()));
         setOpenFolders(new Set(s.projects.map((p) => p.id)));
         if (s.timer) {
-          setSelectedId(s.timer.taskId);
+          if (s.tasks.some((task) => task.id === s.timer?.taskId)) setSelectedId(s.timer.taskId);
           setMode(s.timer.mode);
           setMinutes(String(s.timer.targetSeconds / 60 || 30));
         }
@@ -503,9 +516,9 @@ export default function App() {
   const settings = data.settings,
     current = data.timer,
     selected = data.tasks.find((t) => t.id === selectedId),
-    activeTask = data.tasks.find((t) => t.id === current?.taskId),
+    activeTask = taskIn(data, current?.taskId),
     project = data.projects.find((p) => p.id === selected?.projectId),
-    activeProject = data.projects.find((p) => p.id === activeTask?.projectId),
+    activeProject = projectIn(data, activeTask),
     currentElapsed = elapsed(current, now);
   const activeProjects = data.projects.filter((p) => !p.archived && !p.isInbox);
   const allTasks = data.tasks.filter(
@@ -535,9 +548,7 @@ export default function App() {
     (current?.taskId === id ? currentElapsed : 0);
   const projectSeconds = (id: string) =>
     sessionsToday.reduce(
-      (sum, s) =>
-        sum +
-        (data.tasks.find((t) => t.id === s.taskId)?.projectId === id ? secondsInDay(s, day) : 0),
+      (sum, s) => sum + (taskIn(data, s.taskId)?.projectId === id ? secondsInDay(s, day) : 0),
       0,
     ) + (activeProject?.id === id ? liveToday : 0);
   // With a plan for the selected task now or later today, a pomodoro is offered as long as what is
@@ -558,7 +569,55 @@ export default function App() {
     // A length half typed for this task must not cost the session that is stopped for it.
     startMinutes = validMinutes ? Number(offered) : data?.settings.defaultMinutes || 30,
     startLength = mode === 'pomo' ? `${startMinutes}분` : '자율 측정';
+  /** Goes to an event on the day it is on, and opens its card there. */
+  function openEvent(id: string, on: string) {
+    setView('timeline');
+    setDay(on);
+    if (single) setShowTimer(false);
+    if (!phone) setSidebar(false);
+    // The day is drawn first; what is opened stands beside its place there.
+    let tries = 0;
+    const look = () => {
+      const row = [...document.querySelectorAll<HTMLElement>('[data-key], [data-event]')].find(
+        (one) => one.dataset.key === `event:${id}` || one.dataset.event === id,
+      );
+      if (row) {
+        row.scrollIntoView({ block: 'nearest' });
+        cards.hold(row, on, id);
+      } else if (++tries < 20) requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  }
+  /** The day of an event that is meant by its focus: the one timed now, or the last one there was. */
+  function openSubject(t: Subject) {
+    if (!data) return;
+    const { timer } = data,
+      timed = timer?.taskId === t.id ? timer.event : undefined,
+      last = data.sessions.find((s) => s.taskId === t.id),
+      at = timed?.start ?? last?.startedAt ?? now,
+      near = calendarEvents(data, at - 86400000 * 2, at + 86400000 * 2)
+        .filter((event) => keyOf(event) === t.event.key)
+        .sort((a, b) => Math.abs(a.start - at) - Math.abs(b.start - at)),
+      found = near.find((event) => event.id === timed?.id) || near[0];
+    if (found)
+      return openEvent(found.id, found.allDay ? dayKey(new Date(at)) : recordDay(found.start));
+    // The event itself is gone; its focus still stands on the day it was.
+    setView('timeline');
+    setDay(recordDay(at));
+  }
+  // Moves on to an event, one of the app's own or a connected calendar's.
+  async function startEvent(event: CalendarEvent) {
+    await act(async () => {
+      if (current && current.taskId === subjectOf(data!, event)?.id) return;
+      if (current) {
+        await api.command('timer:stop');
+        setToast('이전 업무의 집중 기록을 저장했어요.');
+      }
+      await api.command('timer:event', { event: eventInput(event) });
+    });
+  }
   function selectTask(t: Task) {
+    if (isSubject(t)) return openSubject(t);
     if (t.archived || data?.projects.find((p) => p.id === t.projectId)?.archived) {
       setView('archive');
       return;
@@ -859,7 +918,7 @@ export default function App() {
         forward ? undefined : { label: '다시 실행', run: () => void stepBack(true) },
       );
   };
-  const projectOf = (task?: Task | null) => data.projects.find((p) => p.id === task?.projectId);
+  const projectOf = (task?: Task | null) => projectIn(data, task);
   // What each day holds, as far as the calendar's search lets it through. It is read again only
   // when the records are other ones: the clock redraws the window four times a second.
   const looked = view === 'calendar' ? search : '';
@@ -883,10 +942,13 @@ export default function App() {
     project: projectOf,
     projectName: (task) => {
       const found = projectOf(task);
+      if (found?.isEvents && isSubject(task)) return calendarName(task);
       return projectTitle(found).replace('[Coursework] ', '');
     },
     selectTask,
     startTask: (task) => void startTask(task),
+    startEvent: (event) => void startEvent(event),
+    openEvent,
     open: (next) => {
       // On a phone 더보기 is a page, and what opens over it leads back to it.
       if (!phone) setSidebar(false);
@@ -898,7 +960,14 @@ export default function App() {
     },
     taskMenu: (event, task, first) => {
       const p = projectOf(task);
-      if (p) taskMenu(event, p, task, first, false);
+      // What an event's focus is kept under has nothing to be done with but its records.
+      if (isSubject(task))
+        ctx.menu(event, task.title, [
+          { label: '일정 열기', onSelect: () => openSubject(task) },
+          null,
+          ...(first || []),
+        ]);
+      else if (p) taskMenu(event, p, task, first, false);
     },
     // On a Mac time is set aside in Apple's own calendar.
     carried: (!isMac && drag?.kind === 'task' && data.tasks.find((t) => t.id === drag.id)) || null,
@@ -1890,6 +1959,7 @@ export default function App() {
             data={data}
             day={panelDay}
             taskId={dialog.taskId || selectedId || undefined}
+            event={dialog.event}
             close={() => setDialog(null)}
             onSave={async (fields) => {
               const added = await api.command<{ undo?: number }>('session:add', fields);
@@ -1911,6 +1981,7 @@ export default function App() {
               const changed = await api.command<{ undo?: number }>('session:update', {
                 id: dialog.session.id,
                 taskId: fields.taskId,
+                event: fields.event,
                 startedAt: fields.startedAt,
                 endedAt: fields.endedAt,
               });
@@ -2635,6 +2706,8 @@ type RecordPreview = {
     targetTaskId: string;
     count: number;
     seconds: number;
+    /** The focus on an event rather than on a task. */
+    event?: boolean;
   }[];
 };
 function RecordTransfer({ data }: { data: Snapshot }) {
@@ -2737,9 +2810,21 @@ function RecordTransfer({ data }: { data: Snapshot }) {
                   value={targets[t.id] || ''}
                   onChange={(e) => setTargets({ ...targets, [t.id]: e.target.value })}
                 >
-                  <option value="" disabled={data.tasks.some((task) => task.id === t.id)}>
-                    새 업무로 추가
+                  <option
+                    value=""
+                    disabled={[...data.tasks, ...data.subjects].some((task) => task.id === t.id)}
+                  >
+                    {t.event ? '일정의 기록으로 추가' : '새 업무로 추가'}
                   </option>
+                  {data.subjects.length > 0 && (
+                    <optgroup label="일정">
+                      {data.subjects.map((one) => (
+                        <option value={one.id} key={one.id}>
+                          {one.title}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
                   {data.projects.map((p) => (
                     <optgroup label={p.name + (p.archived ? ' (보관됨)' : '')} key={p.id}>
                       {data.tasks

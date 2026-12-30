@@ -14,6 +14,8 @@ export type Project = {
   isInbox: boolean;
   /** Where it sits in the project list. */
   position: number;
+  /** Where the focus on events is that is in no project; in no list of projects. */
+  isEvents?: boolean;
 };
 export type Task = {
   id: string;
@@ -52,6 +54,18 @@ export type Task = {
   activeStep: string;
   /** Where it sits inside its project. */
   position: number;
+};
+/** What an event's focus is kept under: a task that is in no list (electron/subjects.cjs). */
+export type Subject = Task & {
+  event: {
+    /** Which event, on whatever day: CalendarEvent's `key`. */
+    key: string;
+    color: string;
+    /** A colour it has here alone; '' for none. */
+    tint: string;
+    /** The calendar it is in, '' for the app's own. */
+    calendar: string;
+  };
 };
 export type Step = { id: string; title: string; done: boolean };
 /** A project's saved make-up, as it is listed: the tasks themselves stay in the main process. */
@@ -146,9 +160,15 @@ export type TimerState = {
   serverNow: number;
   recovered: boolean;
   overtimeFrom?: number;
+  /** The day of an event that is being focused on. */
+  event?: { id: string; start: number; end: number };
+  /** When the session ends by itself, because the event does; 0 once it goes on past that. */
+  until?: number;
 };
 export type CalendarEvent = {
   id: string;
+  /** The same on every day of one that repeats: what its focus is kept under. */
+  key?: string;
   title: string;
   start: number;
   end: number;
@@ -160,6 +180,9 @@ export type CalendarEvent = {
   calendarId?: string;
   /** The calendar's colour, or the event's own. */
   color?: string;
+  /** The event's own colour, '' where it goes by its calendar's. */
+  ownColor?: string;
+  calendarColor?: string;
   /** Minutes ahead it is announced; null for the usual time, -1 for not at all. */
   alert?: number | null;
   /** What is written about it was dressed up in Google: it is only shown here. */
@@ -309,6 +332,8 @@ export type SpaceRecords = {
   name: string;
   projects: Project[];
   tasks: Task[];
+  subjects: Subject[];
+  eventProject: Project | null;
   sessions: Session[];
   dones: Done[];
 };
@@ -317,6 +342,9 @@ export type Snapshot = {
   spaces: { current: string; stats: string[]; list: Space[] };
   projects: Project[];
   tasks: Task[];
+  /** What the focus on events is kept under. */
+  subjects: Subject[];
+  eventProject: Project | null;
   sessions: Session[];
   plans: Plan[];
   series: PlanSeries[];
@@ -369,6 +397,10 @@ export type Snapshot = {
       own?: boolean;
       /** Which account it is of (`accounts`). */
       slot?: number;
+      /** The user's own, so that colours can be added to it. */
+      mine?: boolean;
+      /** Whether that was allowed: any colour is then the same in Google. */
+      exact?: boolean;
     }[];
     events: CalendarEvent[];
     /** From when to when they were read. */
@@ -432,7 +464,8 @@ export type DialogState =
   // `remove`: only to say yes to deleting it.
   | { type: 'project'; project?: Project; remove?: boolean }
   // `taskId`: the task it is for; the selected one when left out.
-  | { type: 'addSession'; taskId?: string }
+  // `event`: the event it is for, instead.
+  | { type: 'addSession'; taskId?: string; event?: CalendarEvent }
   // `title`: what a new one is called; `minutes`: how long it is, to begin with.
   | { type: 'plan'; taskId?: string; startAt?: number; title?: string; minutes?: number }
   // A new event: when, or everything about another one to begin with.

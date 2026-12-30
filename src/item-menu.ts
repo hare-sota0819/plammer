@@ -4,7 +4,8 @@ import type { MenuEntry } from './ContextMenu';
 import type { DayItem } from './day-items';
 import type { Carried, EventEdit, Plan } from './types';
 import { fieldsOf, seriesOf } from './item-fields';
-import { after, errors, span } from './utils';
+import { canBegin, isOn, subjectOf } from './subjects';
+import { after, errors, secondsInDay, span, timeOf } from './utils';
 import { planDone } from './day-items';
 
 /** What a right-click on a thing of the calendar offers. What needs an answer opens its card. */
@@ -41,7 +42,30 @@ export function itemMenu(ctx: Ctx, item: DayItem, day: string, open: () => void)
           onSelect: series ? open : () => void dropPlan(ctx, plan),
         },
       );
-    } else if (at && !held) {
+    } else if (at) {
+      const subject = subjectOf(ctx.data, at),
+        sessions = ctx.data.sessions
+          .filter((one) => one.taskId === subject?.id && secondsInDay(one, day) > 0)
+          .sort((a, b) => a.startedAt - b.startedAt);
+      if (canBegin(at, ctx.now) && !(subject && ctx.current?.taskId === subject.id))
+        items.push({
+          label: '집중 시작',
+          note: isOn(at, ctx.now) ? `${timeOf(at.end)}까지` : undefined,
+          onSelect: () => ctx.startEvent(at),
+        });
+      if (at.start <= ctx.now)
+        items.push({
+          label: '집중 기록 추가',
+          onSelect: () => ctx.open({ type: 'addSession', event: at }),
+        });
+      for (const session of sessions)
+        items.push({
+          label: `${sessions.length > 1 ? `${timeOf(session.startedAt)} ` : '집중 '}기록 수정`,
+          onSelect: () => ctx.open({ type: 'editSession', session }),
+        });
+      // One that is somebody else's to change is only looked at and focused on here.
+      if (held) return ctx.menu(event, item.label, items);
+      if (items.length > 1) items.push(null);
       items.push(
         {
           label: '일정 복제',

@@ -685,6 +685,10 @@ textarea.item-name:focus-visible {
   background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text);
 }
+.item-ways .begin {
+  font-weight: 650;
+  color: var(--text);
+}
 .item-ways .danger {
   margin-left: auto;
 }

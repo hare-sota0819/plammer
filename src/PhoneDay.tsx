@@ -1,13 +1,14 @@
 import { Fragment, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import type { Ctx } from './ctx';
-import type { Item } from './DayView';
+import { besides, type Item } from './DayView';
 import { useHold } from './phone-drag';
 import Capsule, { Appointment, turnOf } from './Capsule';
 import { extra, overlap, overOf, tall } from './day-layout';
 import Empty from './Empty';
 import { Picture, projectPicture } from './pictures';
 import type { Plan, Task } from './types';
+import { isOn, isSubject } from './subjects';
 import { dayName, planDone } from './day-items';
 import { movePlan } from './item-menu';
 import { after, dayRange, daysBetween, duration, firstStart, span, timeOf } from './utils';
@@ -332,14 +333,20 @@ export default function PhoneLine({
           over = overOf(item),
           height = tall(item.length, CAP) + extra(item.length, over, CAP);
         const project = ctx.project(task),
-          picture = projectPicture(project, task?.title);
+          appointment = item.kind === 'event' || isSubject(task),
+          picture = projectPicture(project, task?.title),
+          // An event that is on is begun from its own row, as a chosen plan is on a computer.
+          begins =
+            !!item.event &&
+            isToday &&
+            isOn(item.event, now) &&
+            !(task && current?.taskId === task.id),
+          others = besides(item);
         // Without a plan or a countdown there is nothing to fall short of: it is all of itself.
         const share =
-          item.kind === 'event'
-            ? 0
-            : item.kind === 'loose' && !(live && item.length > seconds * 1000 + MINUTE)
-              ? 1
-              : (seconds * 1000) / Math.max(MINUTE, item.length);
+          item.kind === 'loose' && !(live && item.length > seconds * 1000 + MINUTE)
+            ? 1
+            : (seconds * 1000) / Math.max(MINUTE, item.length);
         const end = reach[index],
           gap = next ? next.from - end : 0,
           inside = index === at && (live || now < item.to),
@@ -364,7 +371,7 @@ export default function PhoneLine({
         const title =
           item.kind === 'loose'
             ? [...new Set(item.parts.map((part) => part.task?.title || '보관한 업무'))].join(', ')
-            : task?.title || item.event?.title;
+            : item.event?.title || task?.title;
         const words = (
           <Words
             item={item}
@@ -373,6 +380,7 @@ export default function PhoneLine({
             live={live}
             waits={waits}
             current={current}
+            others={others}
           />
         );
         // After the last one the day goes on to its end.
@@ -388,8 +396,15 @@ export default function PhoneLine({
           <Fragment key={item.key}>
             <div
               className={`pd-row ${item.kind} pc${done ? ' done' : ''}${live ? ' live' : ''}${behind ? ' behind' : ''}${behind && waits ? ' passed' : ''}${inside ? ' inside' : ''}${height > 110 ? ' high' : ''}${slot ? ' slot' : ''}`}
-              style={{ ...pc(project?.color), '--h': `${height}px` } as React.CSSProperties}
-              data-key={item.kind === 'plan' && item.plan ? item.key : undefined}
+              style={
+                {
+                  ...pc(item.event?.color || project?.color),
+                  '--h': `${height}px`,
+                } as React.CSSProperties
+              }
+              data-key={
+                (item.kind === 'plan' && item.plan) || item.kind === 'event' ? item.key : undefined
+              }
               data-hold={item.kind === 'plan' && item.plan ? '' : undefined}
             >
               {/* Its start, unless now is so close under it that the two would overlap. */}
@@ -408,13 +423,13 @@ export default function PhoneLine({
               )}
               <div className="pd-hold">
                 <button
-                  className={`pd-cap cap${item.kind === 'event' ? ' event' : ''}${item.kind === 'plan' && !item.parts.length && behind && !done ? ' passed' : ''}`}
+                  className={`pd-cap cap${item.kind === 'plan' && !item.parts.length && behind && !done ? ' passed' : ''}`}
                   tabIndex={-1}
                   aria-hidden="true"
                   onClick={(press) =>
-                    task
-                      ? ctx.selectTask(task)
-                      : item.event && ctx.cards.hold(press.currentTarget, day, item.event.id)
+                    item.event
+                      ? ctx.cards.hold(press.currentTarget, day, item.event.id)
+                      : task && ctx.selectTask(task)
                   }
                   onContextMenu={onMenu(item)}
                 >
@@ -427,7 +442,7 @@ export default function PhoneLine({
                     end={over && !slot ? tall(item.length, CAP) : undefined}
                     knock={done}
                     picture={
-                      item.kind === 'event' ? (
+                      appointment ? (
                         <Appointment />
                       ) : (
                         picture && <Picture name={picture} size={20} />
@@ -436,24 +451,31 @@ export default function PhoneLine({
                   />
                 </button>
               </div>
-              {task ? (
+              {item.event || task ? (
                 <button
                   className="pd-text num"
-                  onClick={() => ctx.selectTask(task)}
-                  onContextMenu={onMenu(item)}
-                >
-                  {words}
-                </button>
-              ) : item.event ? (
-                <button
-                  className="pd-text num"
-                  onClick={(press) => ctx.cards.hold(press.currentTarget, day, item.event!.id)}
+                  onClick={(press) =>
+                    item.event
+                      ? ctx.cards.hold(press.currentTarget, day, item.event.id)
+                      : ctx.selectTask(task!)
+                  }
                   onContextMenu={onMenu(item)}
                 >
                   {words}
                 </button>
               ) : (
                 <div className="pd-text num">{words}</div>
+              )}
+              {begins && (
+                <button
+                  className="pd-begin"
+                  aria-label={`${title} 시작`}
+                  onClick={() => ctx.startEvent(item.event!)}
+                >
+                  <svg viewBox="0 0 14 17" aria-hidden="true">
+                    <path d="M13 7.2c1.1.6 1.1 2 0 2.6L2.4 16.4C1.4 17 0 16.3 0 15.1V1.9C0 .7 1.4 0 2.4.6z" />
+                  </svg>
+                </button>
               )}
               {item.kind === 'plan' && task && (
                 <button
@@ -475,11 +497,11 @@ export default function PhoneLine({
               <div
                 className={`pd-join${behind ? ' behind' : ''}${clash >= MINUTE ? ' clash' : ''}`}
               >
-                {[item, next].map(({ kind, key, task }) => (
+                {[item, next].map(({ key, task, event }) => (
                   <i
                     key={key}
-                    className={kind === 'event' ? 'pc event' : 'pc'}
-                    style={pc(ctx.project(task)?.color)}
+                    className="pc"
+                    style={pc(event?.color || ctx.project(task)?.color)}
                   />
                 ))}
                 {clash >= MINUTE && other && (
@@ -579,6 +601,7 @@ function Words({
   live,
   waits,
   current,
+  others,
 }: {
   item: Item;
   title?: string;
@@ -586,6 +609,8 @@ function Words({
   live: boolean;
   waits: string;
   current: Ctx['current'];
+  /** What else was worked on while an event was on. */
+  others: ReturnType<typeof besides>;
 }) {
   const over = overOf(item),
     // A plan that goes on past midnight is said with all of its time, not only this day's part.
@@ -616,6 +641,14 @@ function Words({
           </strong>
         </span>
       )}
+      {others.slice(0, 3).map(({ task, color, ms }) => (
+        <span className="s besides pc" style={pc(color)} key={task?.id || ''}>
+          <i />
+          <em>{task?.title || '보관한 업무'}</em>
+          {span(ms / 1000)}
+        </span>
+      ))}
+      {others.length > 3 && <span className="s">외 {others.length - 3}개</span>}
     </>
   );
 }

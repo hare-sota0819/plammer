@@ -6,6 +6,7 @@ import { SWITCH } from './TaskPicker';
 import Digits from './Digits';
 import Fill from './Fill';
 import Slip from './Slip';
+import { isSubject, taskIn } from './subjects';
 import { clock, countdownStep, elapsed, span, timeOf } from './utils';
 
 /**
@@ -50,7 +51,9 @@ export default function TimerBar({
   const bar = useRef<HTMLElement>(null),
     grip = useRef<HTMLButtonElement>(null);
   usePullDown(grip, bar, () => setSheet(false), open);
-  const task = current ? data.tasks.find((t) => t.id === current.taskId) : selected,
+  const task = current ? taskIn(data, current.taskId) : selected,
+    // An event that is on: its focus goes on until it is over.
+    until = current?.until || 0,
     rest = current ? null : data.rest,
     pending = current || rest ? null : data.pendingRest;
   const running = current?.status === 'running',
@@ -84,9 +87,11 @@ export default function TimerBar({
     ? `${Math.round(rest.seconds / 60)}분 휴식`
     : countdown
       ? `${Math.round(target / 60)}분 집중${breakAfter}`
-      : current?.overtimeFrom
-        ? `목표 ${span(current.overtimeFrom)} ${past}`
-        : '경과 시간';
+      : until
+        ? `${timeOf(until)}까지`
+        : current?.overtimeFrom
+          ? `${current.event ? '일정' : '목표'} ${span(current.overtimeFrom)} ${past}`
+          : '경과 시간';
   /** What is going on, and after it the detail a one-line bar can do without. */
   const status = (): [string, string?] => {
     if (rest)
@@ -98,6 +103,11 @@ export default function TimerBar({
     const name = ctx.projectName(task);
     if (!current) return [name, ` · 이 업무 누적 ${span(ctx.taskSeconds(task.id))}`];
     if (!running) return [`${name} · 잠시 멈춤`];
+    if (until) return [`${name} · 집중 중`, ` · ${timeOf(until)}에 끝나요`];
+    if (current.overtimeFrom && current.event)
+      return phone
+        ? [`일정 ${span(current.overtimeFrom)} ${past}`]
+        : [`${name} · 집중 중`, ' · 일정 시간이 끝났어요'];
     if (current.overtimeFrom)
       return phone
         ? [`목표 ${span(current.overtimeFrom)} ${past}`]
@@ -230,11 +240,17 @@ export default function TimerBar({
                 />
               </div>
             ) : (
-              /* Nothing to count towards: it fills once an hour. */
+              /* An event's fills by its end. With nothing to count towards it does once an hour. */
               <div className="bar-water">
                 <Fill
                   glass
-                  level={current ? (spent % 3600) / 3600 : 0}
+                  level={
+                    !current
+                      ? 0
+                      : until
+                        ? Math.min(1, (now - current.startedAt) / (until - current.startedAt))
+                        : (spent % 3600) / 3600
+                  }
                   running={running}
                   counting={!!current}
                   knock={Math.floor(spent / 60)}
@@ -252,7 +268,7 @@ export default function TimerBar({
               </div>
             )}
             <div>
-              <dt>이 업무 누적</dt>
+              <dt>{isSubject(task) ? '이 일정' : '이 업무'} 누적</dt>
               <dd className="num">{span(ctx.taskSeconds(task.id))}</dd>
             </div>
           </dl>
@@ -283,7 +299,7 @@ export default function TimerBar({
               종료
             </button>
           )}
-          {current?.mode === 'pomo' && (
+          {(current?.mode === 'pomo' || !!until) && (
             <button className="bar-extend" onClick={() => void run('timer:extend', { minutes: 5 })}>
               5분 연장
             </button>

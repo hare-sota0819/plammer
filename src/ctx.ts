@@ -1,5 +1,14 @@
 import type { MouseEvent } from 'react';
-import type { DialogState, Plan, Project, Session, Snapshot, Task, TimerState } from './types';
+import type {
+  CalendarEvent,
+  DialogState,
+  Plan,
+  Project,
+  Session,
+  Snapshot,
+  Task,
+  TimerState,
+} from './types';
 import type { MenuEntry } from './ContextMenu';
 import type { DayCards } from './DayCard';
 import type { DayBook } from './day-items';
@@ -30,6 +39,10 @@ export type Ctx = {
   projectName: (task?: Task | null) => string;
   selectTask: (task: Task) => void;
   startTask: (task: Task) => void;
+  /** Starts timing an event, one of the app's own or a connected calendar's. */
+  startEvent: (event: CalendarEvent) => void;
+  /** Goes to an event on its day and opens it. */
+  openEvent: (id: string, day: string) => void;
   open: (dialog: DialogState) => void;
   /** Opens a menu at the pointer, for a right-click or a menu button. */
   menu: (event: MouseEvent, label: string, items: MenuEntry[]) => void;

@@ -25,6 +25,7 @@ import { OVERLAY, swallowTap } from './overlay';
 import { useDimmed, usePhone } from './phone';
 import { isMac, settingsLabel } from './platform';
 import { readDay } from './read-day';
+import { projectIn, subjectOf } from './subjects';
 import { dayKey, periodText, projectTitle, recordDay, span, timeOf } from './utils';
 import './finder.css';
 
@@ -85,10 +86,14 @@ export default function Finder({
   const words = text.trim();
   const colourOf = (id: string) =>
     data.projects.find((project) => project.id === id)?.color || '#8a8a88';
+  /** All the focus there has been on it, where there is any to speak of. */
+  const focusOf = (task?: Task) => {
+    const seconds = task ? ctx.taskSeconds(task.id) : 0;
+    return seconds >= 60 ? span(seconds) : '';
+  };
   const ofTask = (task: Task, group: string): Found => {
     const project = data.projects.find((one) => one.id === task.projectId),
-      put = task.archived || project?.archived,
-      seconds = ctx.taskSeconds(task.id);
+      put = task.archived || project?.archived;
     return {
       key: `task:${task.id}`,
       group,
@@ -96,7 +101,7 @@ export default function Finder({
       note: [projectTitle(project), put ? '보관함' : task.completed ? '완료' : periodText(task)]
         .filter(Boolean)
         .join(' · '),
-      end: seconds >= 60 ? span(seconds) : '',
+      end: focusOf(task),
       color: colourOf(task.projectId),
       done: task.completed,
       go: () => (put ? go.away(task) : ctx.selectTask(task)),
@@ -209,6 +214,7 @@ export default function Finder({
           group: '일정',
           label: one.title,
           note: `${dayName(one.allDay ? dayKey(new Date(one.start)) : recordDay(one.start))}${one.allDay ? '' : ` ${timeOf(one.start)}`}`,
+          end: focusOf(subjectOf(data, one)),
           color: one.color,
           go: () => go.event(one),
         })),
@@ -230,7 +236,11 @@ export default function Finder({
         })),
     );
     // When it was last worked on: each record leads to its day.
-    const named = new Map(tasks.filter(({ how }) => how >= 1).map(({ one }) => [one.id, one]));
+    const named = new Map<string, Task>(
+      [...tasks, ...best(data.subjects, (subject) => subject.title)]
+        .filter(({ how }) => how >= 1)
+        .map(({ one }) => [one.id, one]),
+    );
     out.push(
       ...data.sessions
         .filter(({ taskId, seconds }) => named.has(taskId) && seconds >= 60)
@@ -242,7 +252,7 @@ export default function Finder({
           label: named.get(session.taskId)!.title,
           note: `${dayName(recordDay(session.startedAt))} ${timeOf(session.startedAt)} – ${timeOf(session.endedAt)}`,
           end: span(session.seconds),
-          color: colourOf(named.get(session.taskId)!.projectId),
+          color: projectIn(data, named.get(session.taskId))?.color || '#8a8a88',
           go: () => go.day(recordDay(session.startedAt)),
         })),
     );

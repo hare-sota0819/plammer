@@ -3,10 +3,13 @@ import {
   ArrowUpRight,
   Bell,
   CalendarDays,
+  History,
   Clock,
   Copy,
   MapPin,
+  Folder,
   Palette,
+  Play,
   StickyNote,
   Sun,
   Trash2,
@@ -17,16 +20,29 @@ import { colourOf, nextDay, whenOf, whereOf, type DayBook, type DayItem } from '
 import DateInput from './DateInput';
 import { Choice, ChoiceRow, DateRow, DateTimeRow, TimeRow, type Option } from './PhoneField';
 import DayStrip from './DayStrip';
+import EventColour, { GOOGLE_COLOURS } from './EventColour';
 import Mark from './Mark';
 import RepeatField from './RepeatField';
 import TimeField, { minutesOf } from './TimeField';
 import { useDraft } from './draft';
 import { ASKED, fieldsOf, NAMELESS, ruleOf, ruleText, timesOf, type Fields } from './item-fields';
-import { EVENT_COLOURS, OWN_CALENDAR, OWN_COLOUR } from './own-events';
+import { EVENT_COLOURS, OWN_CALENDAR, OWN_COLOUR, ownOn } from './own-events';
+import { canBegin, eventInput, subjectOf } from './subjects';
 import { usePhone } from './phone';
 import './item.css';
 import { isMac } from './platform';
-import { dayKey, daysBetween, errors, fromDay, recordDay, span, timeOf } from './utils';
+import {
+  dayKey,
+  daysBetween,
+  errors,
+  fromDay,
+  projectTitle,
+  recordDay,
+  secondsInDay,
+  segments,
+  span,
+  timeOf,
+} from './utils';
 
 const MINUTE = 60000,
   DAY = 86400000;
@@ -167,7 +183,9 @@ export default function ItemEditor({
     google = !!event && event.id.startsWith('google:'),
     own = making || !!event?.id.startsWith('own:');
   const held = event ? (event.held === undefined ? 'apple' : event.held || undefined) : undefined,
-    fixed = !!held || !!item.past;
+    fixed = !!held || !!item.past,
+    // An event that is somebody else's to change still has a colour and a project here.
+    apart = !!held && !item.past;
   const calendars = calendarsOf(data);
   // What it was when it was opened: a change is measured against that, not against what a sync
   // may bring meanwhile.
@@ -181,7 +199,7 @@ export default function ItemEditor({
     base = making ? start0 : fieldsOf(was, data),
     draft = useDraft<Fields>(making ? `day:new:${base.day1}` : `day:${item.id}`, base),
     form = draft.value,
-    dirty = (draft.dirty || making) && !fixed;
+    dirty = (draft.dirty || making) && (!fixed || apart);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     // What is being asked, and about what: a change, or taking it away.
@@ -221,11 +239,10 @@ export default function ItemEditor({
     renamed = form.title.trim() !== base.title.trim(),
     ruled = form.repeat !== base.repeat,
     carried = kind === 'event' && !making && form.calendar !== base.calendar,
-    worded =
-      form.place !== base.place ||
-      form.notes !== base.notes ||
-      form.alert !== base.alert ||
-      (own && form.color !== base.color);
+    reworded = form.place !== base.place || form.notes !== base.notes || form.alert !== base.alert,
+    worded = reworded || (!apart && form.color !== base.color),
+    // What is kept about an event here, and written in no calendar.
+    kept = form.project !== base.project || (apart && form.color !== base.color);
   /** Times go together: what starts later ends later by as much. */
   const setTimes = (from: number, to: number) => set(timesOf(from, to, false));
   const setStart = (dayOf: string, clock: string) => {
@@ -291,7 +308,9 @@ export default function ItemEditor({
         ? form.repeat
           ? '반복을 바꿨어요.'
           : '이제 반복하지 않아요.'
-        : '일정을 고쳤어요.';
+        : form.color !== base.color && !renamed && !ruled && !reworded
+          ? '색을 바꿨어요.'
+          : '일정을 고쳤어요.';
   const later = ({ googleError, googleLater }: Carried) =>
     googleError
       ? ` Google 캘린더의 일정은 바꾸지 못했어요. ${googleError}`
@@ -321,7 +340,8 @@ export default function ItemEditor({
         place: form.place,
         notes: form.notes,
         alert,
-        color: form.calendar ? '' : form.color,
+        color: form.color,
+        projectId: form.project,
         repeat: ruleOf(form.repeat),
         calendarId: form.calendar,
       },
@@ -345,9 +365,32 @@ export default function ItemEditor({
       });
     } else ctx.undoable(words, made.undo);
   }
+  /** Keeps the project, and the colour of one that can only be looked at, for an event. */
+  const keepEvent = async (of: CalendarEvent) =>
+    (
+      await command<{ undo?: number } | null>('event:subject', {
+        event: eventInput(of),
+        ...(form.project !== base.project ? { projectId: form.project } : {}),
+        ...(apart && form.color !== base.color ? { tint: form.color } : {}),
+      })
+    )?.undo;
   async function saveEvent(more: Answers) {
     let id = event!.id,
-      result: EventEdit | null = null;
+      result: EventEdit | null = null,
+      step: number | undefined;
+    if (apart) {
+      step = await keepEvent(event!);
+      draft.clear();
+      onDone('', day);
+      return ctx.undoable(
+        form.project === base.project
+          ? '색을 바꿨어요. 이 앱에서만 바뀌어 보여요.'
+          : form.color === base.color
+            ? '프로젝트를 바꿨어요.'
+            : '색과 프로젝트를 바꿨어요.',
+        step,
+      );
+    }
     if (renamed || moved || ruled || worded) {
       result = await command<EventEdit>('event:edit', {
         id,
@@ -376,6 +419,10 @@ export default function ItemEditor({
       }
       id = nameOf(result);
     }
+    if (kept) {
+      const made = result?.event;
+      step = await keepEvent(!made ? event! : 'startDay' in made ? ownOn(made, result!.day) : made);
+    }
     if (carried) {
       const there = await command<EventEdit>('event:carry', { id, calendarId: form.calendar });
       draft.clear();
@@ -383,10 +430,13 @@ export default function ItemEditor({
       const name = calendars.find((one) => one.value === form.calendar)?.label || OWN_CALENDAR;
       return ctx.toast(`‘${name}’ 캘린더로 옮겼어요.`);
     }
-    if (!result) return onDone('', day);
     draft.clear();
+    if (!result) {
+      onDone('', day);
+      return kept ? ctx.undoable('프로젝트를 바꿨어요.', step) : undefined;
+    }
     onDone(id, form.allDay ? form.day1 : recordDay(start));
-    if (!google) return ctx.undoable(said, result.undo);
+    if (!google) return ctx.undoable(said, result.undo, step);
     const now = result.event as CalendarEvent,
       { before } = result;
     // A whole series given other days cannot be put back from here in one go.
@@ -404,6 +454,7 @@ export default function ItemEditor({
         ...(form.place !== base.place ? { place: before.place } : {}),
         ...(form.notes !== base.notes ? { notes: before.notes } : {}),
         ...(form.alert !== base.alert ? { alert: before.alert } : {}),
+        ...(form.color !== base.color ? { color: before.ownColor || '' } : {}),
         ...(moved
           ? {
               allDay: before.allDay,
@@ -415,6 +466,7 @@ export default function ItemEditor({
         notify: more.notify,
       });
       if (!back.event) throw new Error('그 사이 Google에서 바뀌어서 되돌리지 않았어요.');
+      if (step !== undefined) await command('undo', { step });
     });
   }
   const taskFields = (more: object) => ({
@@ -588,11 +640,18 @@ export default function ItemEditor({
     if (ask) foot.current?.querySelector<HTMLElement>('.item-ask button')?.focus();
   }, [ask]);
 
-  const color = form.calendar
-      ? calendars.find((one) => one.value === form.calendar)?.color || colourOf(item, data)
-      : kind === 'event'
-        ? form.color || OWN_COLOUR
-        : colourOf(item, data),
+  const projects = data.projects.filter(
+      (project) => (!project.archived && !project.isInbox) || project.id === form.project,
+    ),
+    linked = projects.find((project) => project.id === form.project),
+    calendarColour = apart
+      ? event!.calendarColor || event!.color || OWN_COLOUR
+      : form.calendar
+        ? calendars.find((one) => one.value === form.calendar)?.color || OWN_COLOUR
+        : OWN_COLOUR,
+    // What it is drawn in without a colour of its own: its project's, then its calendar's.
+    plain = (apart && event!.ownColor) || linked?.color || calendarColour,
+    color = kind === 'event' ? form.color || plain : colourOf(item, data),
     place = whereOf(item, data);
   const dateRow = (
     label: string,
@@ -673,26 +732,100 @@ export default function ItemEditor({
   const calendarOptions = guests.length
     ? calendars.filter((one) => one.value && accountOf(one.value) === accountOf(event?.calendarId))
     : calendars;
-  const swatches = !form.calendar && (
-    <div className="item-colours" role="radiogroup" aria-label="일정 색">
-      {EVENT_COLOURS.map((value, index) => {
-        const mine = index ? value : '';
-        return (
-          <button
-            type="button"
-            key={value}
-            role="radio"
-            aria-checked={form.color === mine}
-            aria-label={`${index + 1}번째 색`}
-            className="pc"
-            style={{ '--pc': value } as React.CSSProperties}
-            disabled={busy}
-            onClick={() => set({ color: mine })}
-          />
-        );
-      })}
-    </div>
+  const there = data.google.calendars.find((one) => one.id === form.calendar),
+    // One of the user's own colours is the nearest of Google's eleven there, until Google is
+    // allowed to take more of them.
+    near = !!form.calendar && !!form.color && !there?.exact && !GOOGLE_COLOURS.includes(form.color);
+  const swatches = kind === 'event' && !item.past && (
+    <>
+      <EventColour
+        value={form.color}
+        plain={plain}
+        plainName={
+          linked && plain === linked.color
+            ? '프로젝트 색'
+            : form.calendar || apart
+              ? '캘린더 색'
+              : '기본 색'
+        }
+        google={!!form.calendar || (apart && google)}
+        made={[
+          ...data.events.map((one) => one.color),
+          ...data.google.events.map((one) => one.ownColor || ''),
+          ...data.subjects.map((one) => one.event.tint),
+        ]
+          .reverse()
+          .filter((one) => !EVENT_COLOURS.includes(one) && !GOOGLE_COLOURS.includes(one))}
+        disabled={busy}
+        onChange={(color) => set({ color })}
+      />
+      {near && (
+        <p className="item-hint">
+          Google 캘린더에서는 가장 비슷한 기본색으로 보여요.
+          {there?.mine && (
+            <button
+              type="button"
+              className="item-link"
+              onClick={() => void ctx.run('google:colours', { calendarId: form.calendar })}
+            >
+              Google에서도 이 색으로
+            </button>
+          )}
+        </p>
+      )}
+      {apart && <p className="item-hint">이 앱에서만 바뀌어 보여요.</p>}
+    </>
   );
+  const projectOptions: Option[] = [
+    { value: '', label: '없음' },
+    ...projects.map((project) => ({
+      value: project.id,
+      label: projectTitle(project),
+      color: project.color,
+    })),
+  ];
+  const projectRow =
+    kind === 'event' &&
+    projects.length > 0 &&
+    (phone ? (
+      <ChoiceRow
+        label="프로젝트"
+        title="프로젝트"
+        icon={<Folder size={20} />}
+        required
+        disabled={busy}
+        value={form.project}
+        onChange={(project) => set({ project })}
+        options={projectOptions}
+      />
+    ) : (
+      <Line label="프로젝트">
+        <Choice
+          title="프로젝트"
+          disabled={busy}
+          value={form.project}
+          onChange={(project) => set({ project })}
+          options={projectOptions}
+        />
+      </Line>
+    ));
+  const colourRow =
+    swatches &&
+    (phone ? (
+      <div className="field colours">
+        <span>
+          <i className="field-row-icon" aria-hidden="true">
+            <Palette size={20} />
+          </i>
+          색
+        </span>
+        <div>{swatches}</div>
+      </div>
+    ) : (
+      <Line label="색" className="tall colours">
+        {swatches}
+      </Line>
+    ));
   const link = /^https:\/\/\S+$/.test(form.place) && google && form.place === base.place;
   const words = !fixed && kind === 'event' && (
     <>
@@ -720,17 +853,8 @@ export default function ItemEditor({
             onChange={(alert) => set({ alert })}
             options={alertOptions}
           />
-          {swatches && (
-            <div className="field">
-              <span>
-                <i className="field-row-icon" aria-hidden="true">
-                  <Palette size={20} />
-                </i>
-                색
-              </span>
-              {swatches}
-            </div>
-          )}
+          {projectRow}
+          {colourRow}
           <label className="field">
             <span>
               <i className="field-row-icon" aria-hidden="true">
@@ -825,7 +949,8 @@ export default function ItemEditor({
               />
             </Line>
           )}
-          {swatches && <Line label="색">{swatches}</Line>}
+          {projectRow}
+          {colourRow}
         </>
       )}
     </>
@@ -856,6 +981,24 @@ export default function ItemEditor({
     else ctx.open({ type: 'event', like: { ...form, repeat: ruleText(rule) } });
   };
   const doneId = item.past?.id;
+  // The focus on it: on the day it was opened from, and on all of its days.
+  const subject = event && subjectOf(data, event),
+    spent = subject
+      ? [
+          ...data.sessions,
+          { taskId: data.timer?.taskId || '', segments: segments(data.timer, ctx.now) },
+        ].filter((session) => session.taskId === subject.id)
+      : [],
+    thatDay = spent.reduce((sum, session) => sum + secondsInDay(session, day), 0),
+    focused = spent.reduce(
+      (sum, session) =>
+        sum + session.segments.reduce((all, part) => all + (part.end - part.start) / 1000, 0),
+      0,
+    ),
+    timing = !!subject && ctx.current?.taskId === subject.id,
+    // It is focused on during the day it is on, and written down from when it has begun.
+    startable = !!event && !timing && canBegin(event, ctx.now),
+    begun = !!event && event.start <= ctx.now;
 
   return (
     <form
@@ -949,6 +1092,8 @@ export default function ItemEditor({
                 ? `${dayWords(form.day1)}${form.day2 !== form.day1 ? ` – ${dayWords(form.day2)}` : ''} · 하루 종일`
                 : `${dayWords(form.day1)} ${form.time1} – ${form.day2 !== form.day1 ? `${dayWords(form.day2)} ` : ''}${form.time2}`}
             </Line>
+            {!phone && projectRow}
+            {!phone && colourRow}
           </div>
         )
       ) : kind === 'event' || kind === 'plan' ? (
@@ -1170,6 +1315,22 @@ export default function ItemEditor({
           </Line>
         </div>
       )}
+      {apart && phone && (
+        <div className="field-rows">
+          {projectRow}
+          {colourRow}
+        </div>
+      )}
+      {focused > 0 && (
+        <div className="item-lines more">
+          <Line label="집중">
+            <span className="num">
+              {thatDay > 0 ? span(Math.max(60, thatDay)) : '이날은 없음'}
+              {focused - thatDay >= 60 && <small> 모두 더해 {span(focused)}</small>}
+            </span>
+          </Line>
+        </div>
+      )}
       {held && <p className="item-held">{HELD[held](event!.by || '')}</p>}
       {error && (
         <p className="field-error" role="alert">
@@ -1299,6 +1460,31 @@ export default function ItemEditor({
           </>
         ) : (
           <div className="item-ways">
+            {startable && (
+              <button
+                type="button"
+                className="begin"
+                onClick={() => {
+                  onLeave();
+                  ctx.startEvent(event!);
+                }}
+              >
+                <Play size={13} fill="currentColor" aria-hidden="true" />
+                집중 시작
+              </button>
+            )}
+            {begun && (
+              <button
+                type="button"
+                onClick={() => {
+                  onLeave();
+                  ctx.open({ type: 'addSession', event });
+                }}
+              >
+                <History size={14} aria-hidden="true" />
+                기록 추가
+              </button>
+            )}
             {doneId && (
               <button
                 type="button"

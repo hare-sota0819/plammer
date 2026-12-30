@@ -32,6 +32,7 @@ export function ownOn(event: OwnEvent, day = event.startDay): CalendarEvent {
     start = event.allDay ? moment(day) : by ? moment(day, minuteOf(event.startAt)) : event.startAt;
   return {
     id: `own:${event.id}${event.repeat ? `@${day}` : ''}`,
+    key: `own:${event.id}`,
     title: event.title,
     start,
     end: event.allDay ? moment(shift(event.endDay, by + 1)) : start + (event.endAt - event.startAt),
@@ -39,6 +40,7 @@ export function ownOn(event: OwnEvent, day = event.startDay): CalendarEvent {
     calendar: OWN_CALENDAR,
     calendarId: '',
     color: event.color || OWN_COLOUR,
+    ownColor: event.color,
     alert: event.alert,
     place: event.place,
     notes: event.notes,

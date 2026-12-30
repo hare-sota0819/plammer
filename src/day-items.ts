@@ -2,6 +2,7 @@ import type { CalendarEvent, Done, Goal, Plan, Snapshot, Task } from './types';
 import { daysOf } from '../electron/repeat.mjs';
 import { ownBetween, ownById } from './own-events';
 import { isMac } from './platform';
+import { coloured, projectIn, taskIn } from './subjects';
 import {
   dayKey,
   dayRange,
@@ -53,7 +54,7 @@ export { nextDay };
  */
 export function calendarEvents(data: Snapshot, from: number, to: number): CalendarEvent[] {
   return [
-    ...ownBetween(data.events, from, to),
+    ...ownBetween(data.events, from, to).map((event) => coloured(data, event)),
     ...connectedEvents(data).filter((event) => event.start < to && event.end > from),
   ];
 }
@@ -70,7 +71,7 @@ function connectedEvents(data: Snapshot): CalendarEvent[] {
           (event) => !event.planId || !plans.some((plan) => plan.id === event.planId),
         )
       : []),
-  ];
+  ].map((event) => coloured(data, event));
 }
 
 /**
@@ -121,7 +122,11 @@ export function dayBook(
     // An all-day event goes by the calendar's date; one with hours by the day as it is counted here.
     const from = fromDay(key).getTime(),
       to = fromDay(nextDay(key)).getTime();
-    const own = ownBetween(data.events, Math.min(from, counted.start), Math.max(to, counted.end));
+    const own = ownBetween(
+      data.events,
+      Math.min(from, counted.start),
+      Math.max(to, counted.end),
+    ).map((event) => coloured(data, event));
     for (const event of [...own.filter(said), ...connected])
       if (
         event.allDay
@@ -206,7 +211,7 @@ export function dayBook(
       if (kind === 'goal') return goals.find((goal) => goal.id === id);
       if (kind === 'own') {
         const event = ownById(data.events, id);
-        return event && ofEvent(event);
+        return event && ofEvent(coloured(data, event));
       }
       if (kind === 'plan') {
         const plan = data.plans.find((one) => one.id === rest);
@@ -239,12 +244,12 @@ export function dayFocus(data: Snapshot, key: string, now: number) {
   return [...sums]
     .sort((a, b) => b[1] - a[1])
     .map(([id, seconds]) => {
-      const task = data.tasks.find((one) => one.id === id);
+      const task = taskIn(data, id);
       return {
         id,
         seconds,
         title: task?.title || '보관한 업무',
-        color: data.projects.find((one) => one.id === task?.projectId)?.color || '',
+        color: projectIn(data, task)?.color || '',
       };
     });
 }

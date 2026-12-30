@@ -1,5 +1,6 @@
 import type { Repeat, Snapshot } from './types';
 import type { DayItem } from './day-items';
+import { linkOf, subjectOf } from './subjects';
 import { dayKey } from './utils';
 
 const pad = (value: number) => String(value).padStart(2, '0');
@@ -28,14 +29,19 @@ export type Fields = {
   notes: string;
   /** Minutes ahead, '' for the usual time. */
   alert: string;
+  /** An event's own colour, '' while it goes by its calendar's or its project's. */
   color: string;
+  /** The project the focus on an event counts for. */
+  project: string;
 };
-const PLAIN = { repeat: '', calendar: '', place: '', notes: '', alert: '', color: '' };
+const PLAIN = { repeat: '', calendar: '', place: '', notes: '', alert: '', color: '', project: '' };
+/** What of the records a thing's fields are read from. */
+type Kept = Pick<Snapshot, 'series' | 'tasks' | 'projects' | 'subjects' | 'eventProject'>;
 export const ruleText = (repeat?: Repeat | null) => (repeat ? JSON.stringify(repeat) : '');
 export const ruleOf = (text: string): Repeat | null =>
   text && text !== ASKED ? (JSON.parse(text) as Repeat) : null;
 
-export function fieldsOf(item: DayItem, data: Pick<Snapshot, 'series' | 'events'>): Fields {
+export function fieldsOf(item: DayItem, data: Kept): Fields {
   if (item.kind === 'goal')
     return {
       ...PLAIN,
@@ -71,7 +77,9 @@ export function fieldsOf(item: DayItem, data: Pick<Snapshot, 'series' | 'events'
           place: event.place || '',
           notes: event.notes || '',
           alert: event.alert === null || event.alert === undefined ? '' : String(event.alert),
-          color: data.events.find((one) => event.id.startsWith(`own:${one.id}`))?.color || '',
+          // One that can only be looked at has its colour here alone, and no other.
+          color: (event.held === '' ? event.ownColor : subjectOf(data, event)?.event.tint) || '',
+          project: linkOf(data, event),
         }
       : {}),
   };

@@ -1,5 +1,6 @@
 import type { Ctx } from './ctx';
 import { dayGoal } from './day-goal';
+import { isSubject, taskIn } from './subjects';
 import { recordDay, span, timeOf } from './utils';
 import './slip.css';
 
@@ -8,7 +9,7 @@ export default function Slip({ ctx }: { ctx: Ctx }) {
   const { data, finished, clearFinished } = ctx;
   if (!finished) return null;
   const { session, total } = finished,
-    task = data.tasks.find((item) => item.id === session.taskId),
+    task = taskIn(data, session.taskId),
     // Only a goal set in hours can be read off the day's sum; without one the sum stands alone.
     goal = dayGoal(data, recordDay(session.endedAt - 1), total),
     met = goal?.type === 'time' && goal.reached;
@@ -52,7 +53,7 @@ export default function Slip({ ctx }: { ctx: Ctx }) {
               onClick={() =>
                 void ctx.run('timer:reopen', { id: session.id }).then((done) => {
                   if (!done) return;
-                  ctx.selectTask(task!);
+                  if (!isSubject(task)) ctx.selectTask(task!);
                   clearFinished();
                 })
               }

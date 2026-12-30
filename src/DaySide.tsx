@@ -3,6 +3,7 @@ import { CalendarClock, Clock, Pencil, Tag, X } from 'lucide-react';
 import type { Ctx } from './ctx';
 import type { Task } from './types';
 import { TimerExtras } from './StudyPanels';
+import { taskIn } from './subjects';
 import { SWITCH } from './TaskPicker';
 import Empty from './Empty';
 import { usePhone } from './phone';
@@ -126,7 +127,7 @@ export function TaskPanel({
       {!onFocus && !task.completed && ctx.current && ctx.current.taskId !== task.id && (
         <button
           className="task-start num"
-          title={`‘${data.tasks.find((t) => t.id === ctx.current?.taskId)?.title || '재던 업무'}’ 기록은 저장하고 이 업무를 재요`}
+          title={`‘${taskIn(data, ctx.current.taskId)?.title || '재던 업무'}’ 기록은 저장하고 이 업무를 재요`}
           onClick={onStart}
         >
           <svg viewBox="0 0 13 16" aria-hidden="true">
@@ -256,7 +257,7 @@ export function Unscheduled({
     count = list.filter((task) => !waiting(task)).length;
   const worked =
     ctx.day < ctx.today
-      ? ctx.data.tasks
+      ? [...ctx.data.tasks, ...ctx.data.subjects]
           .filter((task) => ctx.dayTaskSeconds(task.id) >= 1 && matches(task))
           .sort((a, b) => ctx.dayTaskSeconds(b.id) - ctx.dayTaskSeconds(a.id))
       : [];

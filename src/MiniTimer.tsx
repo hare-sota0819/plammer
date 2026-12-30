@@ -9,7 +9,8 @@ import {
 import { Coffee, MoreHorizontal } from 'lucide-react';
 import Fill from './Fill';
 import type { Snapshot } from './types';
-import { clock, countdownStep, elapsed, recordDay, secondsInDay, segments } from './utils';
+import { calendarName, isSubject, projectIn, taskIn } from './subjects';
+import { clock, countdownStep, elapsed, recordDay, secondsInDay, segments, timeOf } from './utils';
 
 type Props = {
   data: Snapshot;
@@ -131,12 +132,14 @@ export default function MiniTimer({ data, now, error, command, clearError }: Pro
   const fold = useFold(),
     folded = !!fold;
   const timer = data.timer;
-  const task = data.tasks.find((item) => item.id === timer?.taskId);
-  const project = data.projects.find((item) => item.id === task?.projectId);
+  const task = taskIn(data, timer?.taskId);
+  const project = projectIn(data, task);
   const projectName = project
-    ? project.isInbox
-      ? '미분류'
-      : project.name.replace('[Coursework] ', '')
+    ? project.isEvents && isSubject(task)
+      ? calendarName(task)
+      : project.isInbox
+        ? '미분류'
+        : project.name.replace('[Coursework] ', '')
     : '';
   const measured = elapsed(timer, now);
   const display = data.settings.clockDisplay;
@@ -165,9 +168,12 @@ export default function MiniTimer({ data, now, error, command, clearError }: Pro
     ? 1 - restSeconds / Math.max(1, rest.seconds)
     : timer?.mode === 'pomo'
       ? 1 - remainingFraction
-      : timer
-        ? (measured % 3600) / 3600
-        : 0;
+      : timer?.until
+        ? // On an event it is full when that is over.
+          Math.min(1, (now - timer.startedAt) / (timer.until - timer.startedAt))
+        : timer
+          ? (measured % 3600) / 3600
+          : 0;
   const tone = rest ? ' rest' : running ? ' on' : timer ? ' held' : '';
   const digits = rest
     ? clock(restSeconds)
@@ -186,8 +192,12 @@ export default function MiniTimer({ data, now, error, command, clearError }: Pro
       : timer.mode === 'pomo' && display !== 'elapsed'
         ? '남은 시간'
         : timer.overtimeFrom
-          ? '목표를 넘긴 시간'
-          : '경과 시간';
+          ? timer.event
+            ? '일정을 넘긴 시간'
+            : '목표를 넘긴 시간'
+          : timer.until
+            ? `${timeOf(timer.until)}까지`
+            : '경과 시간';
 
   return (
     <div

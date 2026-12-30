@@ -3,6 +3,7 @@ import type { Ctx } from './ctx';
 import { nextDay, type DayItem } from './day-items';
 import { keepDraft } from './draft';
 import { fieldsOf, seriesOf, timesOf } from './item-fields';
+import { linkOf } from './subjects';
 import { dayKey, errors, fromDay, recordDay, timeOf } from './utils';
 
 const command = <T>(name: string, payload: unknown) => window.focusdesk.command<T>(name, payload);
@@ -50,7 +51,8 @@ export async function putItem(
         place: event.place || '',
         notes: event.notes || '',
         alert: event.alert ?? null,
-        color: ctx.data.events.find((one) => event.id.startsWith(`own:${one.id}`))?.color || '',
+        color: event.ownColor || '',
+        projectId: linkOf(ctx.data, event),
         calendarId: event.calendarId || '',
         ...timesFor(to),
       });

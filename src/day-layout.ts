@@ -45,14 +45,14 @@ export function tall(ms: number, width = CAP) {
   );
 }
 
-/** Spent past a plan, where it is enough to be worth showing. */
+/** Spent past a plan or an event, where it is enough to be worth showing. */
 export function overOf(item: {
   kind: string;
   length: number;
   parts: { start: number; end: number }[];
 }) {
   const over = item.parts.reduce((sum, part) => sum + part.end - part.start, -item.length);
-  return item.kind === 'plan' && over >= 5 * MINUTE ? over : 0;
+  return item.kind !== 'loose' && over >= 5 * MINUTE ? over : 0;
 }
 /** What a capsule has below the end of its plan: as much as the time spent past it is long, and
     never so little that it is lost in the round end. */
