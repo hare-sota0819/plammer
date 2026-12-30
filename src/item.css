@@ -120,7 +120,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 6px 4px;
   padding: 5px 0;
 }
 .item-colours button {

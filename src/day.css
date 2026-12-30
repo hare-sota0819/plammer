@@ -992,6 +992,11 @@
   border-radius: 5px;
   color: inherit;
 }
+.day-besides button:disabled {
+  opacity: 1;
+  color: inherit;
+  cursor: default;
+}
 .day-besides i {
   flex: none;
   width: 7px;
