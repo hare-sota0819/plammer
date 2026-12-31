@@ -9,7 +9,7 @@ import Empty from './Empty';
 import { Picture, projectPicture } from './pictures';
 import type { Plan, Task } from './types';
 import { isLoose, isOn, isSubject } from './subjects';
-import { dayName, planDone, whereOf } from './day-items';
+import { dayName, planDone, realTimes, whereOf } from './day-items';
 import { placeItem } from './item-move';
 import { dayRange, daysBetween, duration, firstStart, recordDay, span, timeOf } from './utils';
 
@@ -636,6 +636,7 @@ function Words({
   others: ReturnType<typeof besides>;
 }) {
   const over = overOf(item),
+    did = others.length ? '' : realTimes(item, { timed: live, over }),
     // What goes on past midnight is said with all of its time, not only this day's part.
     { plan, event } = item,
     all = plan
@@ -667,6 +668,8 @@ function Words({
               : `${duration(seconds)} 집중`}
             {over > 0 && ` · ${span(over / 1000)} 넘김`}
           </strong>
+          {/* When it really was, where that is not when it was to be. */}
+          {did && ` · ${did}`}
         </span>
       )}
       {others.slice(0, 4).map(({ id, own, task, color, ms }) => (

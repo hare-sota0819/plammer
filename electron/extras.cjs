@@ -31,6 +31,9 @@ function createExtras({
   play,
   broadcast,
   stopSession,
+  // Begins timing with nothing chosen, as the window's own start button does: an event that is
+  // on, where there is one. Without it, time without a name.
+  startBare = null,
   toggleWidget,
   mainWindow,
   // The connected calendars' events, for announcing them.
@@ -320,7 +323,7 @@ function createExtras({
         if (timer.state?.status === 'running') timer.pause();
         else if (timer.state) timer.resume();
         else {
-          startLoose();
+          (startBare || startLoose)();
           broadcast();
         }
       });

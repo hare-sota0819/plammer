@@ -29,11 +29,11 @@ import GoogleSettings from './GoogleSettings';
 import UpdateSettings, { updateLine } from './UpdateSettings';
 import CalendarView from './CalendarView';
 import DayCard, { useDayCards } from './DayCard';
-import { calendarEvents, dayBook, freeHour, type DayBook } from './day-items';
+import { calendarEvents, closedByEvent, dayBook, freeHour, type DayBook } from './day-items';
 import {
   calendarName,
   eventInput,
-  isOn,
+  eventAtHand,
   isLoose,
   isSubject,
   keyOf,
@@ -283,18 +283,21 @@ export default function App() {
     if (before && before !== openTimer.current && data.sessions.some((s) => s.id === before))
       setEnded({ id: before, at: Date.now() });
   }, [data]);
-  // The slip goes by itself, but not while it still asks what the time was for.
-  const asking =
-    !!ended &&
-    !!data &&
-    isLoose(taskIn(data, data.sessions.find((session) => session.id === ended.id)?.taskId));
+  // The slip goes by itself, but not while it still asks what the time was for. Nor where the
+  // calendar ended the session and nobody did: whoever was in that class comes back to it later,
+  // and may know that it went on for longer.
+  const endedRecord = data?.sessions.find((session) => session.id === ended?.id),
+    asking = !!data && !!endedRecord && isLoose(taskIn(data, endedRecord.taskId)),
+    byEvent = !!data && !!endedRecord && closedByEvent(data, endedRecord);
   useEffect(() => {
     // The slip stands on the bar, which a phone's opened timer has in it.
     if (asking) setTimerSheet(false);
     if (!ended || asking) return;
-    const timeout = setTimeout(() => setEnded(null), 12000);
+    // For as long as it can still be said to go on (electron/timer.cjs, LATE).
+    const left = byEvent ? endedRecord!.endedAt + 20 * 60000 - Date.now() : 0,
+      timeout = setTimeout(() => setEnded(null), Math.max(12000, left));
     return () => clearTimeout(timeout);
-  }, [ended, asking]);
+  }, [ended, asking, byEvent]);
   // The daily goal is told once a day, when it is passed with the app open: not when it had been
   // reached already, nor because the goal itself was changed.
   const goalSeen = useRef({ key: '', reached: false, told: '' });
@@ -987,11 +990,12 @@ export default function App() {
       book: dayBook(data, looked ? { search: looked, matches: matching } : {}),
     };
   const { book } = read.current;
-  // The event that is on, the one that began last where there are two.
-  const onNow = book
-    .of(today)
-    .flatMap(({ event }) => (event && isOn(event, now) ? [event] : []))
-    .sort((a, b) => b.start - a.start)[0];
+  // The event that is on, and not let go of: what the timer begins with nothing chosen.
+  const onNow = eventAtHand(
+    data,
+    book.of(today).flatMap(({ event }) => (event ? [event] : [])),
+    now,
+  );
   const ctx: Ctx = {
     data,
     now,

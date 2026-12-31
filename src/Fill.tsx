@@ -15,6 +15,7 @@ export default function Fill({
   glass = false,
   turn = 0.4,
   knock,
+  rise = false,
 }: {
   level: number;
   dir?: WaterDir;
@@ -26,13 +27,15 @@ export default function Fill({
   /** 0 to 1: which water this is, so that no two beside each other move as one. */
   turn?: number;
   knock?: unknown;
+  /** Put there as its time begins: the water comes in from nothing. Read once, as it is made. */
+  rise?: boolean;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null),
     water = useRef<Water>(null);
   useLayoutEffect(() => {
     const box = canvas.current!,
       vessel = box.parentElement!,
-      made = new Water(box, { dir, glass, turn });
+      made = new Water(box, { dir, glass, turn, rise });
     water.current = made;
     let from = { x: 0, at: 0 };
     const share = (event: PointerEvent) => {

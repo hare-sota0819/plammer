@@ -6,7 +6,7 @@ import { SWITCH } from './picker-box';
 import Digits from './Digits';
 import Fill from './Fill';
 import Slip from './Slip';
-import { isLoose, isSubject, taskIn } from './subjects';
+import { beginsIn, isLoose, isSubject, taskIn } from './subjects';
 import { clock, countdownStep, elapsed, span, timeOf } from './utils';
 
 /**
@@ -72,6 +72,22 @@ export default function TimerBar({
     ? countdownStep(rest.remainingSeconds - (now - rest.serverNow) / 1000, rest.seconds)
     : countdownStep(target - spent, target);
   const countdown = !!rest || shownMode === 'pomo';
+  // How far the countdown has come, for the water: the numerals go by whole seconds, and water
+  // that did would be seen to rise in jerks, one a second, where the time is short.
+  const left = rest ? rest.remainingSeconds - (now - rest.serverNow) / 1000 : target - spent,
+    whole = rest ? rest.seconds : target,
+    come = whole > 0 ? 1 - Math.max(0, Math.min(whole, left)) / whole : 0;
+  // The water is the colour of what is timed, or about to be: which it is can be told at a glance.
+  // Time without a name has none, and is the app's own.
+  const tint = rest
+    ? ''
+    : current
+      ? loose
+        ? ''
+        : ctx.project(task)?.color || ''
+      : ready
+        ? ready.color || ''
+        : ctx.project(selected)?.color || '';
   // 'elapsed' counts a pomodoro up; 'hidden' keeps only the line so the clock is no distraction.
   const hidden = !rest && settings.clockDisplay === 'hidden',
     digits = hidden
@@ -107,7 +123,12 @@ export default function TimerBar({
         `${rest.long ? '긴 휴식' : '휴식'} 중`,
         ` · ${timeOf(now + step.remaining * 1000)}에 끝나요`,
       ];
-    if (ready) return [`${ready.calendar} · 지금 일정`, ` · ${timeOf(ready.end)}에 끝나요`];
+    // Not said to be on before it is: begun now, the minutes until then are still its own.
+    if (ready)
+      return [
+        `${ready.calendar} · ${beginsIn(ready, now) || '지금 일정'}`,
+        ` · ${timeOf(ready.end)}에 끝나요`,
+      ];
     if (!task) return [''];
     const project = ctx.projectName(task),
       name = project && `${project} · `;
@@ -247,7 +268,10 @@ export default function TimerBar({
           </button>
           {/* The time, and beside it water that has risen as far as the session has come: bright
               while it runs, colourless and still while it waits, plain for a break. */}
-          <div className={`bar-time${rest ? ' rest' : running ? ' on' : current ? ' held' : ''}`}>
+          <div
+            className={`bar-time${rest ? ' rest' : running ? ' on' : current ? ' held' : ''}${tint ? ' tinted' : ''}`}
+            style={tint ? ({ '--pc': tint } as React.CSSProperties) : undefined}
+          >
             <div className="bar-face">
               <Digits
                 className={`timer-digits num${long}`}
@@ -269,7 +293,7 @@ export default function TimerBar({
               >
                 <Fill
                   glass
-                  level={1 - step.fraction}
+                  level={come}
                   running={running || !!rest}
                   counting={!!current || !!rest}
                   knock={Math.floor(step.remaining / 60)}

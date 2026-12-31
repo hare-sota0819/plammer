@@ -1,8 +1,8 @@
-import type { CalendarEvent, Done, Goal, Plan, Snapshot, Task } from './types';
+import type { CalendarEvent, Done, Goal, Plan, Session, Snapshot, Task } from './types';
 import { daysOf } from '../electron/repeat.mjs';
 import { calendarWords, ownBetween, ownById } from './own-events';
 import { isMac } from './platform';
-import { coloured, isLoose, projectIn, taskIn } from './subjects';
+import { coloured, isLoose, isSubject, keyOf, projectIn, taskIn } from './subjects';
 import {
   dayKey,
   dayName,
@@ -58,6 +58,20 @@ export function calendarEvents(data: Snapshot, from: number, to: number): Calend
     ...ownBetween(data.events, from, to).map((event) => coloured(data, event)),
     ...connectedEvents(data).filter((event) => event.start < to && event.end > from),
   ];
+}
+/**
+ * Whether a record ended because its event did, by the calendar and to the moment: nobody stopped
+ * it, so nobody may have seen it end.
+ */
+export function closedByEvent(data: Snapshot, session: Pick<Session, 'taskId' | 'endedAt'>) {
+  const task = taskIn(data, session.taskId);
+  return (
+    isSubject(task) &&
+    !isLoose(task) &&
+    calendarEvents(data, session.endedAt - 1, session.endedAt + 1).some(
+      (event) => keyOf(event) === task.event.key && event.end === session.endedAt,
+    )
+  );
 }
 /** Whether a plan's time has been ticked off: by itself where it repeats, else with its task. */
 export function planDone(data: Pick<Snapshot, 'dones'>, plan: Plan, task: Task) {
@@ -263,6 +277,29 @@ export function dayFocus(data: Snapshot, key: string, now: number) {
         unnamed: isLoose(task),
       };
     });
+}
+
+/**
+ * When the focus on a plan or an event really was, where that is not when it was to be: "13:54 –
+ * 16:20", or "13:54부터" while it is still being timed. A plan is one's own intention, and a few
+ * minutes either way are still the plan; an event is somebody's schedule, and what was done is
+ * said to the minute, because the record goes by what happened and not by the calendar.
+ */
+export function realTimes(
+  item: { kind: string; start: number; end: number; parts: { start: number; end: number }[] },
+  { timed = false, over = 0 }: { timed?: boolean; over?: number } = {},
+) {
+  if (item.kind === 'loose' || !item.parts.length) return '';
+  const began = item.parts[0].start,
+    ended = item.parts.at(-1)!.end,
+    near =
+      item.kind === 'event'
+        ? (a: number, b: number) => timeOf(a) === timeOf(b)
+        : (a: number, b: number) => Math.abs(a - b) < 5 * 60000;
+  if (timed) return near(began, item.start) ? '' : `${timeOf(began)}부터`;
+  return near(began, item.start) && (over > 0 || near(ended, item.end))
+    ? ''
+    : `${timeOf(began)} – ${timeOf(ended)}`;
 }
 
 /** "오늘", "내일", "21일 뒤", "3일 전": how far off a day is. */

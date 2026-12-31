@@ -842,9 +842,17 @@ body:has(.mini-timer-window) {
 }
 .mini-pomo-circle circle + circle {
   stroke: var(--point);
+  /* The clock moves it four times a second, and each move is drawn out until the next. */
+  transition: stroke-dasharray 0.25s linear;
+}
+.tinted .mini-pomo-circle circle + circle {
+  stroke: var(--tw);
 }
 .mini-pomo-circle.held circle + circle {
   stroke: var(--point-dim);
+}
+.tinted .mini-pomo-circle.held circle + circle {
+  stroke: color-mix(in oklab, var(--tw) 34%, var(--bar));
 }
 .mini-play button,
 .mini-play button:hover:not(:disabled) {
@@ -891,6 +899,14 @@ body:has(.mini-timer-window) {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+/* What is timed has a colour, and the water is that: which it is can be told without reading.
+   Light enough to be seen in the dark bar whatever the colour, and no lighter than that takes. */
+.mini-timer-bar.tinted {
+  --tw: oklch(from var(--pc) clamp(0.72, l, 0.9) c h);
+}
+.tinted .mini-time {
+  --wc: var(--tw);
 }
 .mini-time.held {
   --wc: var(--water-dim);

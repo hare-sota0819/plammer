@@ -117,13 +117,17 @@ function fakeReminders(bridge) {
 function createdLabel(task) {
   return task.createdDate.slice(5).replace('-', '');
 }
+// A deadline on another day of the year than today: made and due on the same day, a title carries
+// that day once, and these tests would fail on the last day of every year.
+const DUE = new Date().getMonth() === 11 && new Date().getDate() === 31 ? '12-30' : '12-31',
+  DUE_LABEL = DUE.replace('-', '');
 
 test('new tasks in any project use the selected list, dated titles and stable local names', async () => {
   const { store, project, bridge } = setup(),
     other = store.addProject({ name: 'MLML' }),
     fake = fakeReminders(bridge);
   const a = store.addLocalTask({ projectId: project.id, title: 'No deadline' });
-  const b = store.addLocalTask({ projectId: other.id, title: 'RM 준비', dueDate: '2027-12-31' });
+  const b = store.addLocalTask({ projectId: other.id, title: 'RM 준비', dueDate: `2027-${DUE}` });
   await bridge.sync();
   assert.equal(fake.writes.length, 2);
   assert.ok(fake.writes.every((w) => w.listId === 'list'));
@@ -133,7 +137,7 @@ test('new tasks in any project use the selected list, dated titles and stable lo
   );
   assert.equal(
     fake.records.get(store.task(b.id).reminderId).title,
-    `[${createdLabel(b)}-1231] [MLML] RM 준비`,
+    `[${createdLabel(b)}-${DUE_LABEL}] [MLML] RM 준비`,
   );
   assert.equal(store.task(a.id).title, 'No deadline');
   assert.equal(store.task(b.id).title, 'RM 준비');
@@ -165,9 +169,12 @@ test('project rename, task move and deadline edits refresh prefix without changi
   await bridge.sync();
   assert.equal(fake.records.get(id).title, `[${createdLabel(t)}] [Renamed] Work`);
   const next = store.addProject({ name: 'Project Alpha' });
-  store.updateTask(t.id, { projectId: next.id, dueDate: '2027-12-31' });
+  store.updateTask(t.id, { projectId: next.id, dueDate: `2027-${DUE}` });
   await bridge.sync();
-  assert.equal(fake.records.get(id).title, `[${createdLabel(t)}-1231] [Project Alpha] Work`);
+  assert.equal(
+    fake.records.get(id).title,
+    `[${createdLabel(t)}-${DUE_LABEL}] [Project Alpha] Work`,
+  );
   assert.equal(store.task(t.id).title, 'Work');
   assert.equal(store.task(t.id).createdDate, t.createdDate);
   assert.equal(fake.records.size, 1);

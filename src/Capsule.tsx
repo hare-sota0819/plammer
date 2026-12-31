@@ -48,7 +48,15 @@ export default function Capsule({
         </b>
       )}
       {at > 0 && (
-        <Fill dir="down" level={at / height} running={running} turn={turn} knock={knock} />
+        <Fill
+          dir="down"
+          level={at / height}
+          running={running}
+          turn={turn}
+          knock={knock}
+          // Begun this moment, with nothing in it yet: the first of it is seen to come.
+          rise={live && share * height < 10}
+        />
       )}
       {at > 0 && picture && (
         <span

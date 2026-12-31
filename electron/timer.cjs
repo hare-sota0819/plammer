@@ -1,4 +1,6 @@
 const { randomUUID } = require('node:crypto');
+// How long after its end an event can still be said to be going on: a class runs late by minutes.
+const LATE = 20 * 60000;
 class Timer {
   constructor(
     store,
@@ -197,6 +199,8 @@ class Timer {
   /**
    * Takes up a session that was just stopped, by mistake say: it goes on from now as the same one,
    * the time between left out like a pause. One that had reached its target goes on without one.
+   * One that its event's end had closed, a little while ago, goes on from that end: the event ran
+   * late, and all of it was the event.
    */
   reopen(id) {
     if (this.state) throw new Error('지금 재고 있는 세션을 먼저 종료해 주세요.');
@@ -210,7 +214,12 @@ class Timer {
     if (now - session.endedAt > 3600000)
       throw new Error('끝낸 지 한 시간이 지나서 이어서 잴 수 없어요.');
     const reached = session.mode === 'pomo' && session.seconds >= session.targetSeconds,
-      event = this.last?.id === id ? this.last.event : null;
+      last = this.last?.id === id ? this.last : null,
+      event = last?.event || null,
+      // Nobody stopped it: its event was over by the calendar, and it is said that it was not.
+      // It goes on from there as if it had never been closed, the time between counted.
+      whole = !!last?.closed && session.segments.length > 0 && now - session.endedAt <= LATE,
+      open = whole ? session.segments.at(-1) : null;
     this.state = {
       id: session.id,
       taskId: session.taskId,
@@ -218,10 +227,11 @@ class Timer {
       mode: reached ? 'free' : session.mode,
       targetSeconds: reached ? 0 : session.targetSeconds,
       ...(reached ? { overtimeFrom: session.targetSeconds } : {}),
-      ...(event ? { event, until: event.end > now ? event.end : 0 } : {}),
+      ...(whole ? { overtimeFrom: Math.round(session.seconds) } : {}),
+      ...(event ? { event, until: !whole && event.end > now ? event.end : 0 } : {}),
       startedAt: session.startedAt,
-      segmentStart: now,
-      segments: session.segments,
+      segmentStart: open ? open.start : now,
+      segments: open ? session.segments.slice(0, -1) : session.segments,
       lastHeartbeat: now,
       status: 'running',
       recovered: false,
@@ -276,6 +286,8 @@ class Timer {
         return;
       }
       const result = this.stop();
+      // Closed by the calendar and not by hand: taken up again, it goes on from where it was cut.
+      if (over && this.last) this.last.closed = true;
       this.onComplete(result);
       return;
     }

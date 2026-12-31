@@ -14,6 +14,8 @@ export type WaterMake = {
   glass: boolean;
   /** 0 to 1: which water this is, so that no two move as one. */
   turn: number;
+  /** It has only just begun: the water comes in from nothing rather than being there at once. */
+  rise?: boolean;
 };
 
 const clamp = (value: number, from: number, to: number) => Math.min(to, Math.max(from, value));
@@ -23,9 +25,12 @@ const all = new Set<Water>(),
 let frame = 0,
   last = 0;
 
+/** The least time between two pictures of water that only swells, in ms: thirty a second. */
+const SLOW = 30;
 function tick(now: number) {
-  // A session runs for an hour at a time. Its slow swell needs few pictures; a wave needs them all.
-  if (last && now - last < 44 && ![...live].some((water) => water.quick())) {
+  // A session runs for an hour at a time. Its slow swell moves a twentieth of a pixel between two
+  // pictures, and needs only half of them; anything that can be seen to move needs them all.
+  if (last && now - last < SLOW && ![...live].some((water) => water.quick())) {
     frame = requestAnimationFrame(tick);
     return;
   }
@@ -81,6 +86,7 @@ export class Water {
     private make: WaterMake,
   ) {
     this.time = make.turn * 60;
+    if (make.rise && !calm()) this.level = 0;
     this.sizes = new ResizeObserver((entries) => this.measure(entries));
     try {
       this.sizes.observe(canvas, { box: 'device-pixel-content-box' });
@@ -161,9 +167,18 @@ export class Water {
     if (started) this.dent(0.7, 1, 0.9);
     this.wake();
   }
-  /** Whether something faster than its slow swell is moving it. */
+  /**
+   * Whether something faster than its slow swell is moving it: a level that rises or falls by more
+   * than a pixel in a second, or a wave still high enough to be seen. Left out of some pictures,
+   * either would be seen to go in steps.
+   */
   quick() {
-    return Math.abs(this.speed) > 6 || (this.tank?.stir() ?? 0) > 0.35 || this.tinting > 0;
+    return (
+      Math.abs(this.speed) > 1 ||
+      (this.tank?.stir() ?? 0) > 0.08 ||
+      this.tinting > 0 ||
+      this.brim > 0
+    );
   }
   /**
    * Pushes the surface down at a share of its width, or up. `deep` of 1 is as far as a push can be
