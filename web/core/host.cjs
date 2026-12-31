@@ -71,6 +71,7 @@ function createHost({
       settings: withDefaults(base.settings),
       ...extras.snapshot(),
       timer: timer.snapshot(),
+      endedByEvent: timer.endedByEvent,
       apple: {
         available: false,
         connected: false,
@@ -202,8 +203,7 @@ function createHost({
     // The event it was on ended while the page was away: so did the session, then and there.
     if (keepRunning && timer.state.until && timer.state.until <= now()) {
       const session = timer.stop();
-      // By the calendar and not by hand: taken up again soon, it goes on from where it was cut.
-      if (timer.last) timer.last.closed = true;
+      timer.closedByCalendar();
       if (session.seconds >= 0.1) notice('일정이 끝나서 집중 기록을 저장했어요.');
     } else if (keepRunning) {
       timer.resume();

@@ -9,6 +9,12 @@ const { Store } = require('../electron/store.cjs');
 const MINUTE = 60000;
 
 test('the timer is ready for the event about to begin, says so, and records what happened', async () => {
+  // It goes by the real clock, and its two classes are to be on one day's page.
+  const day = (time) => new Date(time).toDateString();
+  test.skip(
+    day(Date.now() - 31 * MINUTE) !== day(Date.now() + 67 * MINUTE),
+    'around midnight the classes fall on two days',
+  );
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plammer-event-focus-')),
     store = new Store(path.join(dir, 'focusdesk.sqlite')),
     // Events begin and end on the minute, as the forms that make them have it.

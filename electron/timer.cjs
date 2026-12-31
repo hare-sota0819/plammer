@@ -27,6 +27,8 @@ class Timer {
   load() {
     const saved = this.store.getSetting('activeTimer');
     this.state = saved || null;
+    // The event's record that was kept last, to go on with: a phone's page is gone in between.
+    this.last = this.store.getSetting('lastTimer') || null;
     // Recovery stops at the last persisted heartbeat; never charge offline time.
     if (this.state?.status === 'running') {
       const end = Math.max(
@@ -188,6 +190,7 @@ class Timer {
     // Nor is this: which event it was on, for what follows and for going on with it.
     if (t.event) session.event = t.event;
     this.last = t.event ? { id: t.id, event: t.event } : null;
+    this.store.setSetting('lastTimer', this.last);
     this.state = null;
     this.emit();
     return session;
@@ -270,6 +273,19 @@ class Timer {
     this.persist();
     this.emit();
   }
+  /**
+   * The record just kept was closed by its event's end and not by hand: taken up again soon, it
+   * goes on from where it was cut, and until then it waits to be seen.
+   */
+  closedByCalendar() {
+    if (!this.last) return;
+    this.last.closed = true;
+    this.store.setSetting('lastTimer', this.last);
+  }
+  /** The record that its event's end closed, if that was the last thing the timer did. */
+  get endedByEvent() {
+    return this.last?.closed ? this.last.id : '';
+  }
   tick() {
     if (!this.state || this.state.status !== 'running') return;
     const { mode, until } = this.state,
@@ -291,8 +307,7 @@ class Timer {
         return;
       }
       const result = this.stop();
-      // Closed by the calendar and not by hand: taken up again, it goes on from where it was cut.
-      if (over && this.last) this.last.closed = true;
+      if (over) this.closedByCalendar();
       this.onComplete(result);
       return;
     }

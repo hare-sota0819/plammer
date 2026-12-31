@@ -1,4 +1,5 @@
 import type { CalendarEvent, Done, Goal, Plan, Session, Snapshot, Task } from './types';
+import { EARLY } from '../electron/at-hand.mjs';
 import { daysOf } from '../electron/repeat.mjs';
 import { calendarWords, ownBetween, ownById } from './own-events';
 import { isMac } from './platform';
@@ -60,18 +61,16 @@ export function calendarEvents(data: Snapshot, from: number, to: number): Calend
   ];
 }
 /**
- * Whether a record ended because its event did, by the calendar and to the moment: nobody stopped
- * it, so nobody may have seen it end.
+ * The events near enough to be at hand (at-hand.mjs), by the clock and not by the day: a class at
+ * midnight is at hand ten minutes before it. Read again with the records and once a minute, since
+ * the window is redrawn four times a second.
  */
-export function closedByEvent(data: Snapshot, session: Pick<Session, 'taskId' | 'endedAt'>) {
-  const task = taskIn(data, session.taskId);
-  return (
-    isSubject(task) &&
-    !isLoose(task) &&
-    calendarEvents(data, session.endedAt - 1, session.endedAt + 1).some(
-      (event) => keyOf(event) === task.event.key && event.end === session.endedAt,
-    )
-  );
+let near: { data: Snapshot; at: number; events: CalendarEvent[] } | null = null;
+export function eventsNear(data: Snapshot, now: number): CalendarEvent[] {
+  const at = Math.floor(now / 60000) * 60000;
+  if (near?.data !== data || near.at !== at)
+    near = { data, at, events: calendarEvents(data, at, at + EARLY + 60000) };
+  return near.events;
 }
 /** Whether a plan's time has been ticked off: by itself where it repeats, else with its task. */
 export function planDone(data: Pick<Snapshot, 'dones'>, plan: Plan, task: Task) {

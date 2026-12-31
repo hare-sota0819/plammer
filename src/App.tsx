@@ -29,7 +29,7 @@ import GoogleSettings from './GoogleSettings';
 import UpdateSettings, { updateLine } from './UpdateSettings';
 import CalendarView from './CalendarView';
 import DayCard, { useDayCards } from './DayCard';
-import { calendarEvents, closedByEvent, dayBook, freeHour, type DayBook } from './day-items';
+import { calendarEvents, dayBook, eventsNear, freeHour, type DayBook } from './day-items';
 import {
   calendarName,
   eventInput,
@@ -157,6 +157,22 @@ type Loaded = { added: number; undated: string[] };
 const NARROW = '(max-width: 999px)',
   SINGLE = '(max-width: 719px)';
 const HIDDEN_KEY = 'archive:sidebar-hidden';
+// The record whose slip a phone has shown on opening, so that it is shown once.
+const SLIP_KEY = 'archive:slip-shown';
+const wasShown = (id: string) => {
+  try {
+    return localStorage.getItem(SLIP_KEY) === id;
+  } catch {
+    return false;
+  }
+};
+const shown = (id: string) => {
+  try {
+    localStorage.setItem(SLIP_KEY, id);
+  } catch {
+    // Storage that cannot be written to: the slip is shown again, which harms nothing.
+  }
+};
 function useMedia(query: string) {
   const [matches, setMatches] = useState(() => matchMedia(query).matches);
   useEffect(() => {
@@ -283,26 +299,31 @@ export default function App() {
       first = !opened.current;
     openTimer.current = data.timer?.id || null;
     opened.current = true;
-    if (before && before !== openTimer.current && data.sessions.some((s) => s.id === before))
+    if (before && before !== openTimer.current && data.sessions.some((s) => s.id === before)) {
       setEnded({ id: before, at: Date.now() });
+      if (isWeb && before === data.endedByEvent) shown(before);
+    }
     // A phone is in a pocket when the class ends, its page gone: the record was closed at the
     // event's end with nobody there (web/core/host.cjs). Opened while the class can still be
-    // said to have run late, it is shown what was kept, to go on with if it did.
-    const [newest] = data.sessions;
+    // said to have run late, it is shown what was kept, to go on with if it did. Once: a phone
+    // opens its page anew many times in twenty minutes.
+    const kept = data.sessions.find((session) => session.id === data.endedByEvent);
     if (
       isWeb &&
       first &&
       !data.timer &&
-      newest &&
-      Date.now() - newest.endedAt <= 20 * 60000 &&
-      closedByEvent(data, newest)
-    )
-      setEnded({ id: newest.id, at: Date.now() });
+      kept &&
+      Date.now() - kept.endedAt <= 20 * 60000 &&
+      !wasShown(kept.id)
+    ) {
+      setEnded({ id: kept.id, at: Date.now() });
+      shown(kept.id);
+    }
   }, [data]);
   // The slip goes by itself, but not while it still asks what the time was for.
   const endedRecord = data?.sessions.find((session) => session.id === ended?.id),
     asking = !!data && !!endedRecord && isLoose(taskIn(data, endedRecord.taskId)),
-    byEvent = !!data && !!endedRecord && closedByEvent(data, endedRecord);
+    byEvent = !!data && !!endedRecord && data.endedByEvent === endedRecord.id;
   useEffect(() => {
     // The slip stands on the bar, which a phone's opened timer has in it.
     if (asking) setTimerSheet(false);
@@ -1022,11 +1043,7 @@ export default function App() {
     };
   const { book } = read.current;
   // The event that is on, and not let go of: what the timer begins with nothing chosen.
-  const onNow = eventAtHand(
-    data,
-    book.of(today).flatMap(({ event }) => (event ? [event] : [])),
-    now,
-  );
+  const onNow = eventAtHand(data, eventsNear(data, now), now);
   const ctx: Ctx = {
     data,
     now,

@@ -242,7 +242,12 @@ test('a class that ended while the page was gone ends there, and goes on from th
   assert.equal(timer, null);
   assert.deepEqual([sessions.length, sessions[0].startedAt, sessions[0].endedAt], [1, from, end]);
   assert.match(w.said('notice')[0], /일정이 끝나서/);
-  // It ran late: taken up again, the minutes since its end are in it.
+  // The page is told which record the calendar closed, to show it once it is opened.
+  assert.equal(w.host.snapshot().endedByEvent, sessions[0].id);
+  // It ran late: taken up again, the minutes since its end are in it. The page may have been
+  // opened anew in between, as a phone does.
+  w.reload(MIN);
+  assert.equal(w.host.snapshot().endedByEvent, sessions[0].id);
   const on = await w.host.command('timer:reopen', { id: sessions[0].id });
   assert.deepEqual(
     [on.startedAt, on.segmentStart, on.segments.length, on.until],
@@ -251,7 +256,9 @@ test('a class that ended while the page was gone ends there, and goes on from th
   w.advance(3 * MIN);
   await w.host.command('timer:stop');
   const [kept] = w.host.snapshot().sessions;
-  assert.deepEqual([kept.startedAt, kept.endedAt, kept.segments.length], [from, end + 8 * MIN, 1]);
+  assert.deepEqual([kept.startedAt, kept.endedAt, kept.segments.length], [from, end + 9 * MIN, 1]);
+  // Ended by hand this time: no record is waiting to be seen.
+  assert.equal(w.host.snapshot().endedByEvent, '');
 });
 
 test('without keepRunning a session is paused where it was last seen, as on the desktop', async (t) => {
