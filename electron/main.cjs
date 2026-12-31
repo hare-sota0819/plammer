@@ -260,6 +260,9 @@ else {
         syncGoogle();
       }, 60000);
       powerMonitor.on('suspend', () => {
+        // A class goes on while the computer sleeps in a bag, as it does while nobody types: the
+        // focus on an event ends when the event does (timer.cjs closes it there on waking).
+        if (timer.state?.status === 'running' && timer.state.until > Date.now()) return;
         timer.pause();
         notice(
           isMac

@@ -102,6 +102,74 @@ test('focus on an event is measured until the event is over, and is in no list o
   assert.equal(w.timer.state.status, 'running');
 });
 
+test('an event that ran late goes on from its end; one stopped by hand goes on from now', async (t) => {
+  const w = workspace(t);
+  const event = await w.run('event:add', { title: '공학수학', start: w.at(14.25), end: w.at(15) });
+  // Sat down nine minutes early: that is when its focus began.
+  w.skip(6 * MINUTE);
+  const state = await w.run('timer:event', { event: w.named(event) });
+  assert.deepEqual([state.startedAt, state.until], [w.at(14.1), w.at(15)]);
+  tick(w, 55 * MINUTE);
+  let [session] = w.store.sessions();
+  assert.deepEqual(
+    [session.startedAt, session.endedAt, session.seconds],
+    [w.at(14.1), w.at(15), 3240],
+  );
+  // Five minutes on it is said to be going on still: nobody had stopped it, so all of it counts.
+  w.skip(4 * MINUTE);
+  const on = w.timer.reopen(session.id);
+  assert.deepEqual(
+    [on.segmentStart, on.segments.length, on.until, on.overtimeFrom, on.mode],
+    [w.at(14.1), 0, 0, 3240, 'free'],
+  );
+  assert.equal(w.store.sessions().length, 0);
+  tick(w, 7 * MINUTE);
+  w.timer.stop();
+  [session] = w.store.sessions();
+  assert.deepEqual(
+    [session.startedAt, session.endedAt, session.seconds, session.segments.length],
+    [w.at(14.1), w.at(15.2), 66 * 60, 1],
+  );
+  // That one was ended by hand. Taken up again it is a pause, as for any other.
+  w.skip(3 * MINUTE);
+  const paused = w.timer.reopen(session.id);
+  assert.deepEqual([paused.segments.length, paused.segmentStart], [1, w.at(15.25)]);
+  w.timer.stop();
+});
+
+test('long after its end an event is not said to have run late: it goes on from now', async (t) => {
+  const w = workspace(t);
+  const event = await w.run('event:add', { title: '공학수학', start: w.at(14), end: w.at(15) });
+  await w.run('timer:event', { event: w.named(event) });
+  tick(w, 61 * MINUTE);
+  const [session] = w.store.sessions();
+  assert.equal(session.endedAt, w.at(15));
+  w.skip(30 * MINUTE);
+  const on = w.timer.reopen(session.id);
+  assert.deepEqual(
+    [on.segments.length, on.segmentStart, on.overtimeFrom],
+    [1, w.at(15.5) + MINUTE, undefined],
+  );
+});
+
+test('asleep through the end of an event, its focus ends there even where it would go on', async (t) => {
+  const w = workspace(t, { overtime: true });
+  const event = await w.run('event:add', { title: '공학수학', start: w.at(14), end: w.at(15) });
+  await w.run('timer:event', { event: w.named(event) });
+  tick(w, 10 * MINUTE);
+  // The lid is shut, and opened again long after the class: nothing ticked in between.
+  tick(w, 4 * HOUR);
+  assert.equal(w.timer.state, null);
+  const [session] = w.store.sessions();
+  assert.deepEqual([session.endedAt, session.seconds], [w.at(15), 3600]);
+  // Awake at its end, it goes on as it was set to.
+  const next = await w.run('event:add', { title: '스터디', start: w.at(18.25), end: w.at(18.75) });
+  await w.run('timer:event', { event: w.named(next) });
+  for (let minute = 0; minute < 40; minute++) tick(w, MINUTE - 1000);
+  assert.equal(w.timer.state.until, 0);
+  assert.equal(w.timer.state.overtimeFrom > 0, true);
+});
+
 test('an event that is not on is measured as any task is; one just ahead ends with it', async (t) => {
   const w = workspace(t, { defaultMode: 'pomo', defaultMinutes: 25 });
   const [past, soon] = [
@@ -127,8 +195,9 @@ test('in class nobody types: no pause, no cap and no break until it is over', as
   tick(w, HOUR);
   assert.equal(w.timer.state.status, 'running');
   assert.deepEqual(w.said, []);
-  // Over, and still going on: what was away before the end counts.
-  w.skip(HOUR);
+  // Over, and still going on: what was away before the end counts. The app was there as it ended.
+  tick(w, HOUR - 1000);
+  w.skip(1000);
   w.timer.tick();
   assert.equal(w.timer.state.overtimeFrom, 7200);
   assert.equal(w.timer.state.until, 0);

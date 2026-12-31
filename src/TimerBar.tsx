@@ -123,12 +123,15 @@ export default function TimerBar({
         `${rest.long ? '긴 휴식' : '휴식'} 중`,
         ` · ${timeOf(now + step.remaining * 1000)}에 끝나요`,
       ];
-    // Not said to be on before it is: begun now, the minutes until then are still its own.
-    if (ready)
+    // Not said to be on before it is: begun now, the minutes until then are still its own. The
+    // phone's one line has room for when, and not for whose calendar it is.
+    if (ready) {
+      const when = beginsIn(ready, now) || '지금 일정';
       return [
-        `${ready.calendar} · ${beginsIn(ready, now) || '지금 일정'}`,
+        phone && !open ? when : `${ready.calendar} · ${when}`,
         ` · ${timeOf(ready.end)}에 끝나요`,
       ];
+    }
     if (!task) return [''];
     const project = ctx.projectName(task),
       name = project && `${project} · `;

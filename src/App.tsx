@@ -275,17 +275,31 @@ export default function App() {
   }, [recordToday]);
   // A session is over once its timer is gone and a record with its name is there. One that was
   // too short to keep leaves none.
-  const openTimer = useRef<string | null>(null);
+  const openTimer = useRef<string | null>(null),
+    opened = useRef(false);
   useEffect(() => {
     if (!data || isWidget) return;
-    const before = openTimer.current;
+    const before = openTimer.current,
+      first = !opened.current;
     openTimer.current = data.timer?.id || null;
+    opened.current = true;
     if (before && before !== openTimer.current && data.sessions.some((s) => s.id === before))
       setEnded({ id: before, at: Date.now() });
+    // A phone is in a pocket when the class ends, its page gone: the record was closed at the
+    // event's end with nobody there (web/core/host.cjs). Opened while the class can still be
+    // said to have run late, it is shown what was kept, to go on with if it did.
+    const [newest] = data.sessions;
+    if (
+      isWeb &&
+      first &&
+      !data.timer &&
+      newest &&
+      Date.now() - newest.endedAt <= 20 * 60000 &&
+      closedByEvent(data, newest)
+    )
+      setEnded({ id: newest.id, at: Date.now() });
   }, [data]);
-  // The slip goes by itself, but not while it still asks what the time was for. Nor where the
-  // calendar ended the session and nobody did: whoever was in that class comes back to it later,
-  // and may know that it went on for longer.
+  // The slip goes by itself, but not while it still asks what the time was for.
   const endedRecord = data?.sessions.find((session) => session.id === ended?.id),
     asking = !!data && !!endedRecord && isLoose(taskIn(data, endedRecord.taskId)),
     byEvent = !!data && !!endedRecord && closedByEvent(data, endedRecord);
@@ -293,10 +307,27 @@ export default function App() {
     // The slip stands on the bar, which a phone's opened timer has in it.
     if (asking) setTimerSheet(false);
     if (!ended || asking) return;
-    // For as long as it can still be said to go on (electron/timer.cjs, LATE).
-    const left = byEvent ? endedRecord!.endedAt + 20 * 60000 - Date.now() : 0,
-      timeout = setTimeout(() => setEnded(null), Math.max(12000, left));
-    return () => clearTimeout(timeout);
+    const gone = () => setEnded(null);
+    if (!byEvent) {
+      const timeout = setTimeout(gone, 12000);
+      return () => clearTimeout(timeout);
+    }
+    // The calendar ended this one, and nobody may have been looking: whoever was in that class
+    // comes back to it later, and may know that it went on for longer. So it waits to be seen,
+    // for as long as the event can still be said to have run late (electron/timer.cjs, LATE), and
+    // goes as any other does once somebody is there.
+    let timeout = setTimeout(gone, Math.max(12000, endedRecord!.endedAt + 20 * 60000 - Date.now()));
+    const signs = ['pointermove', 'pointerdown', 'keydown'] as const,
+      seen = () => {
+        signs.forEach((sign) => window.removeEventListener(sign, seen));
+        clearTimeout(timeout);
+        timeout = setTimeout(gone, 12000);
+      };
+    signs.forEach((sign) => window.addEventListener(sign, seen, { passive: true }));
+    return () => {
+      signs.forEach((sign) => window.removeEventListener(sign, seen));
+      clearTimeout(timeout);
+    };
   }, [ended, asking, byEvent]);
   // The daily goal is told once a day, when it is passed with the app open: not when it had been
   // reached already, nor because the goal itself was changed.

@@ -3,6 +3,7 @@ module.exports = defineConfig({
   testDir: './tests',
   testMatch: [
     'desktop.spec.cjs',
+    'event-focus.spec.cjs',
     'loose.spec.cjs',
     'planner.spec.cjs',
     'report.spec.cjs',

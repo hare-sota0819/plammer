@@ -1,6 +1,8 @@
 const { randomUUID } = require('node:crypto');
 // How long after its end an event can still be said to be going on: a class runs late by minutes.
 const LATE = 20 * 60000;
+// Without a tick for this long, the app was not there: asleep with the computer, or held up.
+const GONE = 60000;
 class Timer {
   constructor(
     store,
@@ -273,8 +275,11 @@ class Timer {
     const { mode, until } = this.state,
       over = !!until && this.now() >= until;
     if (over || (mode === 'pomo' && this.elapsed() >= this.state.targetSeconds)) {
+      // The event ended while nothing was looking, the computer asleep say: then nobody was there
+      // to go on past its end, and what came after is not charged.
+      const slept = over && this.now() - (this.state.lastHeartbeat || 0) > GONE;
       // Overtime continues the same session as a free one, which keeps exported records valid.
-      if (this.overtime()) {
+      if (this.overtime() && !slept) {
         this.state.overtimeFrom = over ? Math.round(this.elapsed()) : this.state.targetSeconds;
         this.state.mode = 'free';
         this.state.targetSeconds = 0;
