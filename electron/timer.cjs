@@ -1,4 +1,8 @@
 const { randomUUID } = require('node:crypto');
+// How long after its end an event can still be said to be going on: a class runs late by minutes.
+const LATE = 20 * 60000;
+// Without a tick for this long, the app was not there: asleep with the computer, or held up.
+const GONE = 60000;
 class Timer {
   constructor(
     store,
@@ -23,6 +27,8 @@ class Timer {
   load() {
     const saved = this.store.getSetting('activeTimer');
     this.state = saved || null;
+    // The event's record that was kept last, to go on with: a phone's page is gone in between.
+    this.last = this.store.getSetting('lastTimer') || null;
     // Recovery stops at the last persisted heartbeat; never charge offline time.
     if (this.state?.status === 'running') {
       const end = Math.max(
@@ -184,6 +190,7 @@ class Timer {
     // Nor is this: which event it was on, for what follows and for going on with it.
     if (t.event) session.event = t.event;
     this.last = t.event ? { id: t.id, event: t.event } : null;
+    this.store.setSetting('lastTimer', this.last);
     this.state = null;
     this.emit();
     return session;
@@ -197,6 +204,8 @@ class Timer {
   /**
    * Takes up a session that was just stopped, by mistake say: it goes on from now as the same one,
    * the time between left out like a pause. One that had reached its target goes on without one.
+   * One that its event's end had closed, a little while ago, goes on from that end: the event ran
+   * late, and all of it was the event.
    */
   reopen(id) {
     if (this.state) throw new Error('지금 재고 있는 세션을 먼저 종료해 주세요.');
@@ -210,7 +219,12 @@ class Timer {
     if (now - session.endedAt > 3600000)
       throw new Error('끝낸 지 한 시간이 지나서 이어서 잴 수 없어요.');
     const reached = session.mode === 'pomo' && session.seconds >= session.targetSeconds,
-      event = this.last?.id === id ? this.last.event : null;
+      last = this.last?.id === id ? this.last : null,
+      event = last?.event || null,
+      // Nobody stopped it: its event was over by the calendar, and it is said that it was not.
+      // It goes on from there as if it had never been closed, the time between counted.
+      whole = !!last?.closed && session.segments.length > 0 && now - session.endedAt <= LATE,
+      open = whole ? session.segments.at(-1) : null;
     this.state = {
       id: session.id,
       taskId: session.taskId,
@@ -218,10 +232,11 @@ class Timer {
       mode: reached ? 'free' : session.mode,
       targetSeconds: reached ? 0 : session.targetSeconds,
       ...(reached ? { overtimeFrom: session.targetSeconds } : {}),
-      ...(event ? { event, until: event.end > now ? event.end : 0 } : {}),
+      ...(whole ? { overtimeFrom: Math.round(session.seconds) } : {}),
+      ...(event ? { event, until: !whole && event.end > now ? event.end : 0 } : {}),
       startedAt: session.startedAt,
-      segmentStart: now,
-      segments: session.segments,
+      segmentStart: open ? open.start : now,
+      segments: open ? session.segments.slice(0, -1) : session.segments,
       lastHeartbeat: now,
       status: 'running',
       recovered: false,
@@ -258,13 +273,29 @@ class Timer {
     this.persist();
     this.emit();
   }
+  /**
+   * The record just kept was closed by its event's end and not by hand: taken up again soon, it
+   * goes on from where it was cut, and until then it waits to be seen.
+   */
+  closedByCalendar() {
+    if (!this.last) return;
+    this.last.closed = true;
+    this.store.setSetting('lastTimer', this.last);
+  }
+  /** The record that its event's end closed, if that was the last thing the timer did. */
+  get endedByEvent() {
+    return this.last?.closed ? this.last.id : '';
+  }
   tick() {
     if (!this.state || this.state.status !== 'running') return;
     const { mode, until } = this.state,
       over = !!until && this.now() >= until;
     if (over || (mode === 'pomo' && this.elapsed() >= this.state.targetSeconds)) {
+      // The event ended while nothing was looking, the computer asleep say: then nobody was there
+      // to go on past its end, and what came after is not charged.
+      const slept = over && this.now() - (this.state.lastHeartbeat || 0) > GONE;
       // Overtime continues the same session as a free one, which keeps exported records valid.
-      if (this.overtime()) {
+      if (this.overtime() && !slept) {
         this.state.overtimeFrom = over ? Math.round(this.elapsed()) : this.state.targetSeconds;
         this.state.mode = 'free';
         this.state.targetSeconds = 0;
@@ -276,6 +307,7 @@ class Timer {
         return;
       }
       const result = this.stop();
+      if (over) this.closedByCalendar();
       this.onComplete(result);
       return;
     }

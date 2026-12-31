@@ -4,6 +4,7 @@
 // files, is added by main.cjs around it.
 const { cleanRepeat } = require('./repeat.mjs');
 const { dayOf, isDay } = require('./events.cjs');
+const { isOn: on } = require('./at-hand.mjs');
 
 // Every command that changes records is one step, and this is what the step is called when it is
 // taken back: "업무 지우기를 되돌렸어요."
@@ -65,19 +66,11 @@ function ownEvent(value) {
   return { id, day };
 }
 
-// How long before an event its focus can begin and still be the event's: it ends when that does.
-const EARLY = 10 * 60000;
-
 function createData({ store, timer, extras, now = Date.now }) {
   const today = () => dayOf(now());
 
   /** Whether an event is on, or about to begin: only then does it say when to stop. */
-  const isOn = (event) =>
-    !event.allDay &&
-    Number.isFinite(event.start) &&
-    Number.isFinite(event.end) &&
-    now() >= event.start - EARLY &&
-    now() < event.end;
+  const isOn = (event) => on(event, now());
   /** Starts timing an event, one of the app's own or a connected calendar's. */
   function startEvent(p) {
     const event = p.event || {},

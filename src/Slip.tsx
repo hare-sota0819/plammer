@@ -1,4 +1,5 @@
 import type { Ctx } from './ctx';
+import type { TimerState } from './types';
 import { dayGoal } from './day-goal';
 import { isLoose, isSubject, taskIn } from './subjects';
 import { SWITCH } from './picker-box';
@@ -79,10 +80,13 @@ export default function Slip({ ctx }: { ctx: Ctx }) {
           {open && (
             <button
               onClick={() =>
-                void ctx.run('timer:reopen', { id: session.id }).then((done) => {
+                void ctx.run<TimerState>('timer:reopen', { id: session.id }).then((done) => {
                   if (!done) return;
                   if (!isSubject(task)) ctx.selectTask(task!);
                   clearFinished();
+                  // Its event had ended it: it goes on from there, and that is said.
+                  if (done.event && (done.segmentStart ?? Infinity) < session.endedAt)
+                    ctx.toast(`${timeOf(session.endedAt)}부터 이어서 재고 있어요.`);
                 })
               }
             >

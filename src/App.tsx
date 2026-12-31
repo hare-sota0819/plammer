@@ -29,11 +29,11 @@ import GoogleSettings from './GoogleSettings';
 import UpdateSettings, { updateLine } from './UpdateSettings';
 import CalendarView from './CalendarView';
 import DayCard, { useDayCards } from './DayCard';
-import { calendarEvents, dayBook, freeHour, type DayBook } from './day-items';
+import { calendarEvents, dayBook, eventsNear, freeHour, type DayBook } from './day-items';
 import {
   calendarName,
   eventInput,
-  isOn,
+  eventAtHand,
   isLoose,
   isSubject,
   keyOf,
@@ -157,6 +157,22 @@ type Loaded = { added: number; undated: string[] };
 const NARROW = '(max-width: 999px)',
   SINGLE = '(max-width: 719px)';
 const HIDDEN_KEY = 'archive:sidebar-hidden';
+// The record whose slip a phone has shown on opening, so that it is shown once.
+const SLIP_KEY = 'archive:slip-shown';
+const wasShown = (id: string) => {
+  try {
+    return localStorage.getItem(SLIP_KEY) === id;
+  } catch {
+    return false;
+  }
+};
+const shown = (id: string) => {
+  try {
+    localStorage.setItem(SLIP_KEY, id);
+  } catch {
+    // Storage that cannot be written to: the slip is shown again, which harms nothing.
+  }
+};
 function useMedia(query: string) {
   const [matches, setMatches] = useState(() => matchMedia(query).matches);
   useEffect(() => {
@@ -275,26 +291,65 @@ export default function App() {
   }, [recordToday]);
   // A session is over once its timer is gone and a record with its name is there. One that was
   // too short to keep leaves none.
-  const openTimer = useRef<string | null>(null);
+  const openTimer = useRef<string | null>(null),
+    opened = useRef(false);
   useEffect(() => {
     if (!data || isWidget) return;
-    const before = openTimer.current;
+    const before = openTimer.current,
+      first = !opened.current;
     openTimer.current = data.timer?.id || null;
-    if (before && before !== openTimer.current && data.sessions.some((s) => s.id === before))
+    opened.current = true;
+    if (before && before !== openTimer.current && data.sessions.some((s) => s.id === before)) {
       setEnded({ id: before, at: Date.now() });
+      if (isWeb && before === data.endedByEvent) shown(before);
+    }
+    // A phone is in a pocket when the class ends, its page gone: the record was closed at the
+    // event's end with nobody there (web/core/host.cjs). Opened while the class can still be
+    // said to have run late, it is shown what was kept, to go on with if it did. Once: a phone
+    // opens its page anew many times in twenty minutes.
+    const kept = data.sessions.find((session) => session.id === data.endedByEvent);
+    if (
+      isWeb &&
+      first &&
+      !data.timer &&
+      kept &&
+      Date.now() - kept.endedAt <= 20 * 60000 &&
+      !wasShown(kept.id)
+    ) {
+      setEnded({ id: kept.id, at: Date.now() });
+      shown(kept.id);
+    }
   }, [data]);
   // The slip goes by itself, but not while it still asks what the time was for.
-  const asking =
-    !!ended &&
-    !!data &&
-    isLoose(taskIn(data, data.sessions.find((session) => session.id === ended.id)?.taskId));
+  const endedRecord = data?.sessions.find((session) => session.id === ended?.id),
+    asking = !!data && !!endedRecord && isLoose(taskIn(data, endedRecord.taskId)),
+    byEvent = !!data && !!endedRecord && data.endedByEvent === endedRecord.id;
   useEffect(() => {
     // The slip stands on the bar, which a phone's opened timer has in it.
     if (asking) setTimerSheet(false);
     if (!ended || asking) return;
-    const timeout = setTimeout(() => setEnded(null), 12000);
-    return () => clearTimeout(timeout);
-  }, [ended, asking]);
+    const gone = () => setEnded(null);
+    if (!byEvent) {
+      const timeout = setTimeout(gone, 12000);
+      return () => clearTimeout(timeout);
+    }
+    // The calendar ended this one, and nobody may have been looking: whoever was in that class
+    // comes back to it later, and may know that it went on for longer. So it waits to be seen,
+    // for as long as the event can still be said to have run late (electron/timer.cjs, LATE), and
+    // goes as any other does once somebody is there.
+    let timeout = setTimeout(gone, Math.max(12000, endedRecord!.endedAt + 20 * 60000 - Date.now()));
+    const signs = ['pointermove', 'pointerdown', 'keydown'] as const,
+      seen = () => {
+        signs.forEach((sign) => window.removeEventListener(sign, seen));
+        clearTimeout(timeout);
+        timeout = setTimeout(gone, 12000);
+      };
+    signs.forEach((sign) => window.addEventListener(sign, seen, { passive: true }));
+    return () => {
+      signs.forEach((sign) => window.removeEventListener(sign, seen));
+      clearTimeout(timeout);
+    };
+  }, [ended, asking, byEvent]);
   // The daily goal is told once a day, when it is passed with the app open: not when it had been
   // reached already, nor because the goal itself was changed.
   const goalSeen = useRef({ key: '', reached: false, told: '' });
@@ -987,11 +1042,8 @@ export default function App() {
       book: dayBook(data, looked ? { search: looked, matches: matching } : {}),
     };
   const { book } = read.current;
-  // The event that is on, the one that began last where there are two.
-  const onNow = book
-    .of(today)
-    .flatMap(({ event }) => (event && isOn(event, now) ? [event] : []))
-    .sort((a, b) => b.start - a.start)[0];
+  // The event that is on, and not let go of: what the timer begins with nothing chosen.
+  const onNow = eventAtHand(data, eventsNear(data, now), now);
   const ctx: Ctx = {
     data,
     now,

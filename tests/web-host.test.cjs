@@ -224,6 +224,43 @@ test('with overtime on, a pomodoro past its target goes on counting', async (t) 
   assert.deepEqual(w.said('sound'), ['complete']);
 });
 
+test('a class that ended while the page was gone ends there, and goes on from there if it ran late', async (t) => {
+  const w = workspace(t);
+  await w.host.command('onboarding:done', { username: 'Test', goalName: '', goalDate: '' });
+  await w.host.command('settings:update', { overtime: true });
+  const start = Math.ceil(w.now() / MIN) * MIN + 5 * MIN,
+    end = start + 60 * MIN,
+    made = await w.host.command('event:add', { title: '수업', start, end }),
+    from = w.now();
+  await w.host.command('timer:event', {
+    event: { id: `own:${made.id}`, key: `own:${made.id}`, title: '수업', calendar: '', start, end },
+  });
+  // In a pocket until five minutes after the class: nobody was there to go on past its end, even
+  // where the timer is set to.
+  w.reload(end + 5 * MIN - from);
+  const { timer, sessions } = w.host.snapshot();
+  assert.equal(timer, null);
+  assert.deepEqual([sessions.length, sessions[0].startedAt, sessions[0].endedAt], [1, from, end]);
+  assert.match(w.said('notice')[0], /일정이 끝나서/);
+  // The page is told which record the calendar closed, to show it once it is opened.
+  assert.equal(w.host.snapshot().endedByEvent, sessions[0].id);
+  // It ran late: taken up again, the minutes since its end are in it. The page may have been
+  // opened anew in between, as a phone does.
+  w.reload(MIN);
+  assert.equal(w.host.snapshot().endedByEvent, sessions[0].id);
+  const on = await w.host.command('timer:reopen', { id: sessions[0].id });
+  assert.deepEqual(
+    [on.startedAt, on.segmentStart, on.segments.length, on.until],
+    [from, from, 0, 0],
+  );
+  w.advance(3 * MIN);
+  await w.host.command('timer:stop');
+  const [kept] = w.host.snapshot().sessions;
+  assert.deepEqual([kept.startedAt, kept.endedAt, kept.segments.length], [from, end + 9 * MIN, 1]);
+  // Ended by hand this time: no record is waiting to be seen.
+  assert.equal(w.host.snapshot().endedByEvent, '');
+});
+
 test('without keepRunning a session is paused where it was last seen, as on the desktop', async (t) => {
   const w = workspace(t);
   const { task } = await withTask(w);

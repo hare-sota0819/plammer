@@ -197,12 +197,13 @@
   transform: none;
 }
 @media (prefers-reduced-motion: no-preference) {
-  /* It comes out line by line, as a till prints. */
+  /* It is fed out as a till feeds paper: at one speed from the first line, and still at the last.
+     Not in steps: without the rattle of a printer those read as the page stalling. */
   .slip {
-    animation: slip-print 1.05s steps(11) both;
+    animation: slip-print 0.86s cubic-bezier(0.3, 0.3, 0.65, 1) both;
   }
   .slip.met mark::before {
-    animation: slip-mark 0.34s 1.25s cubic-bezier(0.5, 0, 0.3, 1) both;
+    animation: slip-mark 0.34s 1.05s cubic-bezier(0.5, 0, 0.3, 1) both;
   }
 }
 @keyframes slip-print {

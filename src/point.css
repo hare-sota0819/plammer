@@ -449,12 +449,23 @@ mark.pt.first {
   animation: none;
   mix-blend-mode: normal;
 }
-/* How much of a day's plan or goal is done grows as the page opens. */
+/* How much of a day's plan or goal is done grows as the page opens, and so does what a day's time
+   went to when its first minute is begun. After that they follow the clock without a jump: it
+   moves them four times a second, and each move is drawn out until the next. */
 @media (prefers-reduced-motion: no-preference) {
   .day-meter div b,
-  .goal-track > i {
+  .goal-track > i,
+  .day-meter .made,
+  .day-week u {
     transform-origin: left;
     animation: meter-grow 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  }
+  .goal-track > i,
+  .day-week u {
+    transition: width 0.25s linear;
+  }
+  .day-meter .made i {
+    transition: flex-grow 0.25s linear;
   }
 }
 @keyframes meter-grow {

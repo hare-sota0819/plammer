@@ -372,6 +372,8 @@ export type Snapshot = {
   settings: Preferences;
   onboarded: boolean;
   timer: TimerState | null;
+  /** The record that its event's end closed and nobody did, where that was the last one; else ''. */
+  endedByEvent: string;
   widgetVisible: boolean;
   rest:
     | (Rest & { startedAt: number; endsAt: number; remainingSeconds: number; serverNow: number })

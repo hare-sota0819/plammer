@@ -2006,6 +2006,12 @@
   height: 44px;
   white-space: nowrap;
 }
+/* What is timed has a colour, and the water is that: which it is can be told from across the
+   room. Light enough to be seen in the dark block whatever the colour, and no lighter than that
+   takes. Time without a name has none, and keeps the point's. */
+.bar-time.tinted {
+  --wc: oklch(from var(--pc) clamp(0.72, l, 0.9) c h);
+}
 /* Waiting: the water is still there, without its colour. A break's is plain water. */
 .bar-time.held {
   --wc: var(--water-dim);

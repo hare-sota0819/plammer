@@ -1,6 +1,7 @@
 import type { CalendarEvent, Project, Snapshot, Subject, Task } from './types';
 import { calendarWords, OWN_CALENDAR, OWN_COLOUR } from './own-events.ts';
 import { dayRange, recordDay, secondsInDay } from './utils.ts';
+import { atHand, isOn, letGo } from '../electron/at-hand.mjs';
 
 /** What is kept apart from the lists: the focus on events, and the project of what is in none. */
 type Kept = Pick<Snapshot, 'tasks' | 'projects'> &
@@ -45,10 +46,8 @@ export const unnamedOn = (data: Snapshot, day: string) =>
     .sort((a, b) => a.startedAt - b.startedAt);
 /** Whatever a record can be of: a task, or an event through its subject. */
 export const taskIn = (data: Kept, id?: string | null) => known(data).tasks.get(id || '');
-const EARLY = 10 * 60000;
 /** Whether an event is on, from a little before it: its focus then goes on until it is over. */
-export const isOn = (event: CalendarEvent, now: number) =>
-  !event.allDay && now < event.end && now >= event.start - EARLY;
+export { isOn };
 /** Whether an event can be begun to focus on: any time of the day it is on, until it is over. */
 export const canBegin = (event: CalendarEvent, now: number) =>
   now < event.end && event.start < dayRange(recordDay(now)).end;
@@ -86,6 +85,30 @@ export function shares(data: Kept) {
 /** Which calendar an event's focus is from, said where a task says its project. */
 export const calendarName = (subject: Subject, data: Pick<Snapshot, 'google'>) =>
   subject.event.calendar ? calendarWords(subject.event.calendar, data.google) : OWN_CALENDAR;
+
+/**
+ * Whether the focus on an event was ended before the event was (electron/at-hand.mjs): it is over
+ * then, whatever the calendar says, and the timer no longer stands ready for it by itself.
+ */
+export function wasLetGo(data: Kept & Pick<Snapshot, 'sessions'>, event: CalendarEvent) {
+  const subject = subjectOf(data, event);
+  return (
+    !!subject &&
+    letGo(
+      event,
+      data.sessions.filter((one) => one.taskId === subject.id),
+    )
+  );
+}
+/** The event the timer is ready for while nothing is chosen, of those of a day. */
+export const eventAtHand = (
+  data: Kept & Pick<Snapshot, 'sessions'>,
+  events: CalendarEvent[],
+  now: number,
+) => atHand(events, now, (event) => wasLetGo(data, event));
+/** "6분 뒤 시작" for an event that is about to begin, '' once it has. */
+export const beginsIn = (event: CalendarEvent, now: number) =>
+  now < event.start ? `${Math.ceil((event.start - now) / 60000)}분 뒤 시작` : '';
 
 /** The project an event's focus counts for, '' for none. */
 export function linkOf(data: Kept, event: Pick<CalendarEvent, 'id' | 'key'>) {

@@ -1,6 +1,7 @@
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -9,7 +10,9 @@ import {
 import { Coffee, MoreHorizontal } from 'lucide-react';
 import Fill from './Fill';
 import type { Snapshot } from './types';
-import { calendarName, isSubject, projectIn, taskIn } from './subjects';
+import { beginsIn, calendarName, eventAtHand, isSubject, projectIn, taskIn } from './subjects';
+import { calendarEvents } from './day-items';
+import { EARLY } from '../electron/at-hand.mjs';
 import { clock, countdownStep, elapsed, recordDay, secondsInDay, segments, timeOf } from './utils';
 
 type Props = {
@@ -167,7 +170,8 @@ export default function MiniTimer({ data, now, error, command, clearError }: Pro
   const done = rest
     ? 1 - restSeconds / Math.max(1, rest.seconds)
     : timer?.mode === 'pomo'
-      ? 1 - remainingFraction
+      ? // Not by whole seconds, as the numerals go: the water would rise in jerks.
+        Math.min(1, measured / Math.max(1, timer.targetSeconds))
       : timer?.until
         ? // On an event it is full when that is over.
           Math.min(1, (now - timer.startedAt) / (timer.until - timer.startedAt))
@@ -175,6 +179,15 @@ export default function MiniTimer({ data, now, error, command, clearError }: Pro
           ? (measured % 3600) / 3600
           : 0;
   const tone = rest ? ' rest' : running ? ' on' : timer ? ' held' : '';
+  // With nothing going on: the event that is on, which the button here begins as the window's does.
+  const idle = !timer && !rest,
+    ready = useMemo(
+      () => (idle ? eventAtHand(data, calendarEvents(data, now, now + EARLY + 1), now) : undefined),
+      // The clock moves four times a second; which event is on changes with the minute.
+      [data, idle, Math.floor(now / 5000)],
+    );
+  // The water, the ring and the mark are the colour of what is timed, or about to be.
+  const colour = rest ? '' : timer ? project?.color || '' : ready?.color || '';
   const digits = rest
     ? clock(restSeconds)
     : !timer
@@ -185,6 +198,8 @@ export default function MiniTimer({ data, now, error, command, clearError }: Pro
           timer.overtimeFrom
           ? `+${clock(Math.max(0, measured - timer.overtimeFrom))}`
           : clock(seconds);
+  const readyNote = ready ? beginsIn(ready, now) || '지금 일정' : '',
+    begin = ready ? `${ready.title} 시작` : '바로 시작';
   const timingLabel = !timer
     ? '준비'
     : timer.status === 'paused'
@@ -206,8 +221,8 @@ export default function MiniTimer({ data, now, error, command, clearError }: Pro
       style={{ '--shift': `${((fold?.shift || 0) * HEIGHT) / innerHeight}px` } as CSSProperties}
     >
       <div
-        className="mini-timer-bar pc"
-        style={{ '--pc': project?.color || 'var(--bar-2)' } as CSSProperties}
+        className={`mini-timer-bar pc${colour ? ' tinted' : ''}`}
+        style={{ '--pc': colour || project?.color || 'var(--bar-2)' } as CSSProperties}
         aria-label="미니 타이머"
         inert={folded}
       >
@@ -220,22 +235,14 @@ export default function MiniTimer({ data, now, error, command, clearError }: Pro
               aria-label={`남은 시간 ${Math.round(remainingFraction * 100)}%`}
             >
               <circle cx="14" cy="14" r="13" />
-              <circle
-                cx="14"
-                cy="14"
-                r="13"
-                pathLength={1}
-                strokeDasharray={`${1 - remainingFraction} 1`}
-              />
+              <circle cx="14" cy="14" r="13" pathLength={1} strokeDasharray={`${done} 1`} />
             </svg>
           )}
           <button
             className={running ? 'on' : undefined}
-            aria-label={running ? '일시정지' : timer ? '계속하기' : '바로 시작'}
-            title={running ? '일시정지' : timer ? '계속하기' : '바로 시작'}
-            onClick={() =>
-              command(running ? 'timer:pause' : timer ? 'timer:resume' : 'timer:loose')
-            }
+            aria-label={running ? '일시정지' : timer ? '계속하기' : begin}
+            title={running ? '일시정지' : timer ? '계속하기' : begin}
+            onClick={() => command(running ? 'timer:pause' : timer ? 'timer:resume' : 'timer:bare')}
           >
             <svg className={running ? '' : 'play'} viewBox="0 0 16 16" aria-hidden="true">
               {running ? <path d="M2 1h4v14H2zM10 1h4v14h-4z" /> : <path d="M3 0.5v15l12-7.5z" />}
@@ -262,7 +269,9 @@ export default function MiniTimer({ data, now, error, command, clearError }: Pro
           title={
             task
               ? `${task.title}${projectName ? ` · ${projectName}` : ''} · ${timingLabel} · 메인 앱 열기 · 우클릭: 업무 바꾸기`
-              : '업무 선택 · 메인 앱 열기 · 우클릭: 업무 고르기'
+              : ready
+                ? `${ready.title} · ${readyNote} · 메인 앱 열기 · 우클릭: 업무 고르기`
+                : '업무 선택 · 메인 앱 열기 · 우클릭: 업무 고르기'
           }
           onClick={() => command('main:show')}
           // The task's name is also where to move on from: its menu lists the tasks to switch to.
@@ -286,11 +295,12 @@ export default function MiniTimer({ data, now, error, command, clearError }: Pro
           </span>
           <span className="mini-task-line">
             <span className="mini-task-name">
-              {rest ? (rest.long ? '긴 휴식' : '휴식') : task?.title || '업무 선택'}
+              {rest ? (rest.long ? '긴 휴식' : '휴식') : task?.title || ready?.title || '업무 선택'}
             </span>
             {!rest && task && projectName && (
               <span className="mini-project-name">{projectName}</span>
             )}
+            {ready && <span className="mini-project-name">{readyNote}</span>}
           </span>
         </button>
 

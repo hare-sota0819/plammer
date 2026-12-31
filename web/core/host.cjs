@@ -71,6 +71,7 @@ function createHost({
       settings: withDefaults(base.settings),
       ...extras.snapshot(),
       timer: timer.snapshot(),
+      endedByEvent: timer.endedByEvent,
       apple: {
         available: false,
         connected: false,
@@ -202,6 +203,7 @@ function createHost({
     // The event it was on ended while the page was away: so did the session, then and there.
     if (keepRunning && timer.state.until && timer.state.until <= now()) {
       const session = timer.stop();
+      timer.closedByCalendar();
       if (session.seconds >= 0.1) notice('일정이 끝나서 집중 기록을 저장했어요.');
     } else if (keepRunning) {
       timer.resume();
@@ -374,25 +376,23 @@ function createHost({
 
 // The timer pauses a session it finds running where it was last seen, its heartbeat. Moving the
 // heartbeat to now makes that the present, so nothing is cut off. Returns whether a pomodoro went
-// past its target meanwhile, or an event past its end, and is to keep counting as a free session,
-// as Timer.tick would have made it had the app been there: closing it as it was would drop
-// everything after the target.
+// past its target meanwhile and is to keep counting as a free session, as Timer.tick would have
+// made it had the app been there: closing it as it was would drop everything after the target.
 function carryOn(store, at, overtime) {
   const saved = store.getSetting('activeTimer');
   if (saved?.status !== 'running') return false;
   const past = saved.segments.reduce((sum, part) => sum + (part.end - part.start) / 1000, 0);
+  // An event that ended while the app was away ended there: nobody was looking to go on past it
+  // (as Timer.tick has it for a computer that slept through the end).
   const over = !!saved.until && at >= saved.until,
     passed =
       overtime &&
-      (over ||
-        (saved.mode === 'pomo' && past + (at - saved.segmentStart) / 1000 >= saved.targetSeconds)),
-    target = over
-      ? Math.round(past + Math.max(0, saved.until - saved.segmentStart) / 1000)
-      : saved.targetSeconds;
+      !over &&
+      saved.mode === 'pomo' &&
+      past + (at - saved.segmentStart) / 1000 >= saved.targetSeconds;
   store.setSetting('activeTimer', {
     ...saved,
-    ...(passed ? { mode: 'free', targetSeconds: 0, overtimeFrom: target } : {}),
-    ...(passed && over ? { until: 0 } : {}),
+    ...(passed ? { mode: 'free', targetSeconds: 0, overtimeFrom: saved.targetSeconds } : {}),
     lastHeartbeat: at,
   });
   return passed;

@@ -4,6 +4,7 @@
 // coloured, so that a record still reads once the event is gone. A version from before subjects
 // simply shows them as tasks of a project called 일정. The methods become the store's (store.cjs).
 const { randomUUID } = require('node:crypto');
+const { EARLY, letGo } = require('./at-hand.mjs');
 
 // Where the subjects are that were put in no project. Always this one, in every file.
 const EVENT_PROJECT = 'focus-on-events';
@@ -105,6 +106,24 @@ const subjectMethods = {
   },
   isLoose(taskId) {
     return !!taskId && this.subjectOf({ id: taskId })?.event.key === LOOSE_KEY;
+  },
+  /**
+   * Whether the focus on an event, { key, start, end }, was ended before the event itself was
+   * (at-hand.mjs): the timer is then no longer ready for it by itself.
+   */
+  eventLetGo(event) {
+    const subject = this.subjectOf({ key: event.key });
+    return (
+      !!subject &&
+      letGo(
+        event,
+        this.db
+          .prepare(
+            'SELECT endedAt, seconds FROM sessions WHERE taskId=? AND endedAt>=? AND endedAt<?',
+          )
+          .all(subject.id, event.start - EARLY, event.end),
+      )
+    );
   },
   /** Takes over what an event is called and coloured now. Resolves to whether anything was new. */
   renewSubject(subject, { title, color, calendar }) {

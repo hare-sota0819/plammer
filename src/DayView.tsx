@@ -25,9 +25,9 @@ import { useCarry } from './day-carry';
 import { Picture, projectPicture } from './pictures';
 import { dayGoal } from './day-goal';
 import { IconButton } from './ui';
-import { freeHour, planDone, whereOf } from './day-items';
+import { freeHour, planDone, realTimes, whereOf } from './day-items';
 import { canSplit } from './SplitForm';
-import { isLoose, isOn, isSubject, shares, subjectOf, taskIn } from './subjects';
+import { isLoose, isOn, isSubject, shares, subjectOf, taskIn, wasLetGo } from './subjects';
 import { dropPlan, itemMenu as eventMenu, lengthMenu } from './item-menu';
 import { CalendarClock, CalendarPlus, ChevronRight, Clock, Plus, Sticker } from 'lucide-react';
 import {
@@ -474,11 +474,13 @@ export default function DayView({
       total: [...all.values()].reduce((sum, seconds) => sum + seconds, 0),
     };
   });
-  const todayBars = days.find((d) => d.key === day)?.bars || [];
+  const todayBars = days.find((d) => d.key === day)?.bars || [],
+    todaySum = todayBars.reduce((sum, bar) => sum + bar.seconds, 0) || 1;
   // The day's goal stands in for a plan when nothing was planned; not on a day still to come.
   const goalMeter = day <= today ? dayGoal(data, day, focus) : null,
     goal = goalMeter?.type === 'time' ? span(goalMeter.target * 60) : '';
-  const busiest = Math.max(1, ...days.map((d) => d.total));
+  // The longest day is the whole width, however short it is: a first second is no sliver.
+  const busiest = Math.max(...days.map((d) => d.total)) || 1;
 
   const shift = (amount: number) => {
     const date = fromDay(day);
@@ -657,18 +659,9 @@ export default function DayView({
     // The capsule fills by how much was done. The clock times it was done at are said beside it
     // where they are not the plan's own.
     const over = overOf(item),
-      began = item.parts[0]?.start ?? 0,
-      ended = item.parts.at(-1)?.end ?? 0,
-      near = (a: number, b: number) => Math.abs(a - b) < 5 * MINUTE,
       did =
         item.kind !== 'loose' && item.parts.length && !others.length
-          ? [
-              timed
-                ? !near(began, item.start) && `${timeOf(began)}부터`
-                : !(near(began, item.start) && (over || near(ended, item.end))) &&
-                  `${timeOf(began)} – ${timeOf(ended)}`,
-              over && `${span(over / 1000)} 넘김`,
-            ]
+          ? [realTimes(item, { timed, over }), over && `${span(over / 1000)} 넘김`]
               .filter(Boolean)
               .join(' · ')
           : item.kind === 'loose' && item.parts.length > 1
@@ -693,7 +686,9 @@ export default function DayView({
       startable =
         begins ||
         (item.kind === 'plan' && !!task && !task.completed && current?.taskId !== task.id),
-      ready = selected || (begins && !current),
+      // One that was let out early is over: it can still be begun, and no longer asks to be.
+      asks = begins && !current && !wasLetGo(data, item.event!),
+      ready = selected || asks,
       // An event's picture is the calendar's; focus on one that is gone from it still says so.
       appointment = item.kind === 'event' || (isSubject(task) && !isLoose(task)),
       picture = task && !appointment ? projectPicture(project, task.title) : '';
@@ -710,7 +705,7 @@ export default function DayView({
       <div
         key={item.key}
         data-key={item.key}
-        className={`day-item ${item.kind} pc${selected ? ' selected' : ''}${begins && !current ? ' ready' : ''}${done ? ' done' : ''}${passed ? ' passed' : ''}${timed ? ' live' : ''}${aimed?.key === item.key ? ' lifted' : ''}${drawn ? ' drawn' : ''}${item.kind === 'loose' && isLoose(task) ? ' unnamed' : ''} lines-${place.lines}`}
+        className={`day-item ${item.kind} pc${selected ? ' selected' : ''}${asks ? ' ready' : ''}${done ? ' done' : ''}${passed ? ' passed' : ''}${timed ? ' live' : ''}${aimed?.key === item.key ? ' lifted' : ''}${drawn ? ' drawn' : ''}${item.kind === 'loose' && isLoose(task) ? ' unnamed' : ''} lines-${place.lines}`}
         style={{ ...pc(item.event?.color || project?.color), top: place.top, height: place.height }}
         {...(item.event ? { 'data-card-at': '' } : {})}
       >
@@ -1119,8 +1114,13 @@ export default function DayView({
             // Nothing was set beforehand, so there is nothing to fall short of: what the time went to.
             focus > 0 && (
               <div className="made">
+                {/* Shares of the whole: less than one in all would leave the bar short of its end. */}
                 {todayBars.map(({ id, color, seconds }) => (
-                  <i key={id} className="pc" style={{ ...pc(color), flexGrow: seconds }} />
+                  <i
+                    key={id}
+                    className="pc"
+                    style={{ ...pc(color), flexGrow: seconds / todaySum }}
+                  />
                 ))}
               </div>
             )}

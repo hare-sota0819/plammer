@@ -22,6 +22,7 @@ const fs = require('node:fs');
 const { randomUUID } = require('node:crypto');
 const { Spaces } = require('./spaces.cjs');
 const { Timer } = require('./timer.cjs');
+const { atHand, EARLY } = require('./at-hand.mjs');
 const { AppleBridge } = require('./apple.cjs');
 const { GoogleAccounts } = require('./google-accounts.cjs');
 const { Updater } = require('./updater.cjs');
@@ -198,6 +199,7 @@ else {
         play,
         broadcast,
         stopSession,
+        startBare: () => startBare(),
         toggleWidget: () => (widget && !widget.isDestroyed() ? widget.close() : showWidget()),
         mainWindow: () => mainWindow,
         calendarEvents: () => google.upcoming(),
@@ -258,6 +260,9 @@ else {
         syncGoogle();
       }, 60000);
       powerMonitor.on('suspend', () => {
+        // A class goes on while the computer sleeps in a bag, as it does while nobody types: the
+        // focus on an event ends when the event does (timer.cjs closes it there on waking).
+        if (timer.state?.status === 'running' && timer.state.until > Date.now()) return;
         timer.pause();
         notice(
           isMac
@@ -312,6 +317,7 @@ function snapshot() {
     settings: withDefaults(base.settings),
     ...(extras ? extras.snapshot() : {}),
     timer: timer.snapshot(),
+    endedByEvent: timer.endedByEvent,
     apple: { ...apple.state, busy: apple.busy },
     google: google.publicState(),
     update: updater.publicState(),
@@ -726,16 +732,13 @@ function widgetTasks(projectId) {
       }))
     : [{ label: '남은 업무가 없어요', enabled: false }];
 }
-/** The events of today that are on or still to come, each starting the timer too. */
-function widgetEvents() {
+/**
+ * The events with hours that are on or still to come, the first of them first: those of today,
+ * or as far ahead as `until`.
+ */
+function eventsAhead(until) {
   const now = Date.now(),
-    midnight = new Date(now).setHours(24, 0, 0, 0),
-    clock = (time) =>
-      new Date(time).toLocaleTimeString('ko-KR', {
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false,
-      });
+    midnight = until || new Date(now).setHours(24, 0, 0, 0);
   return [
     ...store.eventsBetween(now, midnight).map((event) => ({
       ...store.subjectInput(event),
@@ -749,7 +752,41 @@ function widgetEvents() {
     ),
   ]
     .filter((event) => !event.allDay)
-    .sort((a, b) => a.start - b.start)
+    .sort((a, b) => a.start - b.start);
+}
+/**
+ * The event the timer is ready for with nothing chosen (at-hand.mjs), as the main window's bar
+ * says it: the tray, the shortcut and the mini timer begin the same thing the bar would.
+ */
+const eventAtHand = () =>
+  // By the clock and not by the day: a class at midnight is at hand ten minutes before it.
+  atHand(eventsAhead(Date.now() + EARLY + 1), Date.now(), (event) => store.eventLetGo(event));
+/** Begins timing with nothing chosen: the event that is on, or time without a name. */
+function startBare() {
+  if (timer.state) throw new Error('현재 세션을 종료한 후 새 세션을 시작해 주세요.');
+  const event = eventAtHand();
+  if (!event) return extras.startLoose();
+  try {
+    const subject = store.ensureSubject(event);
+    extras.clearBreak();
+    return timer.start(subject.id, 'free', undefined, {
+      event: { id: event.id, start: event.start, end: event.end },
+    });
+  } catch {
+    // What the event is kept under cannot be timed, its project put away say. The press came
+    // from the tray or a key, with nowhere to say so: the time is taken without a name.
+    return extras.startLoose();
+  }
+}
+/** Each of them starting the timer too. */
+function widgetEvents() {
+  const clock = (time) =>
+    new Date(time).toLocaleTimeString('ko-KR', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+  return eventsAhead()
     .slice(0, 20)
     .map((event) => ({
       label: menuText(`${clock(event.start)} ${event.title}`),
@@ -788,18 +825,30 @@ function widgetProjects() {
       : [{ label: '프로젝트가 없어요. 메인 창에서 만들어 주세요.', enabled: false }]),
   ];
 }
-/** Pauses the session, goes on with it, or begins one with nothing chosen where there is none. */
-const playItem = (state) => ({
-  label: !state ? '바로 시작' : state.status === 'running' ? '일시정지' : '계속하기',
-  click: () => {
-    if (timer.state?.status === 'running') timer.pause();
-    else if (timer.state) timer.resume();
-    else {
-      extras.startLoose();
-      broadcast();
-    }
-  },
-});
+/**
+ * Pauses the session, goes on with it, or begins one with nothing chosen where there is none: the
+ * event that is on, by its name, or time without one.
+ */
+function playItem(state) {
+  const event = state ? null : eventAtHand();
+  return {
+    label: state
+      ? state.status === 'running'
+        ? '일시정지'
+        : '계속하기'
+      : event
+        ? menuText(`${event.title} 시작`)
+        : '바로 시작',
+    click: () => {
+      if (timer.state?.status === 'running') timer.pause();
+      else if (timer.state) timer.resume();
+      else {
+        startBare();
+        broadcast();
+      }
+    },
+  };
+}
 /**
  * Starts timing a task from the mini timer. A session already running is saved first and the
  * new one keeps its way of measuring; otherwise the defaults from settings apply.
@@ -1127,7 +1176,7 @@ function createTray() {
   tray.on('click', showMain);
   updateTray();
 }
-let trayTip, trayMenuState;
+let trayTip, trayMenuState, trayIdle;
 function updateTray() {
   if (!tray || !timer) return;
   const t = timer.snapshot();
@@ -1153,7 +1202,14 @@ function updateTray() {
     }
   }
   // Rebuild the menu only when its labels change; replacing it every second would close a menu the user has open.
-  const menuState = t ? t.status : 'idle';
+  // With nothing timed, the first item names the event it would begin, which changes with the
+  // minute and with what was just ended: looked up then, and not every second.
+  const minute = Math.floor(Date.now() / 60000);
+  if (!t && (!trayIdle || trayIdle.minute !== minute || trayIdle.timed)) {
+    const event = eventAtHand();
+    trayIdle = { minute, name: event ? `${event.id} ${event.title}` : '' };
+  } else if (t) trayIdle = { minute, name: '', timed: true };
+  const menuState = t ? t.status : `idle ${trayIdle.name}`;
   if (menuState === trayMenuState) return;
   trayMenuState = menuState;
   tray.setContextMenu(
@@ -1218,6 +1274,10 @@ function setupIPC() {
         case 'timer:reopen':
           extras.clearBreak();
           result = timer.reopen(text(p.id));
+          break;
+        // From the mini timer, which knows of no events: what the main window's bar would begin.
+        case 'timer:bare':
+          result = startBare();
           break;
         case 'widget:show':
           showWidget();
